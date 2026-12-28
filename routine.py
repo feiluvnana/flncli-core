@@ -65,8 +65,7 @@ def parse(at):
     if re.fullmatch(r"\d{4}-\d\d-\d\d", rule):
         day = datetime.date.fromisoformat(rule)
         return (lambda d: d == day), time
-    full = {**{x: x for x in NAMES}, **{x + "day": x[:3] for x in ("mon", "tues", "wednes", "thurs", "fri", "satur", "sun")}}
-    names = [full.get(x.strip()) for x in rule.split(",")]
+    names = [m[1] if (m := re.fullmatch(r"(mon|tue|wed|thu|fri|sat|sun)(s|r|rs|nes|ur)?(day)?s?", x.strip())) else None for x in rule.split(",")]
     if all(names):
         return (lambda d: NAMES[d.weekday()] in names and d not in free), time
     raise ValueError(f'"at" not understood: {at}')

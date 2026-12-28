@@ -12,8 +12,8 @@ An agent needs one skill: running shell commands. All text is UTF-8, all data is
 | `flncli board answer KEY QID < answer.txt` | save an answer given in the chat |
 | `flncli board practice [topic]` | start a practice round and print what to repeat |
 | `flncli board show KEY`, `flncli board list` | read the state |
-| `flncli board today` | what waits for the user, in the order of the page, then unfinished work of the chat before this one |
-| `flncli board resume` | only the unfinished work |
+| `flncli board today` | what waits for the user, in the order of the page |
+| `flncli board resume` | for the start of a chat: the same list, then what the chat before left unfinished |
 | `flncli board news` | everything the sources have now, also what was there before flncli |
 | `flncli board pre KEY` | checks before others see it: tests, size, base, CI, open comments, old description. Prints the lessons that fit the change and writes the result in `checks` |
 | `flncli board sent KEY "what"` | write down what left this computer. Removes `send` |
@@ -28,7 +28,7 @@ An agent needs one skill: running shell commands. All text is UTF-8, all data is
 ## The loop
 
 ```text
-start:   run "flncli board wait" in the background, then "flncli board today"
+start:   run "flncli board resume", then "flncli board wait" in the background
 event:   handle everything in the list, answer with put or judge, then run wait again
 ```
 
@@ -78,7 +78,7 @@ After each event give the turn back: set `turn` to `you` or `others` and `action
 | `after` | PRs or issues this waits for. When all are finished you get an `after` event |
 | `send` | shown before something goes out. The yes is given in the terminal |
 | `guess` | `{"ask": true}`: before the change is shown, the user writes what they think it does. Comes back in `code_review` |
-| `due` | a date. From that day on the item is urgent |
+| `due` | a date, such as `2030-01-31`. After that day the item is urgent |
 | `turn: "others"` | comes back to the user by itself after the days in Settings |
 | `draft` | shown in the `code` stage when there is no `repos`. The user approves it or writes what to change |
 | `hold` | `true` stops GitHub's state from replacing `turn` and `action` |

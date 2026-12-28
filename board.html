@@ -357,13 +357,14 @@ const detail=()=>{const ask=D.asked.find(p=>"ask:"+p.ref===sel);
  (i.kind==="practice"?"":more(i,!i.auto))+
  (i.notes?.length?`<h3>Notes</h3>${i.notes.map(n=>`<p class="sub">${esc(n)}</p>`).join("")}`:""))};
 const draw=force=>{const s=JSON.stringify([D,sel,msg]);if(!force&&s===last)return;
- if(composing||!force&&document.activeElement?.matches("main input:not([data-d]):not([type=checkbox]),main select"))return; // never disturb typing. The next round draws it
+ if(composing){last="";return} // never disturb typing. The next round draws it
+ const held=!force&&document.activeElement?.matches("main input:not([data-d]):not([type=checkbox]),main select");if(held)last="";
  last=s;
  const f=document.activeElement,keep=f?.dataset?.d,pos=keep&&f.selectionStart!=null?[f.selectionStart,f.selectionEnd]:null,same=f&&f!==document.body&&!keep?(f.id?"#"+CSS.escape(f.id):[...f.attributes].filter(a=>a.name.startsWith("data-")).map(a=>`[${a.name}="${CSS.escape(a.value)}"]`).join("")):"";
  $("stamp").textContent=D.trouble&&!D.github_error?`Not read: ${D.trouble}. See Settings`:D.github_error?`GitHub could not be read: ${D.github_error}`:!D.settings.github_on?"":D.github_at?`GitHub read at ${D.github_at.slice(11,16)}`:"Reading GitHub…";
  $("ear").innerHTML=D.busy?`${ic("dot","g")} Your assistant is working`:D.listening?`${ic("dot","g")} Your assistant is listening`:`${ic("dot","y")} Your assistant is off. What you send is saved. Run <code>flncli</code> to continue`;
  const sig=D.items.map(i=>i.key+i.stage+i.turn+i.later).join();if(sig!==dnSig){dnSig=sig;DN=null}if(DN===null&&(sel==="today"||D.items.find(i=>i.key===sel)?.note===true)){DN="";pullDaily()}
- $("list").innerHTML=mod().list();$("main").innerHTML=detail();document.body.dataset.sel=sel==="today"?"today":"";$("main").className=tab==="code"?"wide":"";
+ $("list").innerHTML=mod().list();if(!held)$("main").innerHTML=detail();document.body.dataset.sel=sel==="today"?"today":"";$("main").className=tab==="code"?"wide":"";
  const n=D.items.filter(i=>group(i)==="you").length+D.asked.filter(p=>!p.later).length;$("mods").innerHTML=mods().map(m=>`<button data-mod="${m.id}"${m.id===mod().id?' aria-current="page"':""}>${ic(m.icon)} ${m.name}${m.count()?`<span class="count">${m.count()}</span>`:""}</button>`).join("");document.title=n?`(${n}) My work`:"My work";
  if(keep){const t=[...document.querySelectorAll("[data-d]")].find(x=>x.dataset.d===keep);if(t){t.focus();if(pos)t.setSelectionRange(...pos)}}else if(same)document.querySelector(same)?.focus()};
 // Other interface languages: lang/<code>.json maps an English phrase to its translation. {0}, {1} stand for the parts that change
@@ -384,7 +385,7 @@ let composing=false;document.addEventListener("compositionstart",()=>composing=t
 setInterval(()=>{try{sessionStorage.setItem("drafts",JSON.stringify(drafts))}catch(e){}},1000);addEventListener("pagehide",()=>{try{sessionStorage.setItem("drafts",JSON.stringify(drafts))}catch(e){}});
 document.addEventListener("toggle",e=>{const k=e.target.dataset?.f;if(k)folds[k]=e.target.open},true);
 document.addEventListener("change",async e=>{const st=e.target.dataset.set;if(st){const t=e.target,v=t.type==="checkbox"?t.checked:t.type==="number"?+t.value:st==="languages"?t.value.split(","):t.value;if(await post({type:"settings",values:{[st]:v}}))say("Saved.");return draw(true)}
- if(e.target.id==="sure"){sure[sel+D.items.find(i=>i.key===sel).challenge.current]=e.target.checked;return}if(e.target.id==="laterday"&&e.target.value){if(await post({type:"later",key:sel,until:e.target.value}))say("Put away. It comes back by itself.");return}if(e.target.id==="dueday"){if(await post({type:"due",key:sel,due:e.target.value}))say("Saved.");return}if(e.target.id==="lang"){lang=e.target.value;return draw(true)}const v=e.target.dataset.v;if(!v)return;if(e.target.checked)viewed[v]=+e.target.dataset.h;else delete viewed[v];folds[v]=!e.target.checked;try{localStorage.setItem("viewed",JSON.stringify(viewed))}catch(x){}draw(true)});
+ if(e.target.id==="sure"){sure[sel+D.items.find(i=>i.key===sel).challenge.current]=e.target.checked;return}if(e.target.id==="laterday"&&e.target.value){e.target.blur();if(await post({type:"later",key:sel,until:e.target.value}))say("Put away. It comes back by itself.");return}if(e.target.id==="dueday"){e.target.blur();if(await post({type:"due",key:sel,due:e.target.value}))say("Saved.");return}if(e.target.id==="lang"){lang=e.target.value;return draw(true)}const v=e.target.dataset.v;if(!v)return;if(e.target.checked)viewed[v]=+e.target.dataset.h;else delete viewed[v];folds[v]=!e.target.checked;try{localStorage.setItem("viewed",JSON.stringify(viewed))}catch(x){}draw(true)});
 document.addEventListener("click",async e=>{const b=e.target.closest("button");if(!b)return;const d=b.dataset;
  if(d.tab){tab=d.tab;draw(true);pull()}
  else if(d.c){open=d.c===open?null:d.c;draw(true);$("cbox")?.focus()}
@@ -392,7 +393,7 @@ document.addEventListener("click",async e=>{const b=e.target.closest("button");i
  else if(b.id==="csave"){const [r,f,side,n]=JSON.parse(open),k=sel+open,row=DF[sel+":"+r].files.find(x=>x.name===f)?.rows.find(x=>(side==="old"?x.o:x.n)===n);
   if(await post({type:"comment",key:sel,repo:r,file:f,side,line:n,code:row?.s,text:drafts[k]||""})){delete drafts[k];open=null;draw(true)}}
  else if(d.un)post({type:"uncomment",key:sel,id:d.un})
- else if(d.nudge){const i=D.items.find(x=>x.key===sel);if(await post(d.nudge==="reminded"&&i.prs?.length?{type:"later",key:sel,until:"days"}:{type:"nudge",key:sel,how:d.nudge}))say(d.nudge==="reminded"?"Good. It comes back if they stay silent.":"Your assistant continues with it.")}
+ else if(d.nudge){const i=D.items.find(x=>x.key===sel);if(await post({type:"nudge",key:sel,how:d.nudge}))say(d.nudge==="reminded"?"Good. It comes back if they stay silent.":"Your assistant continues with it.")}
  else if(d.draft){const k="draft:"+sel,note=(drafts[k]||"").trim();if(d.draft==="change"&&!note)return say("Write what should change first.",true);if(d.draft==="ok"&&note)return say("You wrote changes. Send them, or empty the box first.",true);
   b.disabled=true;if(await post({type:"code_review",key:sel,ok:d.draft==="ok",note})){delete drafts[k];draw(true)}}
  else if(d.guess){const k="guess:"+sel;if(d.guess==="save"&&!(drafts[k]||"").trim())return say("Write a guess, or skip it.",true);if(await post({type:"guess",key:sel,text:d.guess==="save"?drafts[k]:""})){delete drafts[k];draw(true)}}

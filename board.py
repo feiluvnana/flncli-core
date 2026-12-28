@@ -112,7 +112,9 @@ def load(path):
     """One item, or {} while it is being written or is not an item."""
     try:
         c = json.loads(path.read_text())
-        return c if isinstance(c, dict) and "key" in c and c.get("kind") == "news" or isinstance(c, dict) and "key" in c and not wrong(c) else {}
+        if not isinstance(c, dict) or "key" not in c or c.get("kind") != "news" and wrong(c):
+            return {}
+        return {k: v for k, v in c.items() if k not in unfit(c)}
     except (OSError, ValueError):
         return {}
 
@@ -138,23 +140,6 @@ def wrong(c):
     out += [f"{k} must be a list" for k in LISTS if k in c and not isinstance(c[k], list)]
     out += [f"{k} must be an object" for k in ("env", "challenge", "send", "guess") if k in c and not isinstance(c[k], dict)]
     out += [f"every entry of {k} must be an object" for k in ("refs", "repos", "reading", "checks", "tests", "review") if isinstance(c.get(k), list) and not all(isinstance(x, dict) for x in c[k])]
-    texts = lambda x: isinstance(x, list) and all(isinstance(i, str) for i in x)
-    out += [f"{k} must be a list of texts" for k in ("how", "notes") if isinstance(c.get(k), list) and not texts(c[k])]
-    if not isinstance(c.get("pr", ""), str) and not texts(c["pr"]):
-        out.append("pr must be owner/repo#1, or a list of them")
-    if c.get("due"):
-        try:
-            datetime.datetime.strptime(str(c["due"]), "%Y-%m-%d")
-        except ValueError:
-            out.append("due must be a date such as 2030-01-31")
-    if "after" in c and not (texts(c["after"]) and all(REF.fullmatch(x) for x in c["after"])):
-        out.append('after must be a list such as ["owner/repo#1"]')
-    if isinstance(c.get("env"), dict):
-        out += [f"env.{k} must be a list of texts" for k in ("urls", "notes") if k in c["env"] and not texts(c["env"][k])]
-    if isinstance(c.get("challenge"), dict) and not (isinstance(q := c["challenge"].get("items", []), list) and all(isinstance(x, dict) and "id" in x for x in q)):
-        out.append("challenge.items must be a list of objects with an id")
-    if isinstance(c.get("repos"), list):
-        out += ["every entry of repos needs dir and base" for x in c["repos"] if isinstance(x, dict) and not all(isinstance(x.get(k), str) for k in ("dir", "base"))][:1]
     if c.get("kind") != "news":
         out += [f"{k} is missing" for k in ("title",) if not c.get(k)]
         if c.get("stage", "code") not in STAGES:
@@ -163,6 +148,30 @@ def wrong(c):
             out.append("turn must be you, claude or others")
     if len(str(c.get("now", ""))) > 700:
         out.append("now must be short: at most 5 lines, 700 characters")
+    return out
+
+
+def unfit(c):
+    """{field: what is wrong} for fields the page would trip over. `put` refuses them, and an older item is shown without them."""
+    texts, out = lambda x: isinstance(x, list) and all(isinstance(i, str) for i in x), {}
+    for k in ("how", "notes"):
+        if k in c and not texts(c[k]):
+            out[k] = f"{k} must be a list of texts"
+    if not isinstance(c.get("pr", ""), str) and not texts(c["pr"]):
+        out["pr"] = "pr must be owner/repo#1, or a list of them"
+    if c.get("due"):
+        try:
+            datetime.datetime.strptime(str(c["due"]), "%Y-%m-%d")
+        except ValueError:
+            out["due"] = "due must be a date such as 2030-01-31"
+    if "after" in c and not (texts(c["after"]) and all(REF.fullmatch(x) for x in c["after"])):
+        out["after"] = 'after must be a list such as ["owner/repo#1"]'
+    if isinstance(c.get("env"), dict) and not all(texts(c["env"].get(k, [])) for k in ("urls", "notes")):
+        out["env"] = "env.urls and env.notes must be lists of texts"
+    if isinstance(c.get("challenge"), dict) and not (isinstance(q := c["challenge"].get("items", []), list) and all(isinstance(x, dict) and "id" in x for x in q)):
+        out["challenge"] = "challenge.items must be a list of objects with an id"
+    if not all(isinstance(x, dict) and isinstance(x.get("dir"), str) and isinstance(x.get("base"), str) for x in c.get("repos") or []):
+        out["repos"] = "every entry of repos needs dir and base"
     return out
 
 
@@ -225,6 +234,16 @@ def snooze(key, until):
         system.save(LATER, json.dumps(rows))
 
 
+REMINDED = SD / "hunt" / "reminded.json"  # {PR: when the user reminded its reviewers}
+
+
+def reminded():
+    try:
+        return json.loads(REMINDED.read_text())
+    except (OSError, ValueError):
+        return {}
+
+
 def snoozed():
     try:
         return json.loads(LATER.read_text())
@@ -281,7 +300,7 @@ def finish(key, why):
     """Close an item, and remember where it was, for `Put back`."""
     with locked(key) as s:
         s["was"] = {k: s.get(k) for k in ("stage", "turn", "action")}
-        s.update(stage="done", turn="done", action=why)
+        s.update(stage="done", turn="done", action=why, closed_by="flncli")
 
 
 def housekeeping():
@@ -491,7 +510,7 @@ class Github:
                 s["kind"] = "news"
                 add_event(s, type="news", items=part,
                           **({"hold_new": hold} if hold else {}))
-                s["inbox"] = unread(s)[-200:]
+                s["inbox"] = [e for e in s["inbox"] if e["seq"] > s.get("seen", 0) or e["seq"] >= s.get("open_from", 9e9)][-200:]
 
     def calendar(self):
         """Put routines on the page when their time comes."""
@@ -658,7 +677,7 @@ def menu_loop(port, gh):
             row = lambda i: {"key": i["key"], **dict(zip(("title", "sub"), short(i))), "urgent": bool(i.get("urgent")),
                              "what": i.get("action") or i["title"], "name": i["title"], "due": i.get("due", "")}
             live = [i for i in snap["items"] if i.get("stage") not in ("done", "candidate") and not i["later"]]
-            you = sorted((row(i) for i in live if i.get("turn") == "you"), key=lambda r: not r["urgent"])
+            you = [row(i) for i in sorted(live, key=lambda i: (i.get("kind") == "practice", bool(i.get("auto")))) if i.get("turn") == "you"]  # like the Today page
             you += [{"key": f"ask:{p['ref']}", "title": "Review PR", "sub": p["ref"].split("/")[-1].replace("#", " #"), "urgent": False, "what": f"Review a PR by {p['author']}", "name": p["title"], "due": ""} for p in snap["asked"] if not p["later"]]
             text = json.dumps({"url": address(port), "trouble": f"Not read: {gh.trouble}" if gh.trouble else "", "quiet": quiet(), "you": you, "working": [row(i) for i in live if i.get("turn") == "claude"],
                                "notify": config.setting("notify"), "candidates": sum(i.get("stage") == "candidate" for i in snap["items"]), "listening": snap["listening"]}, ensure_ascii=False)
@@ -791,18 +810,19 @@ def snapshot(gh):
     on, own = config.setting("github_on"), config.reader()
     for c in items + asked:
         c["can_recap"] = bool(c.get("url")) and (on and c["url"].startswith("https://github.com/") or bool(own))
+    asked_at = reminded()
     silent, template = config.setting("review_days"), config.CFG.get("reminder", "Could you review this when you have time? {title} {url}")
     for c in items:
         for p in [p for p in c.get("prs") or [] if p["ref"] in gh.stuck]:
             c.update(turn="you", action="Three fixes failed. Look at the cause together with your assistant")
         p = (c.get("prs") or [None])[0]
-        if silent and p and c["turn"] == "others" and p["action"] == "Waiting for review" and not p["reviews"] and workdays(p["since"]) >= silent:
-            n = workdays(p["since"])
+        n = min(workdays(p["since"]), workdays(asked_at.get(p["ref"], p["since"]))) if p else 0
+        if silent and p and c["turn"] == "others" and p["action"] == "Waiting for review" and not p["reviews"] and n >= silent:
             c.update(turn="you", nudge=n, since=p["since"], action=f"No review for {n} working day{'s' if n > 1 else ''}. Ask for one",
                      why=c.get("why") or ("A reviewer was asked on GitHub, but a reminder helps." if p["requested"] else "Nobody was asked on GitHub."),
                      reminder=template.replace("{title}", p["title"]).replace("{url}", p["url"]).replace("{days}", str(n)))
         c["later"] = c.get("later") or away.get(c["key"], "")
-        waited = workdays(c.get("since", ""))
+        waited = min([workdays(c.get("since", "")), *([n] if p and p["ref"] in asked_at else [])])
         if days and c.get("turn") == "others" and not c.get("hold") and waited >= days and c.get("stage") != "done":
             c["turn"], c["nudge"], c["action"] = "you", waited, f"No answer for {waited} working days. Remind them, or drop it"
             c["reminder"] = config.CFG.get("follow_up", "Is there any news on this? {title} {url}").replace("{title}", c.get("title", "")).replace("{url}", c.get("url", "")).strip()
@@ -945,6 +965,12 @@ def handler(port, token, gh, owner):
                     known = {**{i["key"]: i for i in snap["items"]}, **{f"ask:{p['ref']}": p for p in snap["asked"]}}
                     recap.start(b["key"], known[b["key"]], b["kind"], b["lang"], gh.env)
                     return self.send(200, "{}")
+                if b.get("type") == "nudge" and b.get("how") == "reminded":
+                    refs = [p["ref"] for i in snapshot(gh)["items"] if i["key"] == b["key"] for p in i.get("prs") or []]
+                    if refs:  # the PR stays in the list, so an approval still shows at once
+                        with system.lock(SD / ".lock"):
+                            system.save(REMINDED, json.dumps({**dict(list(reminded().items())[-200:]), **{r: now() for r in refs}}))
+                        return self.send(200, "{}")
                 if not (SD / f"{b['key']}.json").exists():
                     raise ValueError("unknown item")
                 with locked(b["key"]) as s:
@@ -983,7 +1009,10 @@ def handler(port, token, gh, owner):
                     elif b["type"] == "due":
                         s.update(due=date(b["due"])) if b["due"] else s.pop("due", None)
                     elif b["type"] == "reopen" and s.get("stage") == "done":
-                        s.update({"kept": True, "stage": "action", "turn": "you", "action": s["title"][:90], **{k: v for k, v in s.pop("was", {}).items() if v}})
+                        stats.log("reopen", key=b["key"])
+                        if s.pop("closed_by", "") == "flncli":  # the user overrules it, so it is not closed again
+                            s["kept"] = True
+                        s.update({"stage": "action", "turn": "you", "action": s["title"][:90], **{k: v for k, v in s.pop("was", {}).items() if v}})
                     elif b["type"] == "comment":
                         text = said(b["text"])
                         if not text:
@@ -1179,14 +1208,13 @@ def taken(events):
 
 
 def today():
-    """What waits for the user, in the order of the page, then what the chat before left unfinished."""
+    """What waits for the user, in the order of the page."""
     try:
         d = json.loads((SD / ".menu-state").read_text())
         rows = [" | ".join([x["key"], x["what"], x["name"], *([f"due {x['due']}"] if x["due"] else []), *(["urgent"] if x["urgent"] else [])]) for x in d["you"]]
         print("\n".join([f"## Waits for the user, first one first: {len(rows)}", *rows, f"Can be picked up: {d['candidates']}"]))
     except (OSError, ValueError, KeyError):
         print("The page has not read anything yet. Run this again in a few seconds")
-    resume()
 
 
 def resume():
@@ -1259,6 +1287,7 @@ def main():
             print("Stopped" if r else "Not running")
         elif a.cmd == "serve":
             gh = Github()
+            (SD / ".menu-state").unlink(missing_ok=True)  # from the last run, so it may be wrong now
             threading.Thread(target=gh.loop, daemon=True).start()
             threading.Thread(target=menu_loop, args=(a.port, gh), daemon=True).start()
             Server(("127.0.0.1", a.port), handler(a.port, secrets.token_urlsafe(24), gh, a.args[0])).serve_forever()
@@ -1268,7 +1297,7 @@ def main():
                 raise ValueError("send one JSON object")
             with locked(a.args[0]) as s:
                 merged = {**merge(s, patch), "key": a.args[0]}
-                if bad := wrong(merged):
+                if bad := wrong(merged) + [v for k, v in unfit(merged).items() if k in patch]:
                     raise ValueError("nothing saved. " + "; ".join(bad))
                 s.clear()
                 s.update(merged)
@@ -1307,6 +1336,7 @@ def main():
             if any("key" in e for e in new):
                 BUSY.write_text("")
         elif a.cmd == "resume":
+            today()
             resume()
         elif a.cmd == "today":
             today()

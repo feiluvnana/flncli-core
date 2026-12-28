@@ -6,9 +6,9 @@
 
 ## Start
 
-1. Run `flncli board wait` in the background. When it prints events, take each one: do short things at once, give long work to a helper and set `turn` to `claude`. Then run `wait` again right away, not after the long work. While it is not running, nothing from the page reaches you. If you cannot run commands in the background, run `flncli board wait --seconds 50` when you expect an answer
-2. Run `flncli board today`. It prints what waits for the user, in the order of the page, and what the chat before you left unfinished. Continue the unfinished work, but first look at what is already done, so nothing is done twice
-3. Tell the user in two or three lines what to do first: the first line of that list. If the page is still empty, `flncli board news` shows what was already waiting
+1. Run `flncli board resume`, before anything else. It prints what waits for the user, in the order of the page, and what the chat before you left unfinished
+2. Run `flncli board wait` in the background. When it prints events, take each one: do short things at once, give long work to a helper and set `turn` to `claude`. Then run `wait` again right away, not after the long work. While it is not running, nothing from the page reaches you. If you cannot run commands in the background, run `flncli board wait --seconds 50` when you expect an answer
+3. Tell the user in two or three lines what to do first: the first line of that list. Then continue the unfinished work, but first look at what is already done, so nothing is done twice. If the page is still empty, `flncli board news` shows what was already waiting
 4. An event of type `replaced` means a newer chat listens now. Stop listening, unless the user asks you to take over
 
 ## Work

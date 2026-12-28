@@ -29,7 +29,7 @@ flowchart LR
 2. flncli asks which agent to use. Enter takes the default
 3. `board.py` starts the page in the background, and the icon starts. A page that still runs with an older program or setup is replaced. What you typed stays
 4. flncli builds one command from `agents.json` and hands the terminal to that agent. It gives the agent two texts: `assistant.md` (how to behave) and the flow to follow
-5. The agent starts in your `work_dir`, runs `flncli board wait` in the background, and the page shows "Your assistant is listening". Then it runs `flncli board today`, tells you what to do first, and continues what the last chat left unfinished
+5. The agent starts in your `work_dir`, runs `flncli board resume` to see what is open, then `flncli board wait` in the background, and the page shows "Your assistant is listening". It tells you what to do first, and continues what the last chat left unfinished
 
 ## Setup is done by your agent
 

@@ -158,6 +158,7 @@ class Page(unittest.TestCase):
         self.assertEqual(self.item("W-1")["turn"], "you")
         self.call("/act", {"type": "nudge", "key": "W-1", "how": "reminded"})  # waits again, the work is not closed
         self.assertEqual((self.item("W-1")["turn"], self.item("W-1")["stage"]), ("others", "ready"))
+        self.assertNotIn("nudge", self.item("W-1"))
         self.call("/act", {"type": "nudge", "key": "W-1", "how": "answered"})
         self.assertEqual(self.item("W-1")["turn"], "claude")
         flncli("board", "put", "W-1", given='{"hold": true, "turn": "others"}')
@@ -330,6 +331,40 @@ class Parts(unittest.TestCase):
         gh.settle()
         self.assertEqual([board.load(board.SD / f"{k}.json")["stage"] for k in ("M-1", "M-2", "M-3")], ["done", "ready", "ready"])
 
+    def test_a_reminded_pr_still_shows_its_approval(self):
+        gh = board.Github()
+        pr = {"ref": "me/p#1", "title": "P", "url": "u", "turn": "others", "action": "Waiting for review", "ci": "SUCCESS", "since": "2020-01-01T00:00:00Z", "at": "2020-01-01T00:00:00Z",
+              "requested": 1, "reviews": 0, "threads": 0, "draft": False, "decision": None, "conflict": False}
+        gh.data["open"] = [pr]
+        see = lambda: next(i for i in board.snapshot(gh)["items"] if i["key"] == "me/p#1")
+        self.assertIn("nudge", see())
+        system.save(board.REMINDED, json.dumps({"me/p#1": board.now()}))
+        self.assertEqual((see()["turn"], see().get("nudge")), ("others", None))
+        pr.update(turn="you", action="Approved. Merge it", decision="APPROVED")
+        self.assertEqual((see()["action"], see()["later"]), ("Approved. Merge it", ""))
+
+    def test_older_items_stay_readable(self):
+        path = board.SD / "OLD-1.json"
+        path.write_text(json.dumps({"key": "OLD-1", "title": "x", "due": "2030-01-01T17:00", "after": ["api#7"], "repos": [{"dir": "/x"}], "seq": 1, "inbox": [{"seq": 1, "at": "2030", "type": "note", "text": "hi"}]}))
+        self.assertEqual(board.load(path)["title"], "x")
+        self.assertEqual([e["text"] for e in board.wait(["OLD-1"], 3)], ["hi"])
+
+    def test_a_routine_keeps_its_history_and_put_back_does_not(self):
+        def end(key):
+            with board.locked(key) as s:
+                s.update(title=key, stage="action", turn="you")
+            board.finish(key, "Done")
+        end("weekly"), end("weekly"), end("oops")
+        stats.log("reopen", key="oops")
+        self.assertEqual([r["key"] for r in stats.summary()["record"] if r["key"] in ("weekly", "oops")], ["weekly", "weekly"])
+
+    def test_news_read_by_a_dead_chat_is_kept(self):
+        gh = board.Github()
+        gh.tell([{**ROW, "kind": "note", "ref": "n-1", "title": "Read, then the chat died"}])
+        board.taken([{"key": "news", **e} for e in board.unread(board.load(board.SD / "news.json"))])
+        gh.tell([{**ROW, "kind": "note", "ref": "n-2"}])
+        self.assertIn("the chat died", flncli("board", "resume"))
+
     def test_pre_never_passes_what_it_did_not_read(self):
         with self.assertRaises(ValueError):
             pre.checks({"repos": [{"dir": str(ROOT / "nowhere"), "base": "main"}]}, [])
@@ -397,6 +432,8 @@ class Parts(unittest.TestCase):
                             ("mon, thu 09:30", day(2030, 1, 10), day(2030, 1, 11)), ("day 25", day(2030, 1, 25), day(2030, 1, 24)), ("thu every 2 weeks from 2030-01-10 21:00", day(2030, 1, 24), day(2030, 1, 17))):
             test, _ = routine.parse(at)
             self.assertEqual((test(yes), test(no)), (True, False), at)
+        for good in ("thurs", "Thursdays", "thur", "wednesday, sat"):
+            routine.parse(good + " 09:00")
         for bad in ("sometimes", "", "day x", "mon-fri", "monthly"):
             with self.assertRaises(ValueError):
                 routine.parse(bad)
