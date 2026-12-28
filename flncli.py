@@ -2,17 +2,20 @@
 """flncli: your own work assistant. One command opens the page and starts your AI agent.
 
   flncli                      open the page and your assistant. Later the same day it continues the chat
-  flncli <mode>               a mode of the project's work flow, such as full or review
-  flncli <flow> [words]       another flow of the project. Each flow has its own tab
+  flncli <mode>               a mode of your work flow, such as full or review
+  flncli <flow> [words]       another flow of yours. Each flow has its own tab
   flncli <link or ticket>     take one piece of work through the whole flow
   flncli practice [topic]     questions that strengthen your knowledge. No topic: your weak points
   flncli run [small|normal|strong] "..."
                               one small job in a separate chat, such as a draft comment. It never sends anything
   flncli web                  only the page, no agent
   flncli list | stop          what is on the page | stop the page and the menu bar or tray icon
+
+  flncli setup [folder]       your agent asks about your work and writes your setup (default ~/flncli). Again: change it
+  flncli check                test your setup
+  flncli install | update     put flncli on your PATH and build the icon | get the newest core
+  flncli use <folder>         switch to another setup
   flncli board ...            the commands an agent uses to update the page
-  flncli use <folder>         the project to use when you are not inside one
-  flncli install              put flncli on your PATH and build the menu bar or tray icon
 
   --new         start a new chat instead of continuing today's
   --agent NAME  claude, codex, cursor or agy. Without it, flncli asks you when it starts a chat
@@ -22,6 +25,7 @@
 import datetime
 import os
 import re
+import shutil
 import subprocess
 import sys
 import uuid
@@ -61,6 +65,42 @@ def session(state, root, new, name):
     return [p.replace("{id}", sid) for p in how["resume" if again else "new"]], again
 
 
+def check():
+    """Test the setup. An agent runs this at the end of `flncli setup`."""
+    import config
+    bad = []
+
+    def line(ok, name, text=""):
+        print(f"{'ok ' if ok else 'FIX'}  {name}{': ' if text else ''}{text}")
+        if not ok:
+            bad.append(name)
+    line(True, "Your folder", config.ROOT)
+    line(config.WORK.is_dir(), "work_dir", config.WORK)
+    for k, f in config.flows().items():
+        there = Path(f["file"]).is_file() if f.get("file") else (config.WORK / ".claude" / "skills" / f["skill"] / "SKILL.md").is_file()
+        line(there, f"Flow {k}", f.get("file") or f"skill {f['skill']}")
+    have = [n for n, ok in agents.installed().items() if ok]
+    line(config.setting("agent") in have, "Agent", f"{config.setting('agent')} (installed: {', '.join(have) or 'none'})")
+    if config.setting("github_on"):
+        ok = shutil.which("gh") and subprocess.run(["gh", "auth", "status"], capture_output=True).returncode == 0
+        line(ok, "GitHub", "gh is logged in" if ok else "run `gh auth login`, or turn github_on off")
+    try:
+        for name, read in config.sources().items():
+            try:
+                rows = read()
+                wrong = [k for k, r in (rows or {}).items() if {"kind", "from", "ref", "title", "url", "sig"} - set(r)]
+                line(not wrong, f"Source {name}", f"rows without all fields: {wrong[:3]}" if wrong else "nothing to read now" if rows is None else f"{len(rows)} rows")
+            except Exception as e:  # any error in the user's own script
+                line(False, f"Source {name}", f"{type(e).__name__}: {str(e)[:200]}")
+    except Exception as e:
+        line(False, "sources", f"{type(e).__name__}: {str(e)[:200]}")
+    if (HOME / ".git").exists():
+        git = lambda *a: subprocess.run(["git", "-C", str(HOME), *a], capture_output=True, text=True).stdout.split("\n")[:-1]
+        note = [f"{len(n)} {t}" for n, t in ((git("status", "--porcelain"), "changed files not committed"), (git("log", "--oneline", "@{u}..HEAD"), "commits not pushed")) if n]
+        print(f"{'!  ' if note else 'ok '}  Core: {', '.join(note) or 'no local changes'} ({HOME})")
+    return 1 if bad else 0
+
+
 def take(args, flag, value=False):
     if flag not in args:
         return None if value else False
@@ -80,13 +120,28 @@ def main():
         return print(__doc__)
     if cmd == "install":
         return system.install()
-    import config
+    if cmd == "update":
+        subprocess.run(["git", "-C", str(HOME), "pull", "--ff-only"], check=True)
+        return system.install()
+    try:
+        import config
+    except LookupError as e:
+        if cmd not in ("", "setup", "use") and not cmd.startswith("--"):
+            sys.exit(str(e))
+        os.environ["FLNCLI_HOME"] = str(HOME / "flows" / "new")  # an empty setup, only to be able to start
+        import config
+        if cmd != "use":
+            print("Welcome. flncli has no setup yet, so your agent will help you make one.")
+            args[:0] = [] if cmd == "setup" else ["setup"]
+            cmd = "setup"
     if cmd == "use":
         return config.use(args[1] if len(args) > 1 else ".")
     global agents
     import agents
     import board
     import stats
+    if cmd == "check":
+        sys.exit(check())
     if cmd == "board":
         sys.argv = ["flncli board", *args[1:]]
         return board.main()
@@ -94,6 +149,15 @@ def main():
     chosen = take(args, "--agent", True)
     cfg, flows = config.CFG, config.flows()
     cmd = args[0] if args else flows["work"].get("default", "")
+    if cmd == "setup":
+        fresh = config.ROOT == HOME / "flows" / "new"
+        folder = Path(args[1] if len(args) > 1 else "~/flncli" if fresh else config.ROOT).expanduser().resolve()
+        name = agents.pick(chosen or agents.choose())
+        config.create(folder)
+        os.environ["FLNCLI_HOME"] = str(folder)
+        prompt = f"Read {HOME / 'flows' / 'setup.md'} and follow it. My flncli folder is {folder}. The core is {HOME}."
+        os.chdir(folder)
+        system.become(agents.command(name, "chat", prompt, "", model or "normal"))
 
     if cmd == "web":
         open_page(board, show)
@@ -108,8 +172,8 @@ def main():
         if not rest:
             sys.exit('Say what to do. Example: flncli run small "draft a reply to the review on PR 12"')
         line = agents.command(agents.pick(chosen), "job", " ".join(rest), DRAFT_ONLY, model or size)
-        sys.exit(subprocess.run(system.program(line), cwd=config.ROOT, stdin=subprocess.DEVNULL).returncode)
-    elif cmd in cfg.get("commands", {}):  # the project's own scripts
+        sys.exit(subprocess.run(system.program(line), cwd=config.WORK, stdin=subprocess.DEVNULL).returncode)
+    elif cmd in cfg.get("commands", {}):  # your own scripts
         sys.exit(subprocess.run(system.program([*cfg["commands"][cmd], *args[1:]]), cwd=config.ROOT).returncode)
     elif not cmd or cmd in flows or cmd in flows["work"].get("modes", []) or re.search(r"[:/#_-]|\s", cmd) and not cmd.startswith("-"):
         name = agents.pick(chosen or agents.choose())
@@ -117,16 +181,16 @@ def main():
         if args and args[0] == flow:
             args.pop(0)
         open_page(board, show, "" if flow == "work" else flow)
-        ids, resumed = session(board.SD, config.ROOT, new, name)
+        ids, resumed = session(board.SD, config.WORK, new, name)
         sizes = ", ".join(f"{k} = {v}" for k, v in agents.ALL[name]["models"].items()) or "use your own default for all"
-        role = (HOME / "assistant.md").read_text().replace("{skill}", flows["work"].get("skill") or flows["work"]["file"]).replace("{models}", sizes).replace("{core}", str(HOME))
+        role = (HOME / "assistant.md").read_text().replace("{flow}", flows["work"].get("file") or f"the skill {flows['work']['skill']}").replace("{models}", sizes).replace("{core}", str(HOME)).replace("{home}", str(config.ROOT))
         words = " ".join(args) or (flows[flow].get("default", "") if cmd == flow else cmd)
         prompt = agents.ask(name, flow, words)
         stats.log("chat", agent=name, id=ids[-1] if ids else "", flow=flow)
         if resumed and not args and flow == "work":
             prompt = "I opened flncli again. Start listening to the page again, and tell me briefly what is my turn now"
         line = agents.command(name, "chat", prompt, role, model or config.setting("assistant_model"), ids)
-        os.chdir(config.ROOT)
+        os.chdir(config.WORK)
         system.become(line)  # the agent's normal screen, with its normal permission questions
     else:
         sys.exit(f"Unknown: {cmd}\n{__doc__}")

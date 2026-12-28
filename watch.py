@@ -62,7 +62,7 @@ def slack():
     p = subprocess.run([shutil.which("claude"), "-p", "--model", "haiku", "--max-budget-usd", "0.10", "--no-session-persistence",
                         "--output-format", "json", "--setting-sources", "", "--tools", "ToolSearch",  # none of the user's own permissions or hooks
                         "--allowedTools", f"ToolSearch,{SCAN_TOOL}",
-                        "--system-prompt", "You check Slack and answer in the exact format asked."], input=SCAN.format(tool=SCAN_TOOL, day=day), capture_output=True, text=True, timeout=120, cwd=config.ROOT)
+                        "--system-prompt", "You check Slack and answer in the exact format asked."], input=SCAN.format(tool=SCAN_TOOL, day=day), capture_output=True, text=True, timeout=120, cwd=config.WORK)
     if p.returncode or not p.stdout.strip():
         raise RuntimeError("the Slack check with haiku failed")
     d = json.loads(p.stdout)

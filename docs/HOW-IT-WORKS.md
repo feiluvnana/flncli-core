@@ -4,7 +4,9 @@ Read this once and you know every part. The exact message formats are in [PROTOC
 
 ## The idea
 
-There are three sides, and they only meet in **files on your computer**:
+There are two folders. **The core** (this repository) is the program and is the same for everyone. **Your flncli folder** says what your work is. The core never contains anything about you, and your folder never contains a copy of the core, so you can update one without touching the other.
+
+While it runs, there are three sides, and they only meet in **files on your computer**:
 
 ```mermaid
 flowchart LR
@@ -13,7 +15,7 @@ flowchart LR
   server <--> files[(State files<br>one JSON per item)]
   agent[Your agent<br>claude, codex, cursor, agy] <-->|flncli board ...| files
   you <-->|terminal chat| agent
-  server -->|every minute, read only| outside[GitHub and the<br>project's sources]
+  server -->|every minute, read only| outside[GitHub and<br>your own sources]
   server --> menu[Menu bar or tray icon]
 ```
 
@@ -23,11 +25,17 @@ flowchart LR
 
 ## What happens when you type `flncli`
 
-1. `config.py` finds your project: `FLNCLI_PROJECT`, else the nearest `flncli.json` above the folder you are in, else the one from `flncli use`
+1. `config.py` finds your flncli folder: `FLNCLI_HOME`, else the nearest `flncli.json` above the folder you are in, else the one from `flncli use`. If there is none, `flncli setup` starts
 2. flncli asks which agent to use. Enter takes the default
 3. `board.py` starts the page in the background, if it is not running, and the icon starts
 4. flncli builds one command from `agents.json` and hands the terminal to that agent. It gives the agent two texts: `assistant.md` (how to behave) and the flow to follow
-5. The agent runs `flncli board wait` in the background, and the page shows "Your assistant is listening"
+5. The agent starts in your `work_dir`, runs `flncli board wait` in the background, and the page shows "Your assistant is listening"
+
+## Setup is done by your agent
+
+`flncli setup` creates a nearly empty folder and starts your agent with `flows/setup.md`. The agent uses what it already knows about you (its memory, your instructions, your connected tools), asks a few questions, and writes `flncli.json`, your flows and your sources. `flncli check` then tests the result. Run it again when your work changes.
+
+## Chats
 
 The same day, `flncli` continues the same chat. The next day starts a new one, because a long chat makes every message cost more.
 
@@ -63,14 +71,14 @@ Code comments, test results and buttons travel the same way.
 - Each kind of news has a fixed model size (`RULES` in `watch.py`), so no model spends tokens on deciding
 - Approvals, review requests and merges appear on the page without waking the agent
 
-GitHub is one query a minute. It costs about 1 of the 5,000 points GitHub gives you each hour.
+GitHub can be turned off in Settings. It is one query a minute. It costs about 1 of the 5,000 points GitHub gives you each hour.
 
 ## What costs tokens
 
 | Costs nothing | Costs tokens |
 |---|---|
 | the page, the icon, notifications | the chat in your terminal and its helpers |
-| the one-minute check of GitHub and the project's sources | the Slack check, if turned on (Haiku, through Claude) |
+| the one-minute check of GitHub and your sources | the Slack check, if turned on (Haiku, through Claude) |
 | diffs, statistics, which question comes back | Recap and Translate, only when you click |
 | | `flncli run` |
 
@@ -80,9 +88,19 @@ Sizes keep cost down: `small` for reading and drafts, `normal` for most work, `s
 
 The core knows no workflow. A **flow** is a set of instructions plus a tab:
 
-- `work`: the project's own skill, or the simple `flows/work.md`
+- `work`: your own `flows/work.md`, or the core's general one
 - `practice`: `flows/practice.md`, built in
 - your own: add it to `flows` in `flncli.json` and it gets a tab and the command `flncli <flow>`
+
+## The tabs
+
+| Tab | For |
+|---|---|
+| Work | everything that waits for you, and what your assistant is doing |
+| Practice | questions, and your weak points |
+| Statistics | work done, answers, tokens |
+| Settings | scans you start yourself, all settings, and **About flncli**: every tab, flow, connection and agent you have now |
+| your own flows | one tab each |
 
 ## Practice
 
@@ -102,7 +120,7 @@ The core knows no workflow. A **flow** is a set of instructions plus a tab:
 | In the core | Job |
 |---|---|
 | `flncli.py` | the command |
-| `config.py` | finds the project, flows, settings |
+| `config.py` | finds your folder, flows, settings |
 | `agents.py`, `agents.json` | turns "start a chat" into each agent's command |
 | `board.py`, `board.html` | server, `flncli board` commands, page |
 | `watch.py` | the one-minute check |
@@ -111,7 +129,14 @@ The core knows no workflow. A **flow** is a set of instructions plus a tab:
 | `menubar.swift`, `tray.ps1` | the icon on macOS and Windows |
 | `assistant.md`, `flows/` | what the agent is told |
 
-| In your project's `state_dir` | Content |
+| In your flncli folder | Content |
+|---|---|
+| `flncli.json` | your setup |
+| `flows/` | your ways of working |
+| `sources.py`, `scripts/` | your own connections |
+| `state/` | the data below |
+
+| In `state/` | Content |
 |---|---|
 | `<KEY>.json` | one item on the page |
 | `news.json` | news waiting for the agent |

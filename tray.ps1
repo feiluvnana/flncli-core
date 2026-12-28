@@ -2,7 +2,8 @@
 param([Parameter(Mandatory)][string]$State)
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 $one = New-Object System.Threading.Mutex($false, 'flncli-tray')
-if (-not $one.WaitOne(0)) { exit }
+# Wait for one that is just closing. Only one icon at a time
+try { if (-not $one.WaitOne(15000)) { exit } } catch [System.Threading.AbandonedMutexException] { }
 $file = Join-Path $State '.menu-state'; $quit = Join-Path $State '.menu-quit'
 $script:known = $null; $script:last = ''; $script:url = ''; $script:key = ''
 $icon = New-Object System.Windows.Forms.NotifyIcon

@@ -14,6 +14,7 @@ State: <state_dir>/<KEY>.json. The page listens on 127.0.0.1 only and checks Hos
 per-start token. GitHub is only read.
 """
 import argparse
+import ast
 import contextlib
 import datetime
 import hmac
@@ -134,7 +135,7 @@ class Github:
 
     def __init__(self):
         self.env, self.wake, self.seen = None, threading.Event(), {}
-        self.fails, self.sources = {}, watch.sources()
+        self.fails, self.sources, self.ready = {}, watch.sources(), False
         self.data, self.error, self.at = {"open": [], "merged": [], "asked": [], "issues": []}, None, None
 
     def token_env(self):
@@ -152,7 +153,10 @@ class Github:
     def loop(self):
         env = None
         while True:
+            on = config.setting("github_on")
             try:
+                if not on:
+                    raise StopIteration
                 self.env = env = env or self.token_env()
                 p = subprocess.run(["gh", "api", "graphql", "-f", f"query={QUERY}"],
                                    capture_output=True, text=True, env=env, timeout=60)
@@ -169,12 +173,16 @@ class Github:
                                "size": n["additions"], "author": (n["author"] or {}).get("login", "?")}
                               for n in d["asked"]["nodes"] if n]}
                 self.error, self.at = None, now()
+            except StopIteration:  # turned off in Settings
+                self.error = self.at = None
+                self.data = {k: [] for k in ("open", "merged", "merged_on", "asked", "issues")}
             except Exception as e:  # keep the page up, and show that the data is old
                 self.error, env = str(e)[:200], None
-            fresh = [] if self.error else self.changed("github", lambda: watch.github(self.data))
+            fresh = [] if self.error or not on else self.changed("github", lambda: watch.github(self.data))
             for name, read_source in self.sources.items():
                 fresh += self.changed(name, read_source)
             self.tell(fresh)
+            self.ready = True
             self.wake.wait(config.setting("check_seconds"))  # no model is used, so this costs nothing
             self.wake.clear()
 
@@ -193,8 +201,8 @@ class Github:
             return []
 
     def tell(self, new):
-        """Pass only news to `wait`, one batch per check, so Claude is woken once."""
-        for x in new:  # on the page first, so it shows even with no Claude session open
+        """Pass only news to `wait`, one batch per check, so the agent is woken once."""
+        for x in new:  # on the page first, so it shows even with no chat open
             key = re.sub(r"[^\w.-]", "-", x["ref"].split("/")[-1])[:80]
             if x["kind"] in ("issue", "ask") and KEY_RE.match(key) and not (SD / f"{key}.json").exists():
                 with locked(key) as s:
@@ -295,7 +303,7 @@ def menu_loop(port, gh):
             you += [{"key": f"ask:{p['ref']}", "title": "Review PR", "sub": p["ref"].split("/")[-1].replace("#", " #"), "urgent": False} for p in snap["asked"]]
             text = json.dumps({"url": f"http://127.0.0.1:{port}/", "you": you, "working": [row(i) for i in live if i.get("turn") == "claude"],
                                "notify": config.setting("notify"), "candidates": sum(i.get("stage") == "candidate" for i in snap["items"]), "listening": snap["listening"]}, ensure_ascii=False)
-            if text != last and (gh.at or gh.error):  # before the first GitHub read, everything would look new
+            if text != last and gh.ready:  # before the first GitHub read, everything would look new
                 system.save(path, text)
                 last = text
         except (OSError, ValueError, KeyError):
@@ -346,8 +354,8 @@ def snapshot(gh):
                "action": p["action"], "prs": [p], "auto": True, "recap": recap.get(p["ref"])} for r, p in prs.items() if r not in linked]
     listening = LISTEN.exists() and time.time() - LISTEN.stat().st_mtime < 10
     return {"items": items, "practice": practice.summary(), "weak": practice.weak(),
-            "flows": [{"id": k, "name": f["name"], "steps": f.get("steps")} for k, f in config.flows().items()], "listening": listening, "languages": config.setting("languages"), "settings": {k: config.setting(k) for k in config.SETTINGS},
-            "agents": agents.installed(), "checks": {**{k: {} for k in gh.sources}, **gh.seen, "github": {"at": gh.at, "error": gh.error} if gh.error or gh.at else {}},
+            "flows": [{"id": k, "name": f["name"], "steps": f.get("steps"), "modes": f.get("modes") or []} for k, f in config.flows().items()], "listening": listening, "languages": config.setting("languages"), "settings": {k: config.setting(k) for k in config.SETTINGS},
+            "agents": agents.installed(), "checks": {**{k: {} for k in gh.sources}, **gh.seen, **({"github": {"at": gh.at, "error": gh.error} if gh.error or gh.at else {}} if config.setting("github_on") else {})},
             "project": str(config.ROOT), "lang": LANG,
             "asked": [{**p, "recap": recap.get(f"ask:{p['ref']}")} for p in gh.data["asked"]], "github_at": gh.at, "github_error": gh.error}
 
@@ -385,6 +393,8 @@ def handler(port, token, gh, owner):
             if self.path == "/" and self.allowed(False):
                 html = HERE.with_name("board.html").read_text().replace("__TOKEN__", token)
                 return self.send(200, html, "text/html")
+            if self.path == "/about" and self.allowed():
+                return self.send(200, json.dumps(about(), ensure_ascii=False))
             if self.path == "/stats" and self.allowed():
                 return self.send(200, json.dumps({**stats.summary(), "merged": gh.data.get("merged_on", [])}, ensure_ascii=False))
             if self.path == "/data" and self.allowed():
@@ -400,7 +410,7 @@ def handler(port, token, gh, owner):
                     return self.send(200, json.dumps(diff(entry), ensure_ascii=False))
                 except (KeyError, IndexError, ValueError, OSError, subprocess.SubprocessError) as e:
                     return self.send(400, json.dumps({"error": str(e)[:300]}))
-            self.send(403 if url.path in ("/", "/data", "/diff", "/stats") else 404, "{}")
+            self.send(403 if url.path in ("/", "/data", "/diff", "/stats", "/about") else 404, "{}")
 
         def do_POST(self):
             size = int(self.headers.get("Content-Length") or 0)
@@ -472,8 +482,10 @@ def handler(port, token, gh, owner):
                         fresh = [c for c in s.get("comments", []) if c["status"] == "new"]
                         for c in fresh:
                             c["status"] = "sent"
-                        add_event(s, type="code_review", ok=not fresh and bool(b["ok"]), comments=[dict(c) for c in fresh])
-                        s.update(turn="claude", action="Fixing your comments" if fresh else "Preparing the test environment")
+                        note = str(b.get("note", "")).strip()[:8000]  # what to change in a draft
+                        ok = not fresh and not note and bool(b["ok"])
+                        add_event(s, type="code_review", ok=ok, comments=[dict(c) for c in fresh], **({"note": note} if note else {}))
+                        s.update(turn="claude", action="Preparing the next step" if ok else "Making your changes")
                     elif b["type"] in ("skip_quiz", "resume_quiz") and s.get("challenge"):
                         skip = b["type"] == "skip_quiz"
                         s["challenge"].pop("skipped", None)
@@ -495,6 +507,27 @@ def handler(port, token, gh, owner):
                 self.send(400, json.dumps({"error": str(e)}))
 
     return H
+
+
+def about():
+    """What this flncli has right now, read from the setup itself so the About page is never out of date."""
+    def first_line(f):
+        if f.get("about"):
+            return f["about"]
+        try:  # the first normal line of the instructions
+            text = re.sub(r"\A---.*?^---$", "", Path(f["file"]).read_text(), flags=re.S | re.M)
+            return next((x.strip() for x in text.splitlines() if x.strip() and x[0] not in "#`|>-"), "")[:300]
+        except (KeyError, OSError):
+            return ""
+    git = subprocess.run(["git", "-C", str(HERE.parent), "log", "-1", "--format=%h, %cs"], capture_output=True, text=True).stdout.strip()
+    modes = lambda f: f["modes"] if isinstance(f.get("modes"), dict) else {m: "" for m in f.get("modes", [])}
+    return {"version": git or "unknown", "core": str(HERE.parent), "home": str(config.ROOT), "work": str(config.WORK), "state": str(SD),
+            "flows": [{"id": k, "name": f["name"], "about": first_line(f), "from": f.get("file") or f"skill {f['skill']}", "modes": modes(f)}
+                      for k, f in config.flows().items()],
+            "sources": [{"name": k, "about": (f.__doc__ or "").strip().split("\n")[0]} for k, f in config.sources().items()],
+            "reader": bool(config.reader()), "commands": {k: " ".join(v) for k, v in config.CFG.get("commands", {}).items()},
+            "agents": [{"name": n, "ok": ok, "models": agents.ALL[n]["models"]} for n, ok in agents.installed().items()],
+            "subjects": config.AREAS, "help": ast.get_docstring(ast.parse(HERE.with_name("flncli.py").read_text()))}
 
 
 def running(stop=False):

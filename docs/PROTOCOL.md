@@ -40,6 +40,7 @@ event:   handle everything in the list, answer with put or judge, then run wait 
   "why": "One or two sentences", "how": ["Step 1", "Step 2"],
   "due": "2030-01-31", "urgent": false,
   "pr": ["me/app#13"], "branch": "fix/login",
+  "draft": "Text to review, for work that is not code",
   "repos": [{"name": "app", "dir": "/path/to/worktree", "base": "origin/main"}],
   "reading": [{"file": "src/login.ts", "look": "what to look at"}],
   "checks": [{"id": "unit", "name": "Unit tests", "ok": true, "note": "120 passed"}],
@@ -59,6 +60,7 @@ event:   handle everything in the list, answer with put or judge, then run wait 
 | `short` | the same for the menu bar, at most 24 characters |
 | `kind` | the id of a flow other than `work`. The item then shows in that flow's tab |
 | `steps` | `false` hides the progress steps |
+| `draft` | shown in the `code` stage when there is no `repos`. The user approves it or writes what to change |
 | `hold` | `true` stops GitHub's state from replacing `turn` and `action` |
 
 Always give `url`, so the user can open the source. In `ready`, the state of the PR on GitHub sets `turn` and `action` by itself.
@@ -69,7 +71,7 @@ Every event has `key`, `seq`, `at` and `type`.
 
 | `type` | Meaning | More fields | Usual answer |
 |---|---|---|---|
-| `code_review` | the user read the diff | `ok`, `comments: [{id, file, line, side, code, text}]` | fix, then `put` `{"comments": [{"id": "c1", "status": "done", "reply": "…"}]}` |
+| `code_review` | the user read the diff or the draft | `ok`, `note` (what to change in a draft), `comments: [{id, file, line, side, code, text}]` | fix, then `put` `{"comments": [{"id": "c1", "status": "done", "reply": "…"}]}` |
 | `tests_done` | the user tried it | `tests: [{id, result, note}]` | go on, or fix and ask again |
 | `answer` | an answer to a question | `id`, `text` | `judge`, then the next question |
 | `skip_quiz`, `resume_quiz` | in a hurry, or back again | | go on without arguing, or ask the next question |
@@ -83,7 +85,7 @@ Every event has `key`, `seq`, `at` and `type`.
 
 ## Add an agent
 
-One entry in `agents.json`, or under `agents` in the project's `flncli.json`:
+One entry in `agents.json`, or under `agents` in your `flncli.json`:
 
 ```json
 "myagent": {
@@ -97,6 +99,7 @@ One entry in `agents.json`, or under `agents` in the project's `flncli.json`:
 
 - `chat` opens the normal screen, `job` does one task and prints it, `text` answers from the given text without changing anything
 - `{role}` is for standing instructions. Without it they go in front of `{prompt}`
+- `{home}` and `{core}` become your flncli folder and the core's folder, for agents that must be allowed to read them
 - `{model}` must follow its option. When a size has no model, both are left out
 - `"stdin": true` gives the prompt of `text` through standard input. `{prompt}` must be last
 - `"skill": "/{skill} {words}"` if the agent has skills. Otherwise it is told to read the skill's file
@@ -115,6 +118,7 @@ On Windows, an agent installed as a `.cmd` file can only take one line of text, 
 
 ```python
 def tickets():
+    """My tickets."""        # the first line appears on the About page
     return {"issue:T-1": {"kind": "issue", "from": "Tracker", "ref": "T-1",
                           "title": "…", "url": "https://…", "sig": "assigned"}}
 
@@ -129,3 +133,17 @@ It runs every minute, so keep it fast and read only. Return `None` when there is
 ## Add a language
 
 Recap and Translate: add the name in Settings. The page itself: copy the English phrases into `lang/<code>.json`, such as `{"Your turn": "…", "{0} of {1} passed.": "…"}`, and set `"interface": "<code>"` in `flncli.json`.
+
+## Add a flow
+
+Write the instructions in a file. The first normal line says what the flow does. Then add it to `flncli.json`:
+
+```json
+"flows": {
+  "essays": {"name": "Essays", "file": "flows/essays.md",
+             "modes": {"plan": "Plan this week"},
+             "steps": [["code", "You read the draft"], ["review", "Assistant checks it"], ["ready", "Hand it in"]]}
+}
+```
+
+It gets a tab, a line on the About page and the command `flncli essays`. Its items carry `"kind": "essays"`. The modes of `work` become the scan buttons in Settings. A flow can also be `{"skill": "name"}` for an agent with skills.

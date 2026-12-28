@@ -78,7 +78,7 @@ def command(name, kind, prompt, role="", size="normal", session=()):
             else:  # let the agent use its own default
                 out.pop()
         else:
-            out.append({"{prompt}": prompt, "{role}": role}.get(p, p))
+            out.append({"{prompt}": prompt, "{role}": role, "{home}": str(config.ROOT), "{core}": str(config.HOME)}.get(p, p))
     return out
 
 

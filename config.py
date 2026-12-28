@@ -1,11 +1,11 @@
-"""Finds the project flncli works for and reads its flncli.json.
+"""Finds your flncli folder and reads its flncli.json.
 
-The tool knows nothing about any company. Everything specific to a project is in that file and in the
-"sources" script it names. See README.md.
+The core knows nothing about you or your work. Everything specific is in that folder, which `flncli setup` creates.
 """
 import importlib.util
 import json
 import os
+import shutil
 import sys
 from pathlib import Path
 
@@ -19,34 +19,44 @@ SUBJECTS = ["My recent PRs", "How this project works", "Testing and debugging", 
 
 
 def _find():
-    """FLNCLI_PROJECT, then the folder you are in or one above it, then the default from `flncli use`."""
-    if os.environ.get("FLNCLI_PROJECT"):
-        return Path(os.environ["FLNCLI_PROJECT"]).expanduser()
+    """FLNCLI_HOME, then the folder you are in or one above it, then the one from `flncli use`."""
+    if os.environ.get("FLNCLI_HOME"):
+        return Path(os.environ["FLNCLI_HOME"]).expanduser()
     here = Path.cwd()
     for d in (here, *here.parents):
         if (d / NAME).exists():
             return d
     try:
-        return Path(json.loads(USER.read_text())["project"])
+        return Path(json.loads(USER.read_text())["home"])
     except (OSError, ValueError, KeyError):
-        sys.exit(f"No project yet. Put a {NAME} in your project (see {HOME}/README.md), then run: flncli use <folder>")
+        raise LookupError("No flncli folder yet. Run: flncli setup") from None
 
 
 def use(folder):
     root = Path(folder).expanduser().resolve()
     if not (root / NAME).exists():
-        sys.exit(f"{root / NAME} does not exist")
-    USER.parent.mkdir(parents=True, exist_ok=True)
-    USER.write_text(json.dumps({"project": str(root)}))
-    print(f"flncli now works for {root}")
+        sys.exit(f"{root / NAME} does not exist. To create one: flncli setup {folder}")
+    system.save(USER, json.dumps({"home": str(root)}))
+    print(f"flncli now uses {root}")
 
 
-ROOT = _find().resolve()
+def create(folder):
+    """The smallest folder that works. The setup chat fills in the rest."""
+    root = Path(folder).expanduser().resolve()
+    if not (root / NAME).exists():
+        system.save(root / NAME, json.dumps({"settings": {"github_on": bool(shutil.which("gh"))}}, indent=2) + "\n")
+        if not (root / ".gitignore").exists():
+            system.save(root / ".gitignore", "state/\n__pycache__/\n")
+    use(root)
+
+
+ROOT = _find().resolve()  # your folder
 try:
     CFG = json.loads((ROOT / NAME).read_text())
 except (OSError, ValueError) as e:
     sys.exit(f"Cannot read {ROOT / NAME}: {e}")
-STATE = ROOT / CFG.get("state_dir", "tmp/flncli")
+WORK = (ROOT / Path(CFG.get("work_dir", ".")).expanduser()).resolve()  # where the agent works, such as your code folder
+STATE = ROOT / CFG.get("state_dir", "state")
 AREAS = CFG.get("subjects") or SUBJECTS
 
 
@@ -79,9 +89,10 @@ def _languages(v):
 
 # What the Settings tab may change. Paths and commands are left out on purpose: the page must not be able to run something new
 SETTINGS = {"agent": _word, "assistant_model": _word, "languages": _languages, "check_seconds": _number(60, 3600),
-            "slack_on": _yes_no, "slack_minutes": _number(5, 240), "slack_from": _number(0, 23), "slack_to": _number(1, 24), "notify": _yes_no}
+            "slack_on": _yes_no, "slack_minutes": _number(5, 240), "slack_from": _number(0, 23), "slack_to": _number(1, 24), "notify": _yes_no,
+            "github_on": _yes_no}
 DEFAULTS = {"agent": "claude", "assistant_model": "normal", "languages": ["English"], "check_seconds": 60,
-            "slack_on": False, "slack_minutes": 10, "slack_from": 9, "slack_to": 20, "notify": True}
+            "slack_on": False, "slack_minutes": 10, "slack_from": 9, "slack_to": 20, "notify": True, "github_on": True}
 
 
 def setting(name):
@@ -101,7 +112,7 @@ def save(new):
 
 
 def flows():
-    """The project's flows on top of the built-in ones. A flow is a skill or a file with instructions, plus a tab on the page."""
+    """Your flows on top of the built-in ones. A flow is a skill or a file with instructions, plus a tab on the page."""
     out = {"work": {"name": "Work", "file": str(HOME / "flows" / "work.md")},
            "practice": {"name": "Practice", "file": str(HOME / "flows" / "practice.md")}}
     for k, v in CFG.get("flows", {}).items():
@@ -128,10 +139,10 @@ def _project():
 
 
 def reader():
-    """The project's optional read(url): the text of a ticket, for recaps and translations."""
+    """Your optional read(url): the text of a ticket, for recaps and translations."""
     return getattr(_project(), "read", None)
 
 
 def sources():
-    """The project's own sources: {name: function}. A function returns {id: row}, or None when it has nothing to read now."""
+    """Your own sources: {name: function}. A function returns {id: row}, or None when it has nothing to read now."""
     return getattr(_project(), "SOURCES", {})

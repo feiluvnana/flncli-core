@@ -81,7 +81,7 @@ def summary():
             c[x["type"]] += x.get("n", 1)
         else:
             c[k] += 1
-    base = Path.home() / ".claude" / "projects" / re.sub(r"[^A-Za-z0-9]", "-", str(config.ROOT))
+    base = Path.home() / ".claude" / "projects" / re.sub(r"[^A-Za-z0-9]", "-", str(config.WORK))
     for sid in chats:  # the chat and the helpers it started
         for f in [base / f"{sid}.jsonl", *(base / sid / "subagents").glob("*.jsonl")]:
             if f.exists():

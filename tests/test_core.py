@@ -16,6 +16,7 @@ sys.dont_write_bytecode = True
 ROOT = Path(tempfile.mkdtemp()).resolve()
 (ROOT / "src.py").write_text('''
 def tickets():
+    """My tickets."""
     return {"issue:T-1": {"kind": "issue", "from": "Tracker", "ref": "T-1", "title": "First", "url": "https://example.com/1", "sig": "a"}}
 def read(url):
     return "text of " + url
@@ -25,8 +26,10 @@ SOURCES = {"tickets": tickets}
     "state_dir": "state", "sources": "src.py", "flows": {"study": {"name": "Study", "file": "study.md"}},
     "agents": {"fake": {"chat": [sys.executable, "{session}", "{prompt}"], "new": [], "resume": ["--again"], "job": [sys.executable, "-c", "print('did it')"],
                         "text": [sys.executable, "-c", "import sys;print(sys.argv[1].upper())", "{prompt}"], "models": {}}},
-    "settings": {"agent": "fake"}}))
-os.environ["FLNCLI_PROJECT"] = str(ROOT)
+    "work_dir": "work", "settings": {"agent": "fake", "github_on": False}}))
+(ROOT / "work").mkdir()
+(ROOT / "study.md").write_text("# Study\n\nLearn one thing a day.\n")
+os.environ["FLNCLI_HOME"] = str(ROOT)
 sys.path.insert(0, str(CORE))
 import agents  # noqa: E402
 import board  # noqa: E402
@@ -99,6 +102,19 @@ class Page(unittest.TestCase):
         for part in ("-one", "+two", "+new"):
             self.assertIn(part, text)
 
+    def test_draft_without_code(self):
+        flncli("board", "put", "T-5", given=json.dumps({"title": "Essay", "stage": "code", "turn": "you", "draft": "Dear all"}))
+        self.call("/act", {"type": "code_review", "key": "T-5", "ok": True, "note": "Shorter"})
+        news = json.loads(flncli("board", "wait", "T-5", "--seconds", "20"))
+        self.assertEqual((news[0]["ok"], news[0]["note"]), (False, "Shorter"))
+
+    def test_about_tells_what_is_there(self):
+        a = self.call("/about")
+        self.assertEqual({f["id"]: f["about"] for f in a["flows"]}["study"], "Learn one thing a day.")
+        self.assertTrue(all(f["about"] for f in a["flows"]))
+        self.assertEqual(a["sources"], [{"name": "tickets", "about": "My tickets."}])
+        self.assertIn("flncli setup", a["help"])
+
     def test_settings_are_checked(self):
         for bad in ({"check_seconds": 1}, {"agents": {}}, {"sources": "evil.py"}, {"agent": "--x"}):
             with self.assertRaises(urllib.error.HTTPError):
@@ -125,6 +141,33 @@ class Page(unittest.TestCase):
                 break
             time.sleep(0.25)
         self.assertIn({"key": "T-6", "title": "Reply", "sub": "Chat", "urgent": False}, you)
+
+
+class Setup(unittest.TestCase):
+    def run_it(self, home, *args, code=0):
+        env = {**{k: v for k, v in os.environ.items() if k != "FLNCLI_HOME"}, "HOME": str(home), "USERPROFILE": str(home)}
+        p = subprocess.run([*system.PYTHON, str(CORE / "flncli.py"), *args], cwd=home, env=env, stdin=subprocess.DEVNULL,
+                           capture_output=True, text=True, encoding="utf-8", timeout=60)
+        self.assertEqual(p.returncode, code, p.stdout + p.stderr)
+        return p.stdout + p.stderr
+
+    def test_new_folder_is_made_and_found(self):
+        home = Path(tempfile.mkdtemp()).resolve()
+        self.assertIn("flncli setup", self.run_it(home, "list", code=1))
+        code = f"import sys; sys.path.insert(0, {str(CORE)!r}); import os; os.environ['FLNCLI_HOME'] = {str(CORE / 'flows' / 'new')!r}; import config; config.create({str(home / 'mine')!r})"
+        env = {**os.environ, "HOME": str(home), "USERPROFILE": str(home)}
+        subprocess.run([*system.PYTHON, "-B", "-c", code], env=env, check=True, capture_output=True)
+        self.assertIn("state/", (home / "mine" / ".gitignore").read_text())
+        self.assertEqual(self.run_it(home, "list"), "")
+        self.assertFalse((CORE / "flows" / "new" / "state").exists())
+
+    def test_check_finds_what_is_wrong(self):
+        self.assertNotIn("FIX", flncli("check"))
+        bad = Path(tempfile.mkdtemp()).resolve()
+        (bad / "flncli.json").write_text(json.dumps({"work_dir": "nowhere", "settings": {"github_on": False}, "flows": {"x": {"file": "gone.md"}}}))
+        out = self.run_it(bad, "check", code=1)
+        self.assertIn("FIX  work_dir", out)
+        self.assertIn("FIX  Flow x", out)
 
 
 class Parts(unittest.TestCase):

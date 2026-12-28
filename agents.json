@@ -1,6 +1,6 @@
 {
   "claude": {
-    "chat": ["claude", "--model", "{model}", "--autocompact", "150000", "{session}", "--append-system-prompt", "{role}", "{prompt}"],
+    "chat": ["claude", "--model", "{model}", "--autocompact", "150000", "{session}", "--add-dir", "{home}", "{core}", "--append-system-prompt", "{role}", "{prompt}"],
     "new": ["--session-id", "{id}"],
     "resume": ["--resume", "{id}"],
     "job": ["claude", "-p", "--model", "{model}", "--append-system-prompt", "{role}", "{prompt}"],

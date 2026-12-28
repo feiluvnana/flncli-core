@@ -147,7 +147,7 @@ const mark=(a,b)=>{let p=0;while(p<a.length&&p<b.length&&a[p]===b[p])p++;let q=0
 const num=(r,f,side,n)=>n==null?`<td class="n"></td>`:`<td class="n"><button data-c="${esc(JSON.stringify([r,f,side,n]))}" title="Comment on this line">${n}</button></td>`;
 const notes=(i,r,f,side,n,cols)=>{const cs=(i.comments||[]).filter(c=>c.repo===r&&c.file===f&&c.side===side&&c.line===n),me=JSON.stringify([r,f,side,n])===open;
  if(!cs.length&&!me)return"";const k=i.key+open;
- return `<tr class="c"><td colspan="${cols}">${cs.map(c=>`<div class="att"><p>${esc(c.text)}</p><p class="sub">${c.reply?"Claude: "+esc(c.reply):c.status==="new"?"Not sent yet":"Sent"}</p>${c.status==="new"?`<button data-un="${esc(c.id)}">Delete</button>`:""}</div>`).join("")}${me?`<textarea rows="3" aria-label="Your comment" data-d="${esc(k)}" id="cbox">${esc(drafts[k])}</textarea><div class="btns"><button class="primary" id="csave">Add comment</button><button id="ccancel">Cancel</button></div>`:""}</td></tr>`};
+ return `<tr class="c"><td colspan="${cols}">${cs.map(c=>`<div class="att"><p>${esc(c.text)}</p><p class="sub">${c.reply?"Your assistant: "+esc(c.reply):c.status==="new"?"Not sent yet":"Sent"}</p>${c.status==="new"?`<button data-un="${esc(c.id)}">Delete</button>`:""}</div>`).join("")}${me?`<textarea rows="3" aria-label="Your comment" data-d="${esc(k)}" id="cbox">${esc(drafts[k])}</textarea><div class="btns"><button class="primary" id="csave">Add comment</button><button id="ccancel">Cancel</button></div>`:""}</td></tr>`};
 const table=(i,r,f)=>{let h="",R=f.rows;for(let x=0;x<R.length;x++){const l=R[x];
   if(l.t==="h"){h+=`<tr class="h"><td colspan="${split?4:3}">${esc(l.s)||"…"}</td></tr>`;continue}
   if(l.t===" "){h+=(split?`<tr>${num(r,f.name,"old",l.o)}<td>${esc(l.s)}</td>${num(r,f.name,"new",l.n)}<td>${esc(l.s)}</td></tr>`:`<tr>${num(r,f.name,"old",l.o)}${num(r,f.name,"new",l.n)}<td>${esc(l.s)}</td></tr>`)+notes(i,r,f.name,"old",l.o,split?4:3)+notes(i,r,f.name,"new",l.n,split?4:3);continue}
@@ -180,15 +180,16 @@ const BUILTIN=[
 ];
 const stepsOf=i=>D.flows.find(f=>f.id===(i.kind||"work"))?.steps||STEPS0;
 BUILTIN.push({id:"stats",name:"Statistics",icon:"dot",home:()=>"stats",list:()=>`<h2>Period</h2>`+PERIODS.map(([n,t])=>`<button class="item" data-period="${n}" aria-current="${period===n}">${ic("ring","m")}<b>${t}</b></button>`).join(""),count:()=>0});
-BUILTIN.push({id:"settings",name:"Settings",icon:"ring",home:()=>"settings",list:()=>`<h2>Settings</h2><p class="empty">Saved in flncli.json in your project. They work at once, except the assistant's own settings, which start with your next chat.</p>`,count:()=>Object.values(D.checks).some(c=>c.error)?1:0});
+BUILTIN.push({id:"settings",name:"Settings",icon:"ring",home:()=>"settings",list:()=>`<h2>Settings</h2>`+[["settings","Settings","dot"],["about","About flncli","chat"]].map(([k,t,i])=>`<button class="item" data-k="${k}" aria-current="${sel===k}">${ic(i,"m")}<b>${t}</b></button>`).join("")+`<p class="empty">Settings are saved in flncli.json in your flncli folder. They work at once, except the assistant's own, which start with your next chat.</p>`,count:()=>Object.values(D.checks).some(c=>c.error)?1:0});
 const settingsPage=()=>{const S=D.settings,yn=k=>`<input type="checkbox" data-set="${k}" id="s-${k}" ${S[k]?"checked":""}>`,num=(k,a,b)=>`<input type="number" data-set="${k}" id="s-${k}" min="${a}" max="${b}" value="${S[k]}">`;
  const row=(k,t,h,c)=>`<div class="set"><label for="s-${k}"><b>${t}</b><span class="sub">${h}</span></label>${c}</div>`,busy=!D.listening;
- return `<h2>Settings</h2><p class="sub">Project: <code>${esc(D.project)}</code></p>
- <h3>Scan now</h3><div class="btns"><button class="primary" id="checknow">Check everything now</button>${["morning","full","review","alerts","audit"].map(m=>`<button data-scan="${m}">${{morning:"Morning check",full:"Look everywhere for work",review:"PRs I could review",alerts:"Production alerts",audit:"Audit recent changes"}[m]}</button>`).join("")}</div>
+ return `<h2>Settings</h2><p class="sub">Your flncli folder: <code>${esc(D.project)}</code></p>
+ <h3>Scan now</h3><div class="btns"><button class="primary" id="checknow">Check everything now</button>${modesOf("work").map(([m,t])=>`<button data-scan="${esc(m)}">${esc(t||m)}</button>`).join("")}</div>
  <p class="sub" style="margin:8px 0 12px">The green button is a script and uses almost no tokens. The others ask your assistant and do use tokens.${busy?" Your assistant is off, so they start when you run flncli.":""}</p>
  <div class="box">${Object.entries(D.checks).map(([k,c])=>`<div class="stp">${ic(c.error?"x":c.at?"check":"ring",c.error?"x":c.at?"g":"m")}<b>${esc({github:"GitHub"}[k]||k[0].toUpperCase()+k.slice(1))}</b><span class="sub">${c.error?esc(c.error):c.at?"":k==="slack"&&!S.slack_on?"Turned off":"Not read yet"}</span><span class="r sub">${c.at?"read at "+new Date(c.at).toTimeString().slice(0,5):""}</span></div>`).join("")}</div>
  <h3>Checks</h3>
- ${row("check_seconds","Check every (seconds)","GitHub and the project's sources. Free.",num("check_seconds",60,3600))}
+ ${row("check_seconds","Check every (seconds)","GitHub and your own sources. Free.",num("check_seconds",60,3600))}
+ ${row("github_on","Use GitHub","Your PRs, review requests and issues. Needs gh with a login.",yn("github_on"))}
  ${row("slack_on","Read Slack","A small model looks for messages that ask you something, on weekdays.",yn("slack_on"))}
  ${row("slack_minutes","Read Slack every (minutes)","Each time costs less than $0.01.",num("slack_minutes",5,240))}
  ${row("slack_from","Read Slack from (hour)","",num("slack_from",0,23))}${row("slack_to","Read Slack until (hour)","",num("slack_to",1,24))}
@@ -198,10 +199,30 @@ const settingsPage=()=>{const S=D.settings,yn=k=>`<input type="checkbox" data-se
  ${row("assistant_model","Model for your chat","Hard work still goes to stronger helpers.",`<select data-set="assistant_model" id="s-assistant_model">${[...new Set(["small","normal","strong",S.assistant_model])].map(m=>`<option ${m===S.assistant_model?"selected":""}>${esc(m)}</option>`).join("")}</select>`)}
  ${row("languages","Languages for Recap and Translate","Separate with commas. The first is the default.",`<input data-set="languages" id="s-languages" value="${esc(S.languages.join(", "))}">`)}
  <p class="sub" id="saved" role="status" style="margin-top:14px">${esc(note)}</p>`+(msg?`<p class="err" role="alert">${esc(msg)}</p>`:"")};
-let note="";
+let note="",AB=null;
+const modesOf=id=>{const m=D.flows.find(f=>f.id===id)?.modes||[];return Array.isArray(m)?m.map(x=>[x,""]):Object.entries(m)};
+const pullAbout=async()=>{try{const r=await fetch("/about",{headers:{"X-Board-Token":TOKEN}});if(r.ok){AB=await r.json();if(sel==="about")draw(true)}}catch(e){}};
+const TABS={work:"Everything that waits for you: PRs, tickets, messages and the work your assistant does. You review, test and answer questions here.",practice:"Questions about any subject. What you miss comes back after 1, 3, 7, 16, 35 and 90 days. Shows your weak points.",stats:"Work finished, things handled, answers and tokens by day and by model.",settings:"Scans you start yourself, all settings, and this page."};
+const aboutPage=()=>{if(!AB)return `<h2>About flncli</h2><p class="sub">Reading…</p>`;
+ const S=D.settings,state=(ok,t)=>`<span class="tag ${ok===true?"pass":ok===false?"wrong":""}">${t}</span>`,seen=k=>{const c=D.checks[k];return c?.error?state(false,"Error"):c?.at?state(true,"On"):state(null,"Not read yet")};
+ const table=(head,rows)=>`<table class="tbl"><tr>${head.map(h=>`<th>${h}</th>`).join("")}</tr>${rows.map(r=>`<tr>${r.map(c=>`<td>${c}</td>`).join("")}</tr>`).join("")}</table>`;
+ return `<h2>About flncli</h2><p class="sub">Read from your setup just now. Core version ${esc(AB.version)}. <a href="https://github.com/feiluvnana/flncli-core" target="_blank" rel="noopener">Source and docs ↗</a></p>
+ <h3>Tabs</h3>${table(["Tab","What it does"],mods().map(m=>[`<button data-mod="${esc(m.id)}">${esc(m.name)}</button>`,esc(TABS[m.id]||AB.flows.find(f=>f.id===m.id)?.about||"")]))}
+ <h3>Flows</h3><p class="sub">A flow is the instructions your assistant follows.</p>${table(["Flow","What it does","How to start"],AB.flows.map(f=>[`<b>${esc(f.name)}</b>`,`${esc(f.about)}<br><code>${esc(f.from)}</code>`,(Object.keys(f.modes).length?Object.entries(f.modes):[["",""]]).map(([m,t])=>`<code>flncli ${esc(m||(f.id==="work"?"":f.id))}</code>${t?` <span class="sub">${esc(t)}</span>`:""}`).join("<br>")]))}
+ <h3>Connections</h3>${table(["Connection","What it reads","Now"],[
+  ["GitHub","Your PRs, checks, comments, review requests and issues",S.github_on?seen("github"):state(null,"Off")],
+  ...AB.sources.map(x=>[esc(x.name[0].toUpperCase()+x.name.slice(1)),esc(x.about||"Your own source"),seen(x.name)]),
+  ...(AB.sources.some(x=>x.name==="slack")?[]:[["Slack","Messages that ask you something, read by a small Claude model",S.slack_on?seen("slack"):state(null,"Off")]]),
+  ["Recap and Translate","GitHub"+(AB.reader?" and what your own sources can read":"")+". "+esc(S.languages.join(", ")),state(true,"On")],
+  ["Icon and notifications","The menu bar on macOS, the tray on Windows",S.notify?state(true,"On"):state(null,"Icon only")]])}
+ <h3>Agents</h3>${table(["Agent","Models: small, normal, strong","Now"],AB.agents.map(a=>[`<b>${esc(a.name)}</b>${a.name===S.agent?" (default)":""}`,Object.values(a.models).map(esc).join(", ")||"The agent's own default",a.ok?state(true,"Installed"):state(null,"Not installed")]))}
+ ${Object.keys(AB.commands).length?`<h3>Your own commands</h3>${table(["Command","Runs"],Object.entries(AB.commands).map(([k,v])=>[`<code>flncli ${esc(k)}</code>`,`<code>${esc(v)}</code>`]))}`:""}
+ <h3>Folders</h3>${table(["Folder","Where"],[["Core, the same for everyone",AB.core],["Your setup",AB.home],["Where your assistant works",AB.work],["Data of this page",AB.state]].map(([a,b])=>[a,`<code>${esc(b)}</code>`]))}
+ <h3>Practice subjects</h3><p>${AB.subjects.map(x=>`<span class="tag">${esc(x)}</span>`).join(" ")}</p>
+ <details><summary><b>All commands</b></summary><pre style="white-space:pre-wrap">${esc(AB.help)}</pre></details>`};
 // every other flow of the project gets a plain tab with its own items (items whose "kind" is the flow's id)
 const mods=()=>[BUILTIN[0],...D.flows.filter(f=>!["work","practice"].includes(f.id)).map(f=>({id:f.id,name:f.name,icon:"pr",home:()=>D.items.find(i=>i.kind===f.id&&i.stage!=="done")?.key||f.id,list:()=>list(f.id),count:()=>D.items.filter(i=>i.kind===f.id&&group(i)==="you").length})),...BUILTIN.slice(1)];
-const mod=()=>mods().find(m=>m.id!=="work"&&(sel===m.id||D.items.find(i=>i.key===sel)?.kind===m.id))||BUILTIN[0];
+const mod=()=>mods().find(m=>m.id!=="work"&&(sel===m.id||m.id==="settings"&&sel==="about"||D.items.find(i=>i.key===sel)?.kind===m.id))||BUILTIN[0];
 const PERIODS=[[7,"Last 7 days"],[30,"Last 30 days"],[0,"Since the start"]];
 let period=7,ST=null,metric="tokens";
 const pullStats=async()=>{try{const r=await fetch("/stats",{headers:{"X-Board-Token":TOKEN}});if(r.ok){const n=await r.text();if(n!==JSON.stringify(ST)){ST=JSON.parse(n);if(mod().id==="stats")draw(true)}}}catch(e){}};
@@ -267,13 +288,14 @@ const prRows=i=>(i.prs||[]).map(p=>{const bad=p.ci==="FAILURE"||p.ci==="ERROR",r
  return `<div class="stp">${ic("pr",p.draft?"m":"g")}${link(p.url,p.ref)}<span class="r sub">updated ${esc(p.updated)}</span></div>`+row(p.decision==="APPROVED"?true:p.decision==="CHANGES_REQUESTED"?false:null,p.decision==="APPROVED"?"Approved":p.decision==="CHANGES_REQUESTED"?"Changes requested":"No approval yet")+row(bad?false:p.ci==="SUCCESS"?true:null,bad?"Checks failed":p.ci==="SUCCESS"?"Checks passed":"Checks have not finished")+row(p.threads?false:true,p.threads?`${p.threads} open comment thread${p.threads>1?"s":""}`:"No open comments")}).join("");
 const detail=()=>{const ask=D.asked.find(p=>"ask:"+p.ref===sel);
  if(ask)return `<h2>${esc(ask.title)} <span>#${esc(ask.ref.split("#")[1])}</span></h2><div class="links"><span class="state">${ic("pr")} Open</span><span>${esc(ask.author)} asked your team for a review</span><a class="src" href="${esc(ask.url)}" target="_blank" rel="noopener">Open on GitHub ↗</a><span class="plus">+${ask.size}</span></div>`+box("you",`Review this PR. It has been open since ${ask.since}`,`<div class="btns"><a href="${esc(ask.url)}/files" target="_blank" rel="noopener">Open the files on GitHub</a></div>`)+recapBox(sel,ask.url,ask.recap);
- const i=D.items.find(x=>x.key===sel);if(sel==="stats")return statsPage();if(sel==="settings")return settingsPage();if(sel==="practice"&&(!i||i.stage==="done"))return practiceStart();if(!i)return `<h2>Pick something on the left</h2><p class="sub">“Your turn” is what is waiting for you.</p>`;
+ const i=D.items.find(x=>x.key===sel);if(sel==="stats")return statsPage();if(sel==="settings")return settingsPage();if(sel==="about")return aboutPage();if(sel==="practice"&&(!i||i.stage==="done"))return practiceStart();if(!i)return `<h2>Pick something on the left</h2><p class="sub">“Your turn” is what is waiting for you.</p>`;
  const g=group(i),p=i.prs?.[0],st=g==="done"?["done","check","Done"]:p?.draft?["draft","pr","Draft"]:p?["","pr","Open"]:g==="candidate"?["draft","ring","Not started"]:["wait","dot","Local only"];
  const kb=i.stage==="action"?`<div class="btns"><button class="primary" data-close="done">I did this</button><button data-close="skipped">Not needed</button></div>`:i.stage==="candidate"?`<div class="btns"><button class="primary" id="pick">Start this</button><button data-close="skipped">Skip it</button></div>`:"";
  return `<h2>${esc(i.title)} <span>${esc(i.key.includes("#")?"#"+i.key.split("#")[1]:"")}</span></h2><div class="links">${i.stage==="action"?"":`<span class="state ${st[0]}">${ic(st[1])} ${st[2]}</span>`}${i.from?`<span class="tag src">${esc(i.from)}</span>`:""}${i.due?`<span class="tag high">By ${esc(i.due)}</span>`:""}${i.url?`<a class="src" href="${esc(i.url)}" target="_blank" rel="noopener">Open on ${esc(siteOf(i.url))} ↗</a>`:i.kind?"":`<span class="tag">No source link</span>`}${i.branch?`<code>${esc(i.branch)}</code>`:""}</div>`+
  (i.repos?.length?`<div class="tabs"><button data-tab="todo" aria-pressed="${tab!=="code"}">${ic("chat")} What to do</button><button data-tab="code" aria-pressed="${tab==="code"}">${ic("pr")} Code changes${DF[i.key+":0"]?.files?` <span class="count">${i.repos.reduce((n,_,r)=>n+(DF[i.key+":"+r]?.files?.length||0),0)}</span>`:""}</button></div>`:"")+
  (tab==="code"&&i.repos?.length?(msg?`<p class="err" role="alert">${esc(msg)}</p>`:"")+code(i):
  box(g,i.action||"",(i.why?`<p>${esc(i.why)}</p>`:"")+(i.how?.length?`<ol>${i.how.map(x=>`<li>${esc(x)}</li>`).join("")}</ol>`:"")+kb,stepRows(i)+prRows(i))+
+ (i.draft&&!i.repos?.length?`<h3>Draft</h3><div class="att" data-raw style="white-space:pre-wrap">${esc(i.draft)}</div>`+(i.stage==="code"&&i.turn==="you"?`<label class="sub" for="dnote" style="display:block;margin:12px 0 6px">What should change? Leave it empty if the draft is good</label><textarea id="dnote" data-d="draft:${esc(i.key)}" rows="4">${esc(drafts["draft:"+i.key])}</textarea><div class="btns" style="margin-top:8px"><button class="primary" id="draftsend">Send</button></div>`:""):"")+
  refs(i)+(i.kind?"":recapBox(i.key,i.url,i.recap))+
  (msg?`<p class="err" role="alert">${esc(msg)}</p>`:"")+(i.stage==="quiz"?quiz(i)+tests(i):tests(i)+quiz(i))+
  (i.reading?.length?`<h3>Read the change in this order</h3>${i.reading.map(r=>`<div class="row"><code>${esc(r.file)}</code><p class="sub">${esc(r.look)}</p></div>`).join("")}`:"")+
@@ -282,7 +304,7 @@ const detail=()=>{const ask=D.asked.find(p=>"ask:"+p.ref===sel);
  (i.notes?.length?`<h3>Notes</h3>${i.notes.map(n=>`<p class="sub">${esc(n)}</p>`).join("")}`:""))};
 const draw=force=>{const s=JSON.stringify([D,sel,msg]);if(!force&&s===last)return;last=s;
  const f=document.activeElement,keep=f?.dataset?.d,pos=keep?[f.selectionStart,f.selectionEnd]:null;
- $("stamp").textContent=D.github_error?`GitHub could not be read: ${D.github_error}`:D.github_at?`GitHub read at ${D.github_at.slice(11,16)}`:"Reading GitHub…";
+ $("stamp").textContent=D.github_error?`GitHub could not be read: ${D.github_error}`:!D.settings.github_on?"":D.github_at?`GitHub read at ${D.github_at.slice(11,16)}`:"Reading GitHub…";
  $("ear").innerHTML=D.listening?`${ic("dot","g")} Your assistant is listening`:`${ic("dot","y")} Your assistant is off. What you send is saved. Run <code>flncli</code> to continue`;
  $("list").innerHTML=mod().list();$("main").innerHTML=detail();$("main").className=tab==="code"?"wide":"";
  const n=D.items.filter(i=>group(i)==="you").length+D.asked.length;$("mods").innerHTML=mods().map(m=>`<button data-mod="${m.id}"${m.id===mod().id?' aria-current="page"':""}>${ic(m.icon)} ${m.name}${m.count()?`<span class="count">${m.count()}</span>`:""}</button>`).join("");document.title=n?`(${n}) My work`:"My work";
@@ -297,7 +319,7 @@ const localise=root=>{if(!D||!Object.keys(D.lang).length)return;
 new MutationObserver((_,o)=>{o.disconnect();localise(document.body);o.observe(document.body,{childList:true,subtree:true})}).observe(document.body,{childList:true,subtree:true});
 const load=async()=>{try{const r=await fetch("/data",{headers:{"X-Board-Token":TOKEN}});if(r.status===403)return location.reload();D=await r.json();
   if(!sel){const first=D.items.find(i=>group(i)==="you"&&!i.auto)||D.items.find(i=>group(i)==="you");if(first)sel=first.key}draw();pull()}
-  catch(e){$("stamp").textContent="The page server is not running. Ask Claude to start it again."}};
+  catch(e){$("stamp").textContent="The page server is not running. Run: flncli web"}};
 document.addEventListener("input",e=>{if(e.target.id==="find")$("list").innerHTML=mod().list();if(e.target.dataset.d)drafts[e.target.dataset.d]=e.target.value});
 document.addEventListener("toggle",e=>{const k=e.target.dataset?.f;if(k)folds[k]=e.target.open},true);
 document.addEventListener("change",async e=>{const st=e.target.dataset.set;if(st){const t=e.target,v=t.type==="checkbox"?t.checked:t.type==="number"?+t.value:st==="languages"?t.value.split(","):t.value;note="";if(await post({type:"settings",values:{[st]:v}}))note="Saved.";return draw(true)}
@@ -309,6 +331,7 @@ document.addEventListener("click",async e=>{const b=e.target.closest("button");i
  else if(b.id==="csave"){const [r,f,side,n]=JSON.parse(open),k=sel+open,row=DF[sel+":"+r].files.find(x=>x.name===f)?.rows.find(x=>(side==="old"?x.o:x.n)===n);
   if(await post({type:"comment",key:sel,repo:r,file:f,side,line:n,code:row?.s,text:drafts[k]||""})){delete drafts[k];open=null;draw(true)}}
  else if(d.un)post({type:"uncomment",key:sel,id:d.un})
+ else if(b.id==="draftsend"){b.disabled=true;const k="draft:"+sel,note=drafts[k]||"";if(await post({type:"code_review",key:sel,ok:!note.trim(),note})){delete drafts[k];draw(true)}}
  else if(d.rev!=null){b.disabled=true;post({type:"code_review",key:sel,ok:d.rev==="1"})}
  else if("split" in d){split=!split;draw(true)}
  else if("re" in d){lastDiff="";pull()}
@@ -318,8 +341,8 @@ document.addEventListener("click",async e=>{const b=e.target.closest("button");i
  else if(b.id==="checknow"){note="";if(await post({type:"check"})){note="Checking. The times above change when it is done.";draw(true)}}
  else if(d.scan){if(await post({type:"scan",mode:d.scan})){note=D.listening?"Your assistant has started.":"Saved. It starts when you run flncli.";draw(true)}}
  else if(d.metric){metric=d.metric;draw(true)}
- else if(d.mod){tab="todo";open=null;msg="";sel=mods().find(m=>m.id===d.mod).home();location.hash=encodeURIComponent(sel);draw();$("main").scrollTop=0;if(sel==="stats")pullStats()}
- else if(d.k){tab="todo";open=null;sel=d.k;msg="";location.hash=encodeURIComponent(sel);draw();$("main").scrollTop=0}
+ else if(d.mod){tab="todo";open=null;msg="";sel=mods().find(m=>m.id===d.mod).home();location.hash=encodeURIComponent(sel);draw();$("main").scrollTop=0;if(sel==="stats")pullStats();if(sel==="about")pullAbout()}
+ else if(d.k){tab="todo";open=null;sel=d.k;msg="";location.hash=encodeURIComponent(sel);draw();$("main").scrollTop=0;if(sel==="about")pullAbout()}
  else if(d.t){const t=D.items.find(i=>i.key===sel).tests.find(t=>t.id===d.t);post({type:"test",key:sel,id:d.t,result:t.result===d.r?null:d.r,note:drafts[sel+d.t]??t.note??""})}
  else if(d.recap)post({type:"recap",key:sel,kind:d.recap,lang:$("lang")?.value||D.languages[0]})
  else if(d.close)post({type:"close",key:sel,how:d.close})
@@ -331,7 +354,7 @@ document.addEventListener("click",async e=>{const b=e.target.closest("button");i
   b.disabled=true;if(await post({type:"answer",key:sel,id,text}))delete drafts[k],draw(true)}});
 const tip=e=>{const g=e.target.closest?.("[data-tip]"),t=$("tip");if(!g)return t.style.display="none";t.textContent=g.dataset.tip;t.style.display="block";const b=g.getBoundingClientRect();t.style.left=Math.min(innerWidth-t.offsetWidth-8,Math.max(8,b.left+b.width/2-t.offsetWidth/2))+"px";t.style.top=Math.max(8,b.top-t.offsetHeight-6)+"px"};
 document.addEventListener("mouseover",tip);document.addEventListener("focusin",tip);
-load().then(()=>{if(sel==="stats")pullStats()});setInterval(load,4000);setInterval(()=>{if(mod().id==="stats")pullStats()},30000);
+load().then(()=>{if(sel==="stats")pullStats();if(sel==="about")pullAbout()});setInterval(load,4000);setInterval(()=>{if(mod().id==="stats")pullStats()},30000);
 </script>
 </body>
 </html>
