@@ -99,7 +99,7 @@ One entry in `agents.json`, or under `agents` in your `flncli.json`:
 
 - `chat` opens the normal screen, `job` does one task and prints it, `text` answers from the given text without changing anything
 - `{role}` is for standing instructions. Without it they go in front of `{prompt}`
-- `{home}` and `{core}` become your flncli folder and the core's folder, for agents that must be allowed to read them
+- `{allow}` becomes a permission list in Claude Code's format: read your flncli folder and the core, and run `flncli board`. Everything else keeps the agent's normal questions
 - `{model}` must follow its option. When a size has no model, both are left out
 - `"stdin": true` gives the prompt of `text` through standard input. `{prompt}` must be last
 - `"skill": "/{skill} {words}"` if the agent has skills. Otherwise it is told to read the skill's file

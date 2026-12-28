@@ -321,7 +321,8 @@ def begin_practice(topic, waiting):
         s.pop("challenge", None)
         s.update(title="Practice", kind="practice", steps=False, stage="quiz", topic=topic, turn="claude",
                  action="Preparing your questions")
-        if waiting:
+        if waiting:  # a new choice replaces one that nobody has read yet
+            s["inbox"] = [e for e in s.get("inbox", []) if e["type"] != "practice" or e["seq"] <= s.get("seen", 0)]
             add_event(s, type="practice", topic=topic)
 
 

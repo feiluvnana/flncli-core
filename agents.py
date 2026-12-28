@@ -4,6 +4,7 @@ agents.json holds the commands, so another agent is one more entry there, or in 
 Sizes, not model names, are used everywhere else: small, normal, strong.
 """
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -60,6 +61,12 @@ def model(name, size):
     return ALL[name]["models"].get(SIZES.get(size, ""), "" if size in SIZES else size)
 
 
+def allow():
+    """What Claude may do without asking: read the two flncli folders and update the local page. Nothing else."""
+    folder = lambda p: "//" + re.sub(r"^([A-Za-z]):", lambda m: m[1].lower(), p.as_posix()).lstrip("/")
+    return ",".join([f"Read({folder(p)}/**)" for p in (config.ROOT, config.HOME)] + ["Bash(flncli board:*)"])
+
+
 def command(name, kind, prompt, role="", size="normal", session=()):
     parts = ALL[name][kind]
     if kind != "text" and system.is_script(parts[0]):  # one-line arguments only: leave the instructions in a file
@@ -78,7 +85,7 @@ def command(name, kind, prompt, role="", size="normal", session=()):
             else:  # let the agent use its own default
                 out.pop()
         else:
-            out.append({"{prompt}": prompt, "{role}": role, "{home}": str(config.ROOT), "{core}": str(config.HOME)}.get(p, p))
+            out.append({"{prompt}": prompt, "{role}": role, "{allow}": allow()}.get(p, p))
     return out
 
 
