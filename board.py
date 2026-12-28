@@ -142,6 +142,11 @@ def wrong(c):
     out += [f"{k} must be a list of texts" for k in ("how", "notes") if isinstance(c.get(k), list) and not texts(c[k])]
     if not isinstance(c.get("pr", ""), str) and not texts(c["pr"]):
         out.append("pr must be owner/repo#1, or a list of them")
+    if c.get("due"):
+        try:
+            datetime.datetime.strptime(str(c["due"]), "%Y-%m-%d")
+        except ValueError:
+            out.append("due must be a date such as 2030-01-31")
     if "after" in c and not (texts(c["after"]) and all(REF.fullmatch(x) for x in c["after"])):
         out.append('after must be a list such as ["owner/repo#1"]')
     if isinstance(c.get("env"), dict):
@@ -1177,10 +1182,8 @@ def today():
     """What waits for the user, in the order of the page, then what the chat before left unfinished."""
     try:
         d = json.loads((SD / ".menu-state").read_text())
-        print(f"## Waits for the user, first one first: {len(d['you'])}")
-        for x in d["you"]:
-            print(" | ".join([x["key"], x["what"], x["name"], *([f"due {x['due']}"] if x["due"] else []), *(["late"] if x["urgent"] else [])]))
-        print(f"Can be picked up: {d['candidates']}")
+        rows = [" | ".join([x["key"], x["what"], x["name"], *([f"due {x['due']}"] if x["due"] else []), *(["urgent"] if x["urgent"] else [])]) for x in d["you"]]
+        print("\n".join([f"## Waits for the user, first one first: {len(rows)}", *rows, f"Can be picked up: {d['candidates']}"]))
     except (OSError, ValueError, KeyError):
         print("The page has not read anything yet. Run this again in a few seconds")
     resume()

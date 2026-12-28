@@ -118,7 +118,7 @@ class Page(unittest.TestCase):
 
     def test_bad_items_are_refused_and_never_break_the_page(self):
         for bad in ("[]", "{", '{"title": "x", "how": "Do this"}', '{"title": 5}', '{"stage": "code"}', '{"title": "x", "stage": "nope"}',
-                    '{"title": "x", "pr": 5}', '{"title": "x", "after": 5}', '{"title": "x", "after": "me/a#7"}', '{"title": "x", "env": {"urls": "http"}}', '{"title": "x", "challenge": {"items": ["q"]}}'):
+                    '{"title": "x", "pr": 5}', '{"title": "x", "due": "next week"}', '{"title": "x", "after": 5}', '{"title": "x", "after": "me/a#7"}', '{"title": "x", "env": {"urls": "http"}}', '{"title": "x", "challenge": {"items": ["q"]}}'):
             with self.assertRaises(AssertionError):
                 flncli("board", "put", "BAD-1", given=bad)
         path = ROOT / "state" / "BAD-2.json"
