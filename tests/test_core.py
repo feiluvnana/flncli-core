@@ -28,7 +28,7 @@ SOURCES = {"tickets": tickets}
                         "text": [sys.executable, "-c", "import sys;print(sys.argv[1].upper())", "{prompt}"], "models": {}}},
     "work_dir": "work", "settings": {"agent": "fake", "github_on": False}}))
 (ROOT / "work").mkdir()
-(ROOT / "lessons.md").write_text("# L\n## Names\nwhen: **/báo*\nCheck names\n\n## Money\nwhen: **/pay/**, price\nCheck money\n")
+(ROOT / "lessons.md").write_text("# L\n## Names\nwhen: **/báo*\nCheck names\n\n## Money\nwhen: **/pay/**, price\nCheck money\n", encoding="utf-8")
 (ROOT / "study.md").write_text("# Study\n\nLearn one thing a day.\n")
 os.environ["FLNCLI_HOME"] = str(ROOT)
 sys.path.insert(0, str(CORE))
@@ -141,8 +141,8 @@ class Page(unittest.TestCase):
 
     def test_the_newest_chat_listens(self):
         old = subprocess.Popen([*system.PYTHON, str(CORE / "board.py"), "wait", "--seconds", "30"], stdout=subprocess.PIPE, text=True)
-        time.sleep(1.5)
-        flncli("board", "wait", "--seconds", "2")
+        time.sleep(0.7)
+        flncli("board", "wait", "--seconds", "1")
         self.assertIn("replaced", old.communicate(timeout=20)[0])
 
     def test_two_starts_give_one_page(self):

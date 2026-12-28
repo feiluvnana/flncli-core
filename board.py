@@ -533,6 +533,13 @@ def git(repo, *args, ok=(0,)):
     return p.stdout.decode(errors="replace")
 
 
+def fitting(entry):
+    try:
+        return pre.lessons(pre.change(entry)) if config.CFG.get("lessons") else []
+    except (ValueError, OSError, subprocess.SubprocessError) as e:  # the diff matters more than the lessons
+        return [{"title": "Your lessons could not be read", "why": "an error", "text": str(e)[:300]}]
+
+
 def diff(entry):
     """From where the branch left its base to the working tree: committed, uncommitted and new files."""
     repo, base = entry["dir"], entry["base"]
@@ -559,7 +566,7 @@ def diff(entry):
     text = "".join(out)
     behind = git(repo, "rev-list", "--count", f"HEAD..{base}").strip()
     return {"dir": repo, "base": base, "branch": git(repo, "branch", "--show-current").strip(), "behind": int(behind),
-            "text": text[:MAX_DIFF], "cut": len(text) > MAX_DIFF, "lessons": [{k: x[k] for k in ("title", "why", "text")} for x in pre.lessons(pre.change(entry))] if config.CFG.get("lessons") else []}
+            "text": text[:MAX_DIFF], "cut": len(text) > MAX_DIFF, "lessons": fitting(entry)}
 
 
 def short(i):

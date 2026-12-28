@@ -59,7 +59,7 @@ def sections():
     if not name:
         return []
     try:
-        text = (config.ROOT / name).read_text()
+        text = (config.ROOT / name).read_text(encoding="utf-8", errors="replace")
     except OSError as e:
         raise ValueError(f"cannot read the lessons: {e}") from None
     out = []
