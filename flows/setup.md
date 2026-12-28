@@ -6,7 +6,7 @@ You make flncli fit one person and their work, whatever the work is: code, desig
 
 - Read your own memory and standing instructions about this user, if you have any, and the current `flncli.json` and `flows/`
 - See what is installed and connected: `flncli check`, `gh auth status`, your own connectors (chat, mail, calendar, tickets, design files)
-- Read `docs/PROTOCOL.md` of the core. It has every format you need
+- Read `docs/EXTEND.md` of the core. It has every format you need
 
 Tell the user in a few lines what you found and what you would set up.
 
@@ -29,7 +29,7 @@ Also settle the languages and the default agent. Slack without a script needs Cl
 | `flncli.json` | `work_dir`, `flows`, `sources`, `commands`, `subjects`, `settings` (fields in the core's README) |
 | `flows/work.md` | their way of working: the first line says what the flow does, then the stages, where to stop, rules, model size for each job. Start from the core's `flows/work.md` |
 | `flows/<name>.md` | one more flow for each different kind of work. Each gets its own tab. `steps` names its stages in their words |
-| `routines`, `days_off`, `daily` | what comes back by the calendar, and how their daily note looks (`docs/PROTOCOL.md`, "Routines") |
+| `routines`, `days_off`, `daily` | what comes back by the calendar, and how their daily note looks (`docs/EXTEND.md`, "Routines") |
 | `watch` | folders and feeds to follow, without a script |
 | `lessons.md` | what they learned from earlier mistakes, with `when:` lines, so it shows only where it fits. Start with what you know, even if that is two lines |
 | `sources.py` | one read-only function for each place that has an API. The first line of its docstring appears on the About page. Leave it out if GitHub and Slack are enough |

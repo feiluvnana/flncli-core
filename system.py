@@ -1,6 +1,7 @@
 """Everything that differs between macOS, Windows and Linux, in one place."""
 import contextlib
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -147,5 +148,14 @@ def icon(state, stop=False):
         if p.returncode:
             print(f"The menu bar icon could not be built. Everything else works.\n{p.stderr.strip()[-300:]}")
             return
-    if state and subprocess.run(["pgrep", "-f", str(exe)], capture_output=True).returncode:
+        subprocess.run(["pkill", "-f", re.escape(str(exe))], check=False)  # the old version may still run
+        time.sleep(0.3)
+    seen = lambda what: not subprocess.run(["pgrep", "-f", what], capture_output=True).returncode
+    if state and "FLNCLI_HOME" not in os.environ and seen(re.escape(str(exe))) and not seen(re.escape(f"{exe} {state / '.menu-state'}")):
+        subprocess.run(["pkill", "-f", re.escape(str(exe))], check=False)  # it shows the setup used before `flncli use`
+        for _ in range(20):
+            if not seen(re.escape(str(exe))):
+                break
+            time.sleep(0.1)
+    if state and not seen(re.escape(str(exe))):
         subprocess.run(["open", "-g", str(app), "--args", str(state / ".menu-state")], check=False)

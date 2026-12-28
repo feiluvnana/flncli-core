@@ -59,7 +59,7 @@ final class App: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelega
         menu.addItem(NSMenuItem(title: "Hide this icon", action: #selector(NSApplication.terminate(_:)), keyEquivalent: ""))
         bar.menu = menu
         if !m.trouble.isEmpty && trouble.isEmpty && m.notify && !m.quiet { send("flncli cannot read everything", m.trouble, "settings", loud: false) }
-        trouble = m.trouble
+        if !m.quiet || m.trouble.isEmpty { trouble = m.trouble }  // trouble at night is told in the morning
         if !m.quiet { notify(m.you, on: m.notify) }  // what comes at night is told once in the morning
     }
 

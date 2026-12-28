@@ -135,16 +135,21 @@ def _project():
     global _mod
     if _mod is None and CFG.get("sources"):
         path = (ROOT / CFG["sources"]).resolve()
-        sys.path.insert(0, str(path.parent))
+        if str(path.parent) not in sys.path:
+            sys.path.insert(0, str(path.parent))
         spec = importlib.util.spec_from_file_location("project_sources", path)
-        _mod = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(_mod)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        _mod = mod  # only now, so a broken script is reported every time
     return _mod
 
 
 def reader():
     """Your optional read(url): the text of a ticket, for recaps and translations."""
-    return getattr(_project(), "read", None)
+    try:
+        return getattr(_project(), "read", None)
+    except Exception:  # `sources` reports it. The page must stay up
+        return None
 
 
 def sources():

@@ -30,22 +30,29 @@ def change(entry):
     if base.startswith("-"):
         raise ValueError("bad base")
     start = git(repo, "merge-base", "HEAD", base).strip()
-    files, added, path = {}, [], ""
+    if not start:
+        raise ValueError(f"cannot compare {repo} with {base}. Do the folder and the branch exist?")
+    files, added, path, head = {}, [], "", True
     for line in git(repo, "-c", "core.quotepath=off", "diff", "--no-color", "--no-ext-diff", "--no-textconv", "--src-prefix=a/", "--dst-prefix=b/", "-U0", start).splitlines():
-        if line.startswith("+++ "):
+        if line.startswith("diff --git "):
+            head, path = True, ""
+        elif line.startswith("@@"):
+            head = False
+        elif head and line.startswith("+++ "):
             path = line[6:].rstrip("\t") if line.startswith("+++ b/") else ""
             if path:
                 files[path] = 0
-        elif line.startswith("+") and path:
+        elif not head and line.startswith("+") and path:
             files[path] += 1
             added.append(line[1:])
     new = [f for f in git(repo, "ls-files", "-z", "--others", "--exclude-standard").split("\0") if f]
     for f in new[:300]:
         try:
-            with open(f"{repo}/{f}", errors="replace") as h:
-                lines = h.read(200_000).splitlines()
+            with open(f"{repo}/{f}", "rb") as h:
+                data = h.read(200_000)
         except OSError:
             continue
+        lines = [] if b"\0" in data[:8000] else data.decode(errors="replace").splitlines()
         files[f] = len(lines)
         added += lines
     first = git(repo, "log", "--format=%cs", f"{start}..HEAD").split()
@@ -63,10 +70,16 @@ def sections():
     except OSError as e:
         raise ValueError(f"cannot read the lessons: {e}") from None
     out = []
-    for part in re.split(r"^#{2,4} ", text, flags=re.M)[1:]:
+    parts, depth = re.split(r"^(#{2,4}) ", text, flags=re.M)[1:], 0
+    for level, part in zip(parts[::2], parts[1::2]):
         title, _, body = part.partition("\n")
+        if out and depth and len(level) > depth and not re.search(r"^(?:<!-- *)?when: ", body, re.M):  # a heading inside a lesson
+            out[-1] = (*out[-1][:2], f"{out[-1][2]}\n{level} {part}".strip())
+            continue
+        depth = 0
         when = re.search(r"^(?:<!-- *)?when: *(.+?)(?: *-->)?$", body, re.M)
         if when:
+            depth = len(level)
             out.append((title.strip(), [x.strip() for x in when[1].split(",") if x.strip()], body.replace(when[0], "").strip()))
     return out
 
@@ -86,16 +99,17 @@ def lessons(c):
 
 
 def checks(item, prs):
-    """A list for the item's `checks`."""
-    out = []
+    """(a list for the item's `checks`, the change of each repo)"""
+    out, seen = [], []
 
     def add(id_, name, ok, note=""):
         out.append({"id": f"pre-{id_}", "name": name, "ok": bool(ok), "note": note})
     for n, e in enumerate(item.get("repos") or []):
-        c, name = change(e), e["name"]
+        c, name = change(e), e.get("name") or e["dir"].rstrip("/").split("/")[-1]
+        seen.append(c)
         code = sum(v for f, v in c["files"].items() if not TEST.search(f) and not TEXT.search(f))
         tests = sum(v for f, v in c["files"].items() if TEST.search(f))
-        add(f"tests-{n}", f"{name}: tests came with the change", tests or code < LIMITS["need_tests_from"], f"{code} code lines, {tests} test lines")
+        add(f"tests-{n}", f"{name}: tests came with the change" if tests else f"{name}: no tests", tests or code < LIMITS["need_tests_from"], f"{code} code lines, {tests} test lines" if tests or code >= LIMITS["need_tests_from"] else f"{code} code lines. A small change, so allowed")
         days = (datetime.date.today() - datetime.date.fromisoformat(c["since"])).days if c["since"] else 0
         big = code > LIMITS["code_lines"] or days > LIMITS["open_days"] and code > LIMITS["code_lines"] // 2
         folders = {}
@@ -114,7 +128,7 @@ def checks(item, prs):
         add(f"threads-{ref}", f"{ref}: comments answered", not p["threads"], f"{p['threads']} open" if p["threads"] else "")
         if p.get("body_at") and p.get("commit_at"):
             add(f"body-{ref}", f"{ref}: description is newer than the last commit", p["body_at"] >= p["commit_at"], "" if p["body_at"] >= p["commit_at"] else "read it again: does it still say what the change does?")
-    return out
+    return out, seen
 
 
 def words(rule, text):

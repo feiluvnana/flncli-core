@@ -5,7 +5,7 @@
 - Approvals, review requests and merges only show on the page. They don't wake the agent
 
 A row is {"kind", "from", "ref", "title", "url", "sig"}; it is news when its sig changes.
-Kinds: issue (work for you), ask (a person asks you something), note (an update), review, ci, conflict, or any
+Kinds: issue (work for you), ask (a person asks you something), choice (offered, wakes nobody), note (an update), review, ci, conflict, or any
 word of your own. Only issue and ask put an item on the page by themselves.
 """
 import datetime
@@ -53,7 +53,7 @@ Answer with JSON lines only: {{"ts":"message ts","who":"name","ask":"the request
 _scan = {"at": 0.0}
 
 
-def slack(days=4):
+def slack():
     """Haiku reads Slack through the claude.ai connector, whichever agent you chat with, in working hours only. Less than $0.01 each time."""
     t = datetime.datetime.now()
     quiet = t.weekday() >= 5 or not config.setting("slack_from") <= t.hour < config.setting("slack_to")
@@ -61,7 +61,7 @@ def slack(days=4):
     if not config.setting("slack_on") or not _scan.pop("now", False) and (quiet or soon):
         return None
     _scan["at"] = time.time()
-    day = (t.date() - datetime.timedelta(days=days)).isoformat()
+    day = (t.date() - datetime.timedelta(days=4)).isoformat()
     empty = config.STATE / "hunt" / "empty"  # nothing here to read
     empty.mkdir(parents=True, exist_ok=True)
     p = subprocess.run([shutil.which("claude"), "-p", "--model", "haiku", "--max-budget-usd", "0.10", "--no-session-persistence",
@@ -78,7 +78,14 @@ def slack(days=4):
     if not any(b.get("name") == SCAN_TOOL for e in events if e.get("type") == "assistant" for b in e["message"]["content"]):
         raise RuntimeError("Slack was not read. Is the Slack connection of claude.ai still on?")
     stats.usage("claude", "haiku", d, "slack")
-    found = [json.loads(x) for x in str(d.get("result", "")).splitlines() if x.startswith("{")]
+    found = []
+    for x in str(d.get("result", "")).splitlines():
+        try:
+            row = json.loads(x) if x.startswith("{") else {}
+        except ValueError:  # one badly quoted line must not hide the others
+            continue
+        if all(k in row for k in ("url", "who", "ask")):
+            found.append(row)
     return slack_rows((str(d["url"]), f"{d['who']}: {d['ask']}") for d in found if str(d["url"]) in real)  # a model can invent a link
 
 
@@ -128,8 +135,9 @@ def tries(new, prs):
     except (OSError, ValueError):
         state = {}
     count = state.get("_tries", {})
-    broken = {p["ref"] for p in prs if p["ci"] in ("FAILURE", "ERROR", "PENDING", "EXPECTED") or p["conflict"]}
-    now = {k: n for k, n in count.items() if k.split(" ")[1] in broken}
+    good = {f"ci {p['ref']}" for p in prs if p["ci"] == "SUCCESS"} | {f"conflict {p['ref']}" for p in prs if p.get("mergeable", "MERGEABLE") == "MERGEABLE" and not p["conflict"]}
+    refs = {p["ref"] for p in prs}  # right after a push GitHub knows nothing yet, and that is not a success
+    now = {k: n for k, n in count.items() if k.split(" ")[1] in refs and k not in good}
     out = []
     for x in new:
         if x["kind"] in ("ci", "conflict"):

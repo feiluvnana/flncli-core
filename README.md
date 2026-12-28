@@ -61,7 +61,7 @@ Your agent writes it. `{}` is enough to start.
 | `flows` | your ways of working. `{"work": {"file": "flows/work.md", "default": "morning", "modes": {"morning": "What I must do today"}}}` |
 | `watch` | folders and feeds to follow, without a script |
 | `routines`, `days_off`, `daily` | what comes back by the calendar, your holidays, the form of the daily note |
-| `lessons`, `checklists`, `limits`, `text_rules`, `reminder` | what to check before others see your work |
+| `lessons`, `checklists`, `limits`, `text_rules`, `reminder`, `follow_up` | what to check before others see your work |
 | `sources` | a Python file with your own sources of news |
 | `commands` | your own commands: `{"collect": ["python3", "scripts/collect.py"]}`. They run in your flncli folder |
 | `subjects` | practice subjects |
@@ -75,7 +75,8 @@ Your agent writes it. `{}` is enough to start.
 ## Learn how it works
 
 - [How it works](docs/HOW-IT-WORKS.md): every part, what costs tokens, safety, problems
-- [Protocol](docs/PROTOCOL.md): how an agent talks to flncli, and how to add agents, sources and languages
+- [Protocol](docs/PROTOCOL.md): how an agent talks to flncli
+- [Extend](docs/EXTEND.md): add agents, sources, routines, lessons, languages and flows
 
 `flncli practice "how flncli works"` asks you questions about it.
 

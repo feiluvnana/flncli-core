@@ -96,9 +96,29 @@ class Page(unittest.TestCase):
         out = flncli("board", "resume")
         self.assertIn("Half done", out)
         self.assertIn('"pick"', out)
+        for text in ("First wish", "Second wish"):  # two chats read these, and both died
+            self.call("/act", {"type": "note", "key": "D-1", "text": text})
+            flncli("board", "wait", "D-1", "--seconds", "5")
+        out = flncli("board", "resume")
+        self.assertTrue("First wish" in out and "Second wish" in out)
+        flncli("board", "put", "D-1", given='{"turn": "you"}')
+        flncli("board", "put", "D-1", given='{"turn": "claude"}')
+        self.assertNotIn("First wish", flncli("board", "resume"))  # finished work is not repeated
+
+    def test_long_text_is_refused_not_cut(self):
+        flncli("board", "put", "L-1", given='{"title": "x", "stage": "code"}')
+        for n, ok in ((9000, True), (30_000, False)):
+            try:
+                self.call("/act", {"type": "note", "key": "L-1", "text": "a" * n})
+                self.assertTrue(ok)
+            except urllib.error.HTTPError as e:
+                self.assertFalse(ok)
+                self.assertIn("too long", e.read().decode())
+        self.assertEqual(len(json.loads(flncli("board", "wait", "L-1", "--seconds", "5"))[0]["text"]), 9000)
 
     def test_bad_items_are_refused_and_never_break_the_page(self):
-        for bad in ("[]", "{", '{"title": "x", "how": "Do this"}', '{"title": 5}', '{"stage": "code"}', '{"title": "x", "stage": "nope"}'):
+        for bad in ("[]", "{", '{"title": "x", "how": "Do this"}', '{"title": 5}', '{"stage": "code"}', '{"title": "x", "stage": "nope"}',
+                    '{"title": "x", "pr": 5}', '{"title": "x", "after": 5}', '{"title": "x", "after": "me/a#7"}', '{"title": "x", "env": {"urls": "http"}}', '{"title": "x", "challenge": {"items": ["q"]}}'):
             with self.assertRaises(AssertionError):
                 flncli("board", "put", "BAD-1", given=bad)
         path = ROOT / "state" / "BAD-2.json"
@@ -136,7 +156,12 @@ class Page(unittest.TestCase):
         c = json.loads(path.read_text())
         path.write_text(json.dumps({**c, "since": "2020-01-01T09:00:00+00:00"}))
         self.assertEqual(self.item("W-1")["turn"], "you")
-        flncli("board", "put", "W-1", given='{"hold": true}')
+        self.call("/act", {"type": "nudge", "key": "W-1", "how": "reminded"})  # waits again, the work is not closed
+        self.assertEqual((self.item("W-1")["turn"], self.item("W-1")["stage"]), ("others", "ready"))
+        self.call("/act", {"type": "nudge", "key": "W-1", "how": "answered"})
+        self.assertEqual(self.item("W-1")["turn"], "claude")
+        flncli("board", "put", "W-1", given='{"hold": true, "turn": "others"}')
+        path.write_text(json.dumps({**json.loads(path.read_text()), "since": "2020-01-01T09:00:00+00:00"}))
         self.assertEqual(self.item("W-1")["turn"], "others")
 
     def test_the_newest_chat_listens(self):
@@ -187,6 +212,8 @@ class Page(unittest.TestCase):
         self.call("/act", {"type": "code_review", "key": "T-5", "ok": True, "note": "Shorter"})
         news = json.loads(flncli("board", "wait", "T-5", "--seconds", "20"))
         self.assertEqual((news[0]["ok"], news[0]["note"]), (False, "Shorter"))
+        self.assertEqual(self.item("T-5")["asked"], {"text": "Shorter", "draft": "Dear all"})
+        self.assertNotIn("Essay", self.call("/daily")["text"].split("Waiting")[0].split("Today")[0])
 
     def test_about_tells_what_is_there(self):
         a = self.call("/about")
@@ -220,7 +247,8 @@ class Page(unittest.TestCase):
             if any(i["key"] == "T-6" for i in you):
                 break
             time.sleep(0.25)
-        self.assertIn({"key": "T-6", "title": "Reply", "sub": "Chat", "urgent": False}, you)
+        self.assertIn(("Reply", "Chat"), [(i["title"], i["sub"]) for i in you])
+        self.assertIn("T-6 | A very long title", flncli("board", "today"))
 
 
 class Setup(unittest.TestCase):
@@ -269,6 +297,43 @@ class Parts(unittest.TestCase):
         many = {str(n): {**row, "sig": "1"} for n in range(1500)}
         self.assertEqual((len(look(many)), look(many)), (1500, []))
 
+    def test_everything_runs_without_github(self):
+        config.CFG["settings"]["github_on"], keep = True, board.Github.read
+        board.Github.read = lambda self: 1 / 0  # offline, or not logged in
+        try:
+            gh = board.Github()
+            gh.round()
+            self.assertIn("division", gh.error)
+        finally:
+            board.Github.read, config.CFG["settings"]["github_on"] = keep, False
+
+    def test_a_broken_script_is_reported_every_time(self):
+        name, mod = config.CFG["sources"], config._mod
+        (ROOT / "broken.py").write_text("1 / 0")
+        config.CFG["sources"], config._mod = "broken.py", None
+        try:
+            for _ in range(2):
+                with self.assertRaises(ZeroDivisionError):
+                    config.sources()
+                self.assertIsNone(config.reader())
+        finally:
+            config.CFG["sources"], config._mod = name, mod
+
+    def test_merged_put_back_and_news_of_an_item(self):
+        gh = board.Github()
+        for key, more in (("M-1", {"hold": True}), ("M-2", {"kept": True}), ("M-3", {"hold": True, "turn": "claude"})):
+            with board.locked(key) as s:
+                s.update({"title": key, "stage": "ready", "turn": "you", "pr": ["me/m#1"], **more})
+        gh.tell([{**ROW, "kind": "review", "ref": "me/m#1"}])
+        self.assertIn(board.unread(board.load(board.SD / "news.json"))[-1]["items"][0]["key"], ("M-1", "M-2", "M-3"))  # not a second item
+        gh.data["merged"] = ["me/m#1"]
+        gh.settle()
+        self.assertEqual([board.load(board.SD / f"{k}.json")["stage"] for k in ("M-1", "M-2", "M-3")], ["done", "ready", "ready"])
+
+    def test_pre_never_passes_what_it_did_not_read(self):
+        with self.assertRaises(ValueError):
+            pre.checks({"repos": [{"dir": str(ROOT / "nowhere"), "base": "main"}]}, [])
+
     def test_one_bad_source_does_not_stop_the_others(self):
         gh, read = board.Github(), {}
         gh.changed("good", lambda: {"a": ROW}, read)
@@ -292,6 +357,9 @@ class Parts(unittest.TestCase):
         gh.tell([dict(x) for x in news])  # the same news again after a crash
         got = [i["ref"] for e in board.unread(board.load(board.SD / "news.json")) for i in e.get("items", [])]
         self.assertEqual(got.count("me/a#1"), 1)
+        gh.tell([{**ROW, "kind": "choice", "ref": "scan.pdf", "title": "New file: scan.pdf"}])  # offered, and nobody is woken
+        self.assertEqual(board.load(board.SD / "scan.pdf.json")["stage"], "candidate")
+        self.assertNotIn("scan.pdf", json.dumps(board.load(board.SD / "news.json")))
         other = {**b, "ref": "me/b#1", "url": "https://e.com/c"}
         self.assertNotEqual(board.key_for(b), board.key_for(other))
         gh.changed("s1", lambda: {"a": {**a, "settled": "Answered"}}, read)
@@ -301,7 +369,7 @@ class Parts(unittest.TestCase):
         pr = {"ref": "me/a#1", "ci": "FAILURE", "conflict": False}
         row = {**ROW, "kind": "ci", "ref": "me/a#1"}
         self.assertEqual([len(watch.tries([dict(row)], [pr])[0]) for _ in range(4)], [1, 1, 1, 0])
-        self.assertEqual(watch.tries([], [pr])[1], {"me/a#1"})
+        self.assertEqual(watch.tries([], [{**pr, "ci": None}])[1], {"me/a#1"})  # just pushed, nothing known yet
         self.assertEqual(watch.tries([], [{**pr, "ci": "SUCCESS"}])[1], set())
 
     def test_your_own_pr(self):
@@ -329,14 +397,18 @@ class Parts(unittest.TestCase):
                             ("mon, thu 09:30", day(2030, 1, 10), day(2030, 1, 11)), ("day 25", day(2030, 1, 25), day(2030, 1, 24)), ("thu every 2 weeks from 2030-01-10 21:00", day(2030, 1, 24), day(2030, 1, 17))):
             test, _ = routine.parse(at)
             self.assertEqual((test(yes), test(no)), (True, False), at)
-        for bad in ("sometimes", "", "day x"):
+        for bad in ("sometimes", "", "day x", "mon-fri", "monthly"):
             with self.assertRaises(ValueError):
                 routine.parse(bad)
         config.CFG["routines"] = [{"at": "daily 08:00", "title": "Write the note"}]
         at = datetime.datetime(2030, 1, 7, 9)
-        self.assertEqual([len(routine.due(at.replace(hour=h))) for h in (7, 9, 10)], [0, 1, 0])
+        come = lambda **k: [routine.given(r) or r["day"][-2:] for r in routine.due(at.replace(**k))[0]]
+        self.assertEqual([come(hour=h) for h in (7, 9, 10)], [[], ["07"], []])
         config.CFG["routines"][0]["within"] = 2
-        self.assertEqual([len(routine.due(at.replace(day=8, hour=h))) for h in (11, 10)], [0, 1])
+        self.assertEqual([come(day=8, hour=h) for h in (11, 10)], [[], ["08"]])
+        config.CFG["routines"] = [{"at": "last workday 14:00", "title": "Timesheet", "within": 72}, {"at": "mon-fri", "title": "Bad"}]
+        self.assertEqual(come(month=2, day=2), ["30"])  # missed on the last workday, and one bad routine stops nothing
+        self.assertIn("Bad", routine.due()[1][0])
         config.CFG.pop("routines"), config.CFG.pop("days_off")
 
     def test_text_rules_and_languages(self):

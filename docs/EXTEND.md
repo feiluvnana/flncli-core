@@ -1,0 +1,100 @@
+# Change and extend flncli
+
+## Two folders
+
+The core is the program, the same for everyone. Your flncli folder is your setup: `flncli.json`, `flows/`, `sources.py`, `learned.md`, scripts, `state/`.
+
+- Would another person with other work want this change? Then make it in the core, run `python3 tests/test_core.py` there, update its docs and commit it there. If it is only about one user, change only their folder
+- Never copy core code into the user's folder, and never work around a missing core feature there
+- The core may be public. Never put names, companies, links, tickets or paths of a user in it. Ask before pushing it
+- `flncli check` shows whether the setup works and whether the core has changes that are not committed or pushed
+
+## Add an agent
+
+One entry in `agents.json`, or under `agents` in your `flncli.json`:
+
+```json
+"myagent": {
+  "chat": ["myagent", "{session}", "--model", "{model}", "{prompt}"],
+  "new": [], "resume": ["--continue"],
+  "job": ["myagent", "--print", "{prompt}"],
+  "text": ["myagent", "--print", "--read-only", "{prompt}"],
+  "models": {"small": "…", "normal": "…", "strong": "…"}
+}
+```
+
+- `chat` opens the normal screen, `job` does one task and prints it, `text` answers from the given text without changing anything
+- `{role}` is for standing instructions. Without it they go in front of `{prompt}`
+- `{allow}` becomes a permission list in Claude Code's format: read your flncli folder and the core, and run `flncli board`. Everything else keeps the agent's normal questions
+- `{model}` must follow its option. When a size has no model, both are left out
+- `"stdin": true` gives the prompt of `text` through standard input. `{prompt}` must be last
+- `"skill": "/{skill} {words}"` if the agent has skills. Otherwise it is told to read the skill's file
+
+| Agent | State |
+|---|---|
+| `claude` | chat, jobs and recaps tested |
+| `cursor`, `agy` | jobs tested. Chat uses the options from their `--help` |
+| `codex` | written from its documented options, not tested yet |
+
+On Windows, an agent installed as a `.cmd` file can only take one line of text, so flncli puts the instructions in `.prompt.md` in the state folder and tells the agent to read it. Recaps with such an agent need `"stdin": true`.
+
+## Add a source
+
+`sources` in `flncli.json` names a Python file:
+
+```python
+def tickets():
+    """My tickets."""        # the first line appears on the About page
+    return {"issue:T-1": {"kind": "issue", "from": "Tracker", "ref": "T-1",
+                          "title": "…", "url": "https://…", "sig": "assigned"}}
+
+def read(url):          # optional: text for Recap and Translate
+    return "…" if url.startswith("https://tracker") else None
+
+SOURCES = {"tickets": tickets}
+```
+
+A row can also have `"path"` (a file on this computer) instead of a `url`, and `"settled": "you answered at 14:10"`, which closes an item that nobody has started. A row that is just missing closes nothing, because a read can be incomplete.
+
+Without a script: `"watch": [{"folder": "~/Inbox"}, {"rss": "https://example.com/feed.xml", "kind": "note"}]`.
+
+It runs every minute, so keep it fast and read only. After two minutes without an answer it is skipped, and Settings says so. Return `None` when there is nothing to read now. A row is news when its `sig` changes. Don't put a secret in an error message: errors are shown on the page.
+
+## Routines
+
+```json
+"routines": [{"at": "weekdays 10:00", "title": "Post the daily note", "url": "https://…", "within": 2},
+             {"at": "last workday 14:00", "title": "Close the timesheet", "how": ["…"]},
+             {"at": "mon 09:00", "title": "Plan the week", "to": "assistant", "mode": "morning"},
+             {"at": "2030-01-15", "title": "Deadline of the project", "show": true}],
+"days_off": ["2030-01-01", "2030-02-04..2030-02-10"],
+"daily": {"done": "Yesterday", "today": "Today", "waiting": "", "line": "- {title}"}
+```
+
+`at`: `daily`, `weekdays`, `mon,thu`, `first workday`, `last workday`, `day 25`, a date, or `thu every 2 weeks from 2030-01-10`, then an optional time. `within` is the number of hours after which it is no longer useful. `note: true` shows the daily note in the task. `show` only lists it under "Coming up". `to: "assistant"` starts that mode. `daily` is the form of the note on the Today page; an empty heading leaves that part out.
+
+## Lessons and limits
+
+`"lessons": "lessons.md"` names a file with one section for each lesson. A line `when: **/login/**, showDialog` says when it fits: a changed file, or a word in the added lines. `pre` and the page show only those.
+`"checklists": {"repo name": ["…"]}` shows beside the changes of that repository.
+`"limits": {"code_lines": 500, "open_days": 5, "need_tests_from": 20}` are the limits of `pre`.
+`"text_rules": {"reply": {"start": "Hi", "lines": 5, "chars": 600, "must": [], "never": ["maybe"]}}` are for `board text`.
+`"reminder": "Could you review {title}? {url}"` is the text offered when nobody reviews, `"follow_up"` the one when nobody answers.
+
+## Add a language
+
+Recap and Translate: add the name in Settings. The page itself: copy the English phrases into `lang/<code>.json`, such as `{"Your turn": "…", "{0} of {1} passed.": "…"}`, and set `"interface": "<code>"` in `flncli.json`.
+
+## Add a flow
+
+Write the instructions in a file. The first normal line says what the flow does. Then add it to `flncli.json`:
+
+```json
+"flows": {
+  "essays": {"name": "Essays", "file": "flows/essays.md",
+             "modes": {"plan": "Plan this week"},
+             "steps": [["code", "You read the draft"], ["review", "Assistant checks it"], ["ready", "Hand it in"]]}
+}
+```
+
+It gets a tab, a line on the About page and the command `flncli essays`. Its items carry `"kind": "essays"`. The modes of `work` become the scan buttons in Settings. A flow can also be `{"skill": "name"}` for an agent with skills.

@@ -1,6 +1,6 @@
 # How flncli works
 
-Read this once and you know every part. The exact message formats are in [PROTOCOL.md](PROTOCOL.md).
+Read this once and you know every part. The exact message formats are in [PROTOCOL.md](PROTOCOL.md). To add to it, read [EXTEND.md](EXTEND.md).
 
 ## The idea
 
@@ -29,7 +29,7 @@ flowchart LR
 2. flncli asks which agent to use. Enter takes the default
 3. `board.py` starts the page in the background, and the icon starts. A page that still runs with an older program or setup is replaced. What you typed stays
 4. flncli builds one command from `agents.json` and hands the terminal to that agent. It gives the agent two texts: `assistant.md` (how to behave) and the flow to follow
-5. The agent starts in your `work_dir`, runs `flncli board wait` in the background, and the page shows "Your assistant is listening". Then it runs `flncli board resume` and continues what the last chat left unfinished
+5. The agent starts in your `work_dir`, runs `flncli board wait` in the background, and the page shows "Your assistant is listening". Then it runs `flncli board today`, tells you what to do first, and continues what the last chat left unfinished
 
 ## Setup is done by your agent
 
@@ -81,13 +81,13 @@ GitHub can be turned off in Settings. It is one query a minute. It costs about 1
 | What | When |
 |---|---|
 | Something you put away with "Later" | at the time you chose, or when something new happens to it |
-| Work that waits for others | after the days in Settings, with "Remind them, or drop it" |
+| Work that waits for others | after the days in Settings, with a text to copy. "I reminded them" lets it wait again, "They answered" gives it to your assistant, "Drop it" closes it |
 | Your PR that nobody reviews | after the days in Settings, with a reminder to copy |
 | Work that waits for another PR (`after`) | when that one is merged or closed |
 | Routines | on their day and time |
 | Questions you missed | see Practice |
 
-Closing works the same way: a merged PR and a closed issue leave the list by themselves. "Put back" undoes it.
+Closing works the same way: a merged PR and a closed issue leave the list by themselves. "Put back" undoes it, and then it stays until you close it.
 
 ## Before others see your work
 
@@ -116,7 +116,7 @@ The core knows no workflow. A **flow** is a set of instructions plus a tab:
 
 | Tab | For |
 |---|---|
-| Work | **Today** (what to do first, what is coming, your daily note), everything that waits for you, and what your assistant is doing |
+| Work | **Today** (what to do first, what only needs your yes, what is ready to check, what is coming, your daily note), everything that waits for you, and what your assistant is doing |
 | Practice | questions, and your weak points |
 | Statistics | work done, answers, tokens, a record you can copy, and what left this computer |
 | Settings | scans you start yourself, all settings, and **About flncli**: every tab, flow, connection and agent you have now |

@@ -107,12 +107,17 @@ def check():
     except Exception as e:
         line(False, "sources", f"{type(e).__name__}: {str(e)[:200]}")
     import routine
-    for x in config.CFG.get("routines", []):
+    good, wrong = routine.read()
+    for r, *_ in good:
+        line(True, "Routine", f"{r['title']} ({r['at']})")
+    for x in wrong:
+        line(False, "Routine", x)
+    if config.CFG.get("lessons"):
+        import pre
         try:
-            routine.parse(x["at"])
-            line(bool(x["title"]), "Routine", f"{x['title']} ({x['at']})")
-        except (ValueError, KeyError) as e:
-            line(False, "Routine", f"{x}: {e}")
+            line(True, "Lessons", f"{len(pre.sections())} with a condition")
+        except ValueError as e:
+            line(False, "Lessons", e)
     if (HOME / ".git").exists():
         git = lambda *a: subprocess.run(["git", "-C", str(HOME), *a], capture_output=True, text=True).stdout.split("\n")[:-1]
         note = [f"{len(n)} {t}" for n, t in ((git("status", "--porcelain"), "changed files not committed"), (git("log", "--oneline", "@{u}..HEAD"), "commits not pushed")) if n]

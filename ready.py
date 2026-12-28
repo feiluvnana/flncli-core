@@ -1,7 +1,7 @@
 """Ready-made sources, so nobody has to write a script for the simple cases.
 
 flncli.json:  "watch": [{"folder": "~/Inbox"}, {"rss": "https://example.com/feed.xml", "name": "News"}]
-Every new file, or every new entry of a feed, becomes one row. "kind" changes what happens with it (see watch.py).
+Every new file, or every new entry of a feed, becomes one row. A file is offered as work to pick up, a feed entry is only told to the assistant. "kind" changes that (see watch.py).
 """
 import html
 import re
@@ -54,7 +54,7 @@ def sources():
         if "folder" in w:
             path = (config.ROOT / Path(w["folder"]).expanduser()).resolve()
             name, read = w.get("name", path.name), None
-            read = _folder(name, path, w.get("kind", "issue"))
+            read = _folder(name, path, w.get("kind", "choice"))
         elif re.match(r"https?://", w.get("rss", "")):
             name = w.get("name", w["rss"].split("/")[2])
             read = _rss(name, w["rss"], w.get("kind", "note"))

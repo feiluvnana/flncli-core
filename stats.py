@@ -72,9 +72,10 @@ def summary():
                 chats.add(x["id"])
         elif k == "stage":
             c["started"] += x["to"] == "code"
-            c["finished"] += x["to"] == "done" and x.get("was") not in ("action", "candidate")
-            c["handled"] += x["to"] == "done" and x.get("was") == "action"
-            if x["to"] == "done" and x.get("was") != "candidate":
+            if x.get("was") == "done":  # put back, so it was not finished
+                record = [r for r in record if r["key"] != x["key"]]
+            if x["to"] == "done" and x.get("was") != "candidate" and x.get("how") != "Skipped":
+                c["handled" if x.get("was") == "action" else "finished"] += 1
                 record.append({"day": x["at"][:10], "key": x["key"], "title": x.get("title", "")})
         elif k == "sent":
             c["sent"] += 1

@@ -8,7 +8,6 @@
 import datetime
 import hashlib
 import json
-import sys
 
 import stats
 import system
@@ -93,6 +92,3 @@ def report(area=""):
     for x in summary():
         print(f"- {x['area']}: " + (f"{x['missed']}/{x['asked']}" if x["asked"] else "never asked"))
 
-
-if __name__ == "__main__":
-    report(" ".join(sys.argv[1:]))

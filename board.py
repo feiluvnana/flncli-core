@@ -89,15 +89,15 @@ def locked(key):
     path = SD / f"{key}.json"
     with system.lock(SD / ".lock"):
         state = json.loads(path.read_text()) if path.exists() else {"key": key}
-        was, turn, later = state.get("stage"), state.get("turn"), state.get("later")
+        was, turn, later, since = state.get("stage"), state.get("turn"), state.get("later"), state.get("since")
         yield state
         state["key"] = key
-        if state.get("turn") != turn or "since" not in state:
+        if state.get("since") == since and state.get("turn") != turn or "since" not in state:
             state["since"] = now()  # how long this turn has waited
             if state.get("later") == later:  # something happened, so a snoozed item comes back
                 state.pop("later", None)
         if state.get("stage") != was and state.get("kind") not in ("practice", "news"):
-            stats.log("stage", key=key, was=was, to=state.get("stage"), title=state.get("title", "")[:80])
+            stats.log("stage", key=key, was=was, to=state.get("stage"), title=state.get("title", "")[:80], **({"how": state.get("action")} if state.get("stage") == "done" else {}))
         state["updated"] = now()
         system.save(path, json.dumps(state, ensure_ascii=False, indent=1))
 
@@ -138,6 +138,18 @@ def wrong(c):
     out += [f"{k} must be a list" for k in LISTS if k in c and not isinstance(c[k], list)]
     out += [f"{k} must be an object" for k in ("env", "challenge", "send", "guess") if k in c and not isinstance(c[k], dict)]
     out += [f"every entry of {k} must be an object" for k in ("refs", "repos", "reading", "checks", "tests", "review") if isinstance(c.get(k), list) and not all(isinstance(x, dict) for x in c[k])]
+    texts = lambda x: isinstance(x, list) and all(isinstance(i, str) for i in x)
+    out += [f"{k} must be a list of texts" for k in ("how", "notes") if isinstance(c.get(k), list) and not texts(c[k])]
+    if not isinstance(c.get("pr", ""), str) and not texts(c["pr"]):
+        out.append("pr must be owner/repo#1, or a list of them")
+    if "after" in c and not (texts(c["after"]) and all(REF.fullmatch(x) for x in c["after"])):
+        out.append('after must be a list such as ["owner/repo#1"]')
+    if isinstance(c.get("env"), dict):
+        out += [f"env.{k} must be a list of texts" for k in ("urls", "notes") if k in c["env"] and not texts(c["env"][k])]
+    if isinstance(c.get("challenge"), dict) and not (isinstance(q := c["challenge"].get("items", []), list) and all(isinstance(x, dict) and "id" in x for x in q)):
+        out.append("challenge.items must be a list of objects with an id")
+    if isinstance(c.get("repos"), list):
+        out += ["every entry of repos needs dir and base" for x in c["repos"] if isinstance(x, dict) and not all(isinstance(x.get(k), str) for k in ("dir", "base"))][:1]
     if c.get("kind") != "news":
         out += [f"{k} is missing" for k in ("title",) if not c.get(k)]
         if c.get("stage", "code") not in STAGES:
@@ -220,8 +232,25 @@ def until(word):
     t = datetime.datetime.now().astimezone()
     if word == "hours":
         return (t + datetime.timedelta(hours=3)).isoformat(timespec="seconds")
+    if "-" in word:
+        return datetime.datetime.fromisoformat(f"{date(word)}T08:00").astimezone().isoformat(timespec="seconds")
     days = {"tomorrow": 1, "days": 3, "week": 7 - t.weekday()}[word]
     return (t + datetime.timedelta(days=days)).replace(hour=8, minute=0, second=0).isoformat(timespec="seconds")
+
+
+def date(text):
+    try:
+        return datetime.datetime.strptime(str(text), "%Y-%m-%d").date().isoformat()
+    except ValueError:
+        raise ValueError("write the date as 2030-01-31") from None
+
+
+def said(text, limit=20_000):
+    """What the user typed. Never cut silently: the page keeps the text when this fails."""
+    text = str(text or "").strip()
+    if len(text) > limit:
+        raise ValueError(f"too long: {len(text)} characters, at most {limit}")
+    return text
 
 
 def workdays(since):
@@ -263,10 +292,10 @@ def housekeeping():
             (SD / "archive").mkdir(exist_ok=True)
             os.replace(f, SD / "archive" / f.name)
     part = path.with_suffix(".part")
-    with zipfile.ZipFile(part, "w", zipfile.ZIP_DEFLATED) as z:
+    with zipfile.ZipFile(part, "w", zipfile.ZIP_DEFLATED, strict_timestamps=False) as z:
         for f in [*SD.glob("*.json"), *(SD / "archive").glob("*.json"), practice.FILE, stats.LOG, watch.FILE, config.LEARNED, config.ROOT / config.NAME]:
             if f.exists():
-                z.write(f, f.relative_to(config.ROOT) if f.is_relative_to(config.ROOT) else f.name)
+                z.write(f, next((f"{n}{f.relative_to(d).as_posix()}" for n, d in (("", config.ROOT), ("state/", config.STATE)) if f.is_relative_to(d)), f.name))
     os.replace(part, path)
     for f in sorted(path.parent.glob("*.zip"))[:-keep]:
         f.unlink()
@@ -278,19 +307,20 @@ class Github:
     def __init__(self):
         self.env, self.wake, self.seen = None, threading.Event(), {}
         self.fails, self.sources, self.ready, self.rows, self.slow, self.stuck, self.trouble = {}, {}, False, {}, {}, set(), ""
-        self.data, self.error, self.at = {"open": [], "merged": [], "asked": [], "issues": []}, None, None
+        self.data, self.error, self.at = {k: [] for k in ("open", "merged", "merged_on", "asked", "issues", "closed")}, None, None
 
     def token_env(self):
         base = {k: v for k, v in os.environ.items() if k not in ("GH_TOKEN", "GITHUB_TOKEN")}
-        ok = subprocess.run(["gh", "api", config.CFG.get("github_probe") or "user", "--jq", "length"], capture_output=True, text=True)
+        run = lambda *a, **k: subprocess.run(["gh", *a], capture_output=True, text=True, timeout=30, **k)
+        ok = run("api", config.CFG.get("github_probe") or "user", "--jq", "length")
         if ok.returncode == 0 and ok.stdout.strip() not in ("", "0"):
             return dict(os.environ)  # the normal login works, also one that comes from GH_TOKEN
-        st = subprocess.run(["gh", "auth", "status"], capture_output=True, text=True, env=base)
+        st = run("auth", "status", env=base)
         for name in dict.fromkeys(re.findall(r"account (\S+)", st.stdout + st.stderr)):
-            t = subprocess.run(["gh", "auth", "token", "-u", name], capture_output=True, text=True, env=base)
+            t = run("auth", "token", "-u", name, env=base)
             env = {**base, "GH_TOKEN": t.stdout.strip()}
             probe = config.CFG.get("github_probe")  # a path only the right account can read
-            ok = subprocess.run(["gh", "api", probe or "user", "--jq", "length"], capture_output=True, text=True, env=env)
+            ok = run("api", probe or "user", "--jq", "length", env=env)
             if ok.returncode == 0 and ok.stdout.strip() not in ("", "0"):
                 return env
         raise RuntimeError("no gh account can read this project")
@@ -421,12 +451,12 @@ class Github:
             if not all(isinstance(x.get(k), str) for k in ("ref", "url", "settled")):
                 continue
             c = load(SD / f"{key_for(x)}.json")
-            if c.get("stage") in ("candidate", "action") and c.get("url") == x["url"]:
+            if c.get("stage") in ("candidate", "action") and c.get("url") == x["url"] and not c.get("kept"):
                 finish(c["key"], x["settled"][:120])
 
     def welcome(self, rows):
         """The very first look: what is already assigned shows as work to pick up. Nobody is woken and nothing starts."""
-        for x in [x for x in rows.values() if x["kind"] == "issue"][:30]:
+        for x in [x for x in rows.values() if x["kind"] in ("issue", "choice")][:30]:
             key = key_for(x)
             if not (SD / f"{key}.json").exists():
                 with locked(key) as s:
@@ -435,42 +465,49 @@ class Github:
     def tell(self, new):
         """Pass only news to `wait`, one batch per check, so the agent is woken once."""
         waits = [i for e in load(SD / "news.json").get("inbox", []) if e["seq"] > load(SD / "news.json").get("seen", 0) for i in e.get("items", [])]
+        waiting = sum(i.get("stage") in ("code", "test", "review") and i.get("turn") == "you" for i in map(load, SD.glob("*.json")))
+        hold = f"{waiting} things already wait for the user's review" if waiting >= config.setting("review_limit") else ""
+        home = {r: c["key"] for c in map(load, SD.glob("*.json")) if c.get("stage") != "done" for r in ([c["pr"]] if isinstance(c.get("pr"), str) else c.get("pr") or [])}
         for x in new:  # on the page first, so it shows even with no chat open
-            key = x["key"] = key_for(x)
-            snooze(key, None)
-            if x["kind"] in ("issue", "ask") and not (SD / f"{key}.json").exists():
+            key = x["key"] = home.get(x["ref"]) or key_for(x)
+            for k in {key, x["ref"]}:
+                snooze(k, None)
+            if x["kind"] in ("issue", "ask", "choice") and not (SD / f"{key}.json").exists():
                 with locked(key) as s:
                     s.update(title=x["title"], url=x["url"], **files(x), **(
                         {"from": x["from"], "stage": "action", "turn": "you", "action": x["title"][:90]} if x["kind"] == "ask" else
+                        {"from": x["from"], "stage": "candidate", "turn": "you", "action": x["title"][:90]} if x["kind"] == "choice" else
+                        {"from": x["from"], "stage": "candidate", "turn": "you", "action": x["title"][:90], "why": f"New work, on hold: {waiting} things wait for your review"} if hold else
                         {"from": x["from"], "stage": "code", "turn": "claude",
                          "action": "New work for you. Your assistant starts it when flncli is open"}))
-        new = [x for x in new if x not in waits]  # after a crash the same news comes twice
+        new = [x for x in new if x not in waits and x["kind"] != "choice"]  # after a crash the same news comes twice. A choice wakes nobody
         for part in [new[i:i + 20] for i in range(0, len(new), 20)]:
             with locked("news") as s:
                 s["kind"] = "news"
-                waiting = sum(i.get("stage") in ("code", "test", "review") and i.get("turn") == "you" for i in map(load, SD.glob("*.json")))
                 add_event(s, type="news", items=part,
-                          **({"hold_new": f"{waiting} things already wait for the user's review"} if waiting >= config.setting("review_limit") else {}))
+                          **({"hold_new": hold} if hold else {}))
                 s["inbox"] = unread(s)[-200:]
 
     def calendar(self):
         """Put routines on the page when their time comes."""
-        try:
-            rows = routine.due()
-            self.seen.pop("routines", None)
-        except (ValueError, KeyError) as e:
-            self.seen["routines"] = {"at": now(), "error": str(e)[:200]}
-            return
+        rows, bad = routine.due()
+        self.seen.pop("routines", None)
+        if bad:
+            self.seen["routines"] = {"at": now(), "error": "; ".join(bad)[:200]}
         for x in rows:
             if x.get("to") == "assistant":
                 with locked("news") as s:
                     s["kind"] = "news"
-                    add_event(s, type="scan", mode=x.get("mode") or x["title"])
+                    add_event(s, type="scan", mode=x.get("mode") or x["title"], does=x["title"])
+                routine.given(x)
                 continue
             with locked(routine.key(x)) as s:
                 s.pop("later", None)
-                s.update({k: x[k] for k in ("title", "url", "how", "why", "short", "refs", "urgent") if k in x},
-                         **{"from": "Routine", "stage": "action", "turn": "you", "action": x["title"], "due": datetime.date.today().isoformat(), "since": now()})
+                s.update({k: x[k] for k in ("title", "url", "how", "why", "short", "refs", "urgent", "note") if k in x},
+                         **{"from": "Routine", "stage": "action", "turn": "you", "action": x["title"], "due": x["day"], "since": now()})
+                if isinstance(s.get("how"), str):
+                    s["how"] = [s["how"]]
+            routine.given(x)  # after it is on the page, so a crash repeats it instead of losing it
 
     def settle(self):
         """Write down that a PR was merged, because GitHub's list only holds the newest ones."""
@@ -484,7 +521,7 @@ class Github:
                     add_event(s, type="after", refs=s.pop("after"))
                     s.update(turn="claude", action="What this waited for is finished")
             refs = [c["pr"]] if isinstance(c.get("pr"), str) else c.get("pr") or []
-            if c.get("stage") == "ready" and not c.get("hold") and refs and all(x in merged for x in refs):
+            if c.get("stage") == "ready" and not (c.get("hold") and c.get("turn") == "claude") and not c.get("kept") and refs and all(x in merged for x in refs):
                 finish(c["key"], "Merged")
 
     @staticmethod
@@ -517,11 +554,11 @@ class Github:
             turn, action = "others", "Waiting for review"
         return {"ref": ref, "title": n["title"], "url": n["url"], "turn": turn, "action": action, "ci": ci,
                 "since": max([n["createdAt"], *(x["createdAt"] for x in (n.get("timelineItems") or {}).get("nodes", []) if x)]),
-                "requested": (n.get("reviewRequests") or {}).get("totalCount", 0), "reviews": len(n["reviews"]["nodes"]),
+                "requested": (n.get("reviewRequests") or {}).get("totalCount", 0), "reviews": sum(bool(r.get("author")) and r["author"]["__typename"] == "User" and r["author"]["login"] != me for r in n["reviews"]["nodes"]),
                 "body_at": n.get("lastEditedAt") or n["createdAt"], "commit_at": ((n["commits"]["nodes"] or [{}])[0].get("commit") or {}).get("committedDate", ""),
                 "threads": open_threads, "draft": n["isDraft"], "decision": n["reviewDecision"],
                 "updated": n["updatedAt"][:10], "at": n["updatedAt"], "said": said[0], "said_by": said[1],
-                "conflict": n["mergeable"] == "CONFLICTING",
+                "conflict": n["mergeable"] == "CONFLICTING", "mergeable": n["mergeable"],
                 "head": (n["commits"]["nodes"] or [{}])[0].get("commit", {}).get("oid", "")}
 
 
@@ -594,8 +631,12 @@ def page_key():
     try:
         return PAGEKEY.read_text()
     except OSError:
-        PAGEKEY.touch(0o600)
-        PAGEKEY.write_text(secrets.token_urlsafe(24))
+        with system.lock(SD / ".lock"):  # two programs may ask at the same moment
+            if not PAGEKEY.exists():
+                part = PAGEKEY.with_name(PAGEKEY.name + ".part")
+                part.touch(0o600)
+                part.write_text(secrets.token_urlsafe(24))
+                os.replace(part, PAGEKEY)
         return PAGEKEY.read_text()
 
 
@@ -609,12 +650,13 @@ def menu_loop(port, gh):
     while True:
         try:
             snap = snapshot(gh)
-            row = lambda i: {"key": i["key"], **dict(zip(("title", "sub"), short(i))), "urgent": bool(i.get("urgent"))}
+            row = lambda i: {"key": i["key"], **dict(zip(("title", "sub"), short(i))), "urgent": bool(i.get("urgent")),
+                             "what": i.get("action") or i["title"], "name": i["title"], "due": i.get("due", "")}
             live = [i for i in snap["items"] if i.get("stage") not in ("done", "candidate") and not i["later"]]
             you = sorted((row(i) for i in live if i.get("turn") == "you"), key=lambda r: not r["urgent"])
-            you += [{"key": f"ask:{p['ref']}", "title": "Review PR", "sub": p["ref"].split("/")[-1].replace("#", " #"), "urgent": False} for p in snap["asked"] if not p["later"]]
+            you += [{"key": f"ask:{p['ref']}", "title": "Review PR", "sub": p["ref"].split("/")[-1].replace("#", " #"), "urgent": False, "what": f"Review a PR by {p['author']}", "name": p["title"], "due": ""} for p in snap["asked"] if not p["later"]]
             text = json.dumps({"url": address(port), "trouble": f"Not read: {gh.trouble}" if gh.trouble else "", "quiet": quiet(), "you": you, "working": [row(i) for i in live if i.get("turn") == "claude"],
-                               "notify": config.setting("notify"), "listening": snap["listening"]}, ensure_ascii=False)
+                               "notify": config.setting("notify"), "candidates": sum(i.get("stage") == "candidate" for i in snap["items"]), "listening": snap["listening"]}, ensure_ascii=False)
             if text != last and gh.ready:  # before the first GitHub read, everything would look new
                 system.save(path, text)
                 last = text
@@ -667,8 +709,9 @@ def ask_agent(gh, key, text):
 
 def add_task(title, due="", mine=True, text=""):
     title = " ".join(title.split())[:200]
-    if not title or due and not re.fullmatch(r"\d{4}-\d\d-\d\d", due):
-        raise ValueError("write what must be done" if not title else "write the date as 2030-01-31")
+    if not title:
+        raise ValueError("write what must be done")
+    due = date(due) if due else ""
     key = f"task-{datetime.date.today():%m%d}-{secrets.token_hex(2)}"
     with locked(key) as s:
         s.update(title=title, action=title, **{"from": "You"}, **({"due": due} if due else {}), stage="action" if mine else "code", turn="you" if mine else "claude")
@@ -691,13 +734,6 @@ def minutes(at):
         return 0
 
 
-def coming():
-    try:
-        return routine.coming()
-    except (ValueError, KeyError):
-        return []  # Settings shows the error
-
-
 def daily(items, gh):
     """A note for a stand-up or a daily report, from what is on the page. The user edits and sends it."""
     conf, day = config.CFG.get("daily", {}), datetime.date.today()
@@ -705,13 +741,14 @@ def daily(items, gh):
     while not routine.workday(last, free) and (day - last).days < 14:
         last -= datetime.timedelta(days=1)
     name = lambda c: " ".join(str(c.get("title") or c["key"]).split())
-    record = stats.summary()["record"]
-    done = [x["title"] for x in record if x["day"] >= last.isoformat()] + [x["title"] for x in gh.data.get("merged_on", []) if x["day"] >= last.isoformat()]
-    live = [c for c in items if not c["later"] and c.get("kind") != "practice"]
-    now_ = [name(c) for c in live if c.get("stage") not in ("candidate", "done") and c.get("turn") in ("you", "claude") and not c["key"].startswith("routine-")]
-    wait_ = [name(c) for c in live if c.get("turn") == "others"]
+    ends = stats.summary()["record"] + gh.data.get("merged_on", [])
+    before = [x["title"] for x in ends if last.isoformat() <= x["day"] < day.isoformat()]
+    live = [c for c in items if not c["later"] and c.get("kind") != "practice" and c.get("stage") not in ("candidate", "done") and not c["key"].startswith("routine-")]
+    waits = lambda c: c.get("turn") == "others" or c.get("nudge")
+    now_ = [x["title"] for x in ends if x["day"] == day.isoformat()] + [name(c) for c in live if not waits(c) and c.get("from") != "You" and (c.get("turn") == "you" or c.get("now"))]
+    wait_ = [name(c) for c in live if waits(c)]
     line = conf.get("line", "- {title}")
-    parts = [(conf.get("done", "Done"), done), (conf.get("today", "Today"), now_), (conf.get("waiting", "Waiting for others"), wait_)]
+    parts = [(conf.get("done", "Done"), before), (conf.get("today", "Today"), now_), (conf.get("waiting", "Waiting for others"), wait_)]
     return "\n\n".join("\n".join([head, *(line.replace("{title}", t) for t in dict.fromkeys(rows))]) for head, rows in parts if head and rows)
 
 
@@ -728,6 +765,9 @@ def snapshot(gh):
         linked.update(refs)
         c["prs"] = [prs[r] for r in refs if r in prs]
         c.pop("inbox", None)
+        c.setdefault("turn", "you")
+        for e in c.get("repos") or []:
+            e.setdefault("name", Path(e["dir"]).name)
         c["recap"] = recap.get(c["key"])
         for q in (c.get("challenge") or {}).get("items", []):
             q.pop("points", None)  # the expected answer; never sent to the page
@@ -760,7 +800,8 @@ def snapshot(gh):
         waited = workdays(c.get("since", ""))
         if days and c.get("turn") == "others" and not c.get("hold") and waited >= days and c.get("stage") != "done":
             c["turn"], c["nudge"], c["action"] = "you", waited, f"No answer for {waited} working days. Remind them, or drop it"
-        if c.get("due") and c["due"][:10] <= today and c.get("turn") == "you":
+            c["reminder"] = config.CFG.get("follow_up", "Is there any news on this? {title} {url}").replace("{title}", c.get("title", "")).replace("{url}", c.get("url", "")).strip()
+        if c.get("due") and c["due"][:10] < today and c.get("turn") == "you":
             c["urgent"] = True
     for c in items + asked:
         if c["later"] and c["later"] <= now():
@@ -773,7 +814,7 @@ def snapshot(gh):
     return {"items": items, "practice": practice.summary(), "weak": practice.weak(),
             "flows": [{"id": k, "name": f["name"], "steps": f.get("steps"), "modes": f.get("modes") or []} for k, f in config.flows().items()], "listening": listening or busy, "busy": busy and not listening, "trouble": gh.trouble, "languages": config.setting("languages"), "settings": {k: config.setting(k) for k in config.SETTINGS},
             "agents": agents.installed(), "checks": {**{k: {} for k in gh.sources}, **gh.seen, **({"github": {"at": gh.at, "error": gh.error} if gh.error or gh.at else {}} if config.setting("github_on") else {})},
-            "checklists": config.CFG.get("checklists", {}), "coming": coming(), "project": str(config.ROOT), "learned": learned(), "lang": LANG,
+            "checklists": config.CFG.get("checklists", {}), "coming": routine.coming(), "project": str(config.ROOT), "learned": learned(), "lang": LANG,
             "asked": asked, "github_at": gh.at, "github_error": gh.error}
 
 
@@ -849,8 +890,10 @@ def handler(port, token, gh, owner):
 
         def do_POST(self):
             size = int(self.headers.get("Content-Length") or 0)
-            if self.path != "/act" or not self.allowed() or size > 100_000:
+            if self.path != "/act" or not self.allowed():
                 return self.send(403, "{}")
+            if size > 400_000:
+                return self.send(400, json.dumps({"error": "too long"}))
             try:
                 b = json.loads(self.rfile.read(size))
                 if b.get("type") == "practice":
@@ -867,7 +910,7 @@ def handler(port, token, gh, owner):
                 if b.get("type") == "add":
                     return self.send(200, json.dumps({"key": add_task(str(b["title"]), str(b.get("due") or ""), b.get("to") != "assistant")}))
                 if b.get("type") == "note":
-                    text = str(b["text"]).strip()[:4000]
+                    text = said(b["text"])
                     if not text:
                         raise ValueError("write what your assistant should do")
                     return self.send(200, json.dumps({"key": ask_agent(gh, str(b["key"]), text)}))
@@ -888,7 +931,9 @@ def handler(port, token, gh, owner):
                 if b.get("type") == "scan":
                     with locked("news") as s:
                         s["kind"] = "news"
-                        add_event(s, type="scan", mode=str(b.get("mode", ""))[:40])
+                        mode = str(b.get("mode", ""))[:40]
+                        modes = config.flows()["work"].get("modes")
+                        add_event(s, type="scan", mode=mode, does=modes.get(mode, "") if isinstance(modes, dict) else "")
                     return self.send(200, "{}")
                 if b.get("type") == "recap":
                     snap = snapshot(gh)
@@ -902,15 +947,15 @@ def handler(port, token, gh, owner):
                         t = find(s.get("tests"), b["id"])
                         if b["result"] not in ("pass", "fail", None):
                             raise ValueError("bad result")
-                        t["result"], t["note"] = b["result"], str(b.get("note", ""))[:4000]
+                        t["result"], t["note"] = b["result"], said(b.get("note"))
                     elif b["type"] == "tests_done":
                         for id_, note in (b.get("notes") or {}).items():
-                            find(s.get("tests"), id_)["note"] = str(note)[:4000]
+                            find(s.get("tests"), id_)["note"] = said(note)
                         add_event(s, type="tests_done",
                                   tests=[{k: t.get(k) for k in ("id", "result", "note")} for t in s.get("tests", [])])
                         s["turn"], s["action"] = "claude", "Reading your test results"
                     elif b["type"] == "answer":
-                        text = str(b["text"]).strip()[:8000]
+                        text = said(b["text"])
                         if not text:
                             raise ValueError("empty answer")
                         add_answer(s, b["id"], text, "page", b.get("sure"))
@@ -921,10 +966,21 @@ def handler(port, token, gh, owner):
                         add_event(s, type="close", how=b["how"])
                         s["was"] = {k: s.get(k) for k in ("stage", "turn", "action")}
                         s.update(stage="done", turn="done", action="Skipped" if b["how"] == "skipped" else "You did this")
+                    elif b["type"] == "nudge" and s.get("stage") != "done":
+                        if b["how"] == "reminded":
+                            s.update(turn="others", since=now())
+                        elif b["how"] == "answered":
+                            text = said(b.get("text"))
+                            add_event(s, type="note", text="They answered." + (f" {text}" if text else " Look at the source and continue"))
+                            s.update(turn="claude", action="Reading their answer")
+                        else:
+                            raise ValueError("bad value")
+                    elif b["type"] == "due":
+                        s.update(due=date(b["due"])) if b["due"] else s.pop("due", None)
                     elif b["type"] == "reopen" and s.get("stage") == "done":
-                        s.update({"stage": "action", "turn": "you", "action": s["title"][:90], **{k: v for k, v in s.pop("was", {}).items() if v}})
+                        s.update({"kept": True, "stage": "action", "turn": "you", "action": s["title"][:90], **{k: v for k, v in s.pop("was", {}).items() if v}})
                     elif b["type"] == "comment":
-                        text = str(b["text"]).strip()[:4000]
+                        text = said(b["text"])
                         if not text:
                             raise ValueError("empty comment")
                         s["cseq"] = s.get("cseq", 0) + 1
@@ -941,8 +997,11 @@ def handler(port, token, gh, owner):
                         fresh = [c for c in s.get("comments", []) if c["status"] == "new"]
                         for c in fresh:
                             c["status"] = "sent"
-                        note = str(b.get("note", "")).strip()[:8000]  # what to change in a draft
+                        note = said(b.get("note"))  # what to change in a draft
                         ok = not fresh and not note and bool(b["ok"])
+                        s.pop("asked", None)
+                        if note:
+                            s["asked"] = {"text": note, "draft": s.get("draft", "")}
                         add_event(s, type="code_review", ok=ok, comments=[dict(c) for c in fresh], **({"note": note} if note else {}),
                                   **({"guess": s["guess"]["text"]} if (s.get("guess") or {}).get("text") else {}))
                         s.update(turn="claude", action="Preparing the next step" if ok else "Making your changes")
@@ -958,7 +1017,7 @@ def handler(port, token, gh, owner):
                         if not skip:
                             s["stage"] = "quiz"
                     elif b["type"] == "guess" and isinstance(s.get("guess"), dict):
-                        s["guess"] = {"text": str(b.get("text", "")).strip()[:4000]} if str(b.get("text", "")).strip() else {"skipped": True}
+                        s["guess"] = {"text": said(b["text"])} if said(b.get("text")) else {"skipped": True}
                     elif b["type"] == "pick" and s.get("stage") == "candidate":
                         add_event(s, type="pick")
                         s.update(stage="code", turn="claude", action="Reading the issue before starting")
@@ -1109,10 +1168,22 @@ def taken(events):
     """Mark events as read, only after they were printed. So a chat that dies in between loses nothing."""
     for key in {e["key"] for e in events if "key" in e}:
         with locked(key) as s:
+            s.setdefault("open_from", min(e["seq"] for e in events if e.get("key") == key))  # unfinished until the item leaves the assistant
             s["seen"] = max([s.get("seen", 0), *(e["seq"] for e in events if e.get("key") == key)])
             s["inbox"] = s.get("inbox", [])[-50:] if not unread(s) else s["inbox"][-250:]
-            if s.get("kind") != "news":
-                s["taken"] = now()
+
+
+def today():
+    """What waits for the user, in the order of the page, then what the chat before left unfinished."""
+    try:
+        d = json.loads((SD / ".menu-state").read_text())
+        print(f"## Waits for the user, first one first: {len(d['you'])}")
+        for x in d["you"]:
+            print(" | ".join([x["key"], x["what"], x["name"], *([f"due {x['due']}"] if x["due"] else []), *(["late"] if x["urgent"] else [])]))
+        print(f"Can be picked up: {d['candidates']}")
+    except (OSError, ValueError, KeyError):
+        print("The page has not read anything yet. Run this again in a few seconds")
+    resume()
 
 
 def resume():
@@ -1124,9 +1195,20 @@ def resume():
         n += 1
         print(f"## {c['key']} | {c.get('stage')} | {c.get('action')} | last change {c.get('updated')}")
         print(f"{c.get('title')}\n{c.get('now') or 'No note about where this is. Look at the item and its worktree first.'}")
-        read_ = [e for e in c.get("inbox", []) if e["seq"] <= c.get("seen", 0)]
-        if read_ and c.get("taken", "") >= c.get("updated", "")[:19]:
-            print("The chat before you took this and may not have finished it: " + json.dumps(read_[-1], ensure_ascii=False))
+        read_ = [e for e in c.get("inbox", []) if c.get("open_from", 9e9) <= e["seq"] <= c.get("seen", 0)]
+        if read_:
+            print("A chat read this and may not have finished it: " + json.dumps(read_[-10:], ensure_ascii=False))
+    old = load(SD / "news.json")
+    day = (datetime.datetime.now().astimezone() - datetime.timedelta(days=1)).isoformat()
+    left = [e for e in old.get("inbox", []) if old.get("open_from", 9e9) <= e["seq"] <= old.get("seen", 0) and e["at"] > day]
+    for e in left[-10:]:
+        n += 1
+        print(f"## Read by a chat at {e['at'][11:16]}, maybe not handled: {e['type']} {e.get('mode', '')}")
+        for x in e.get("items", []):
+            print(" | ".join([x.get("key", ""), x["kind"], " ".join(x["title"].split())[:120], x["url"]]))
+    if left:  # a later chat does not see these again
+        with locked("news") as s:
+            s.pop("open_from", None)
     print(f"{n} unfinished. Check what is already done before you repeat anything" if n else "Nothing unfinished")
 
 
@@ -1141,17 +1223,17 @@ def news():
         print(f"## {name}: {len(rows)}")
         for x in list(rows.values())[:60]:
             key = key_for(x)
-            print(" | ".join([key, "on the page" if (SD / f"{key}.json").exists() else "not on the page", x["kind"], x["title"][:120], x["url"] or x.get("path", "")]))
+            print(" | ".join([key, "on the page" if (SD / f"{key}.json").exists() else "not on the page", x["kind"], " ".join(x["title"].split())[:120], x["url"] or x.get("path", "")]))
     for name, rows in (("Your open PRs", d["open"]), ("Reviews asked of you", d["asked"])):
         if rows:
             print(f"## {name}: {len(rows)}. They show on the page by themselves")
             for x in rows:
-                print(" | ".join([x["ref"], x.get("action", ""), x["title"][:120], x["url"]]))
+                print(" | ".join([x["ref"], x.get("action", ""), " ".join(x["title"].split())[:120], x["url"]]))
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("cmd", choices=["start", "stop", "serve", "put", "judge", "answer", "wait", "show", "list", "practice", "news", "sent", "learn", "resume", "pre", "text"])
+    ap.add_argument("cmd", choices=["start", "stop", "serve", "put", "judge", "answer", "wait", "show", "list", "practice", "news", "sent", "learn", "today", "resume", "pre", "text"])
     ap.add_argument("--file", help="read the input from this file instead of standard input")
     ap.add_argument("args", nargs="*")
     ap.add_argument("--seconds", type=int, default=0, help="wait: give up after this long and print []")
@@ -1187,6 +1269,8 @@ def main():
                     raise ValueError("nothing saved. " + "; ".join(bad))
                 s.clear()
                 s.update(merged)
+                if s.get("turn") != "claude":
+                    s.pop("open_from", None)
             print("ok")
         elif a.cmd == "judge":
             key, qid, verdict = a.args
@@ -1215,12 +1299,14 @@ def main():
             if a.args:
                 read(a.args[0])
             new = wait(a.args, a.seconds)
-            print(json.dumps(new, ensure_ascii=False, indent=1), flush=True)
+            print("[" + ",\n".join(json.dumps(e, ensure_ascii=False) for e in new) + "]", flush=True)
             taken(new)
             if any("key" in e for e in new):
                 BUSY.write_text("")
         elif a.cmd == "resume":
             resume()
+        elif a.cmd == "today":
+            today()
         elif a.cmd == "text":
             bad = pre.words(a.args[0], given())
             print("\n".join(f"FIX  {x}" for x in bad) or "ok")
@@ -1231,13 +1317,13 @@ def main():
                 prs = json.loads(watch.ROWS.read_text())["open"]
             except (OSError, ValueError, KeyError):
                 prs = []
-            found = pre.checks(c, prs)
+            found, seen_ = pre.checks(c, prs)
             with locked(a.args[0]) as s:
-                s["checks"] = [x for x in s.get("checks", []) if not x["id"].startswith("pre-")] + found
+                s["checks"] = [x for x in s.get("checks", []) if not str(x.get("id", "")).startswith("pre-")] + found
             for x in found:
                 print(f"{'ok ' if x['ok'] else 'LOOK'}  {x['name']}{': ' if x['note'] else ''}{x['note']}")
-            for e in c.get("repos") or []:
-                for x in pre.lessons(pre.change(e)):
+            for change in seen_:
+                for x in pre.lessons(change):
                     print(f"\n## Lesson: {x['title']} (because of {x['why']})\n{x['text']}")
         elif a.cmd == "news":
             news()

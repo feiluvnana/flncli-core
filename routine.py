@@ -8,6 +8,7 @@ flncli.json:
   "days_off": ["2030-01-01", "2030-02-04..2030-02-10"]
 
 within: hours after which it is no longer useful, such as 2 for a morning note (default: the rest of the day).
+    With more than a day, such as 72, a routine that was missed because the computer was off still comes.
 at: daily | weekdays | mon,thu | first workday | last workday | day 25 | 2030-01-15, then an optional time (default 09:00).
     "thu every 2 weeks from 2030-01-10 21:00" also works. show: only in "Coming up", never a task.
 """
@@ -64,8 +65,9 @@ def parse(at):
     if re.fullmatch(r"\d{4}-\d\d-\d\d", rule):
         day = datetime.date.fromisoformat(rule)
         return (lambda d: d == day), time
-    names = [x.strip()[:3] for x in rule.split(",")]
-    if names and all(x in NAMES for x in names):
+    full = {**{x: x for x in NAMES}, **{x + "day": x[:3] for x in ("mon", "tues", "wednes", "thurs", "fri", "satur", "sun")}}
+    names = [full.get(x.strip()) for x in rule.split(",")]
+    if all(names):
         return (lambda d: NAMES[d.weekday()] in names and d not in free), time
     raise ValueError(f'"at" not understood: {at}')
 
@@ -74,31 +76,51 @@ def key(r):
     return "routine-" + hashlib.sha1(f"{r['at']}{r['title']}".encode()).hexdigest()[:6]
 
 
-def due(now=None):
-    """Routines whose time has come today and that were not given yet. What was missed on earlier days is not made up."""
-    now = now or datetime.datetime.now()
-    try:
-        given = json.loads(FILE.read_text())
-    except (OSError, ValueError):
-        given = {}
-    out = []
+def read():
+    """The routines that can be used, with their test and time, and what is wrong with the others."""
+    good, bad = [], []
     for r in config.CFG.get("routines", []):
-        test, time = parse(r["at"])
-        late = (now - datetime.datetime.combine(now.date(), time)).total_seconds() / 3600
-        if not r.get("show") and test(now.date()) and 0 <= late <= r.get("within", 24) and given.get(key(r)) != now.date().isoformat():
-            given[key(r)] = now.date().isoformat()
-            out.append(r)
-    if out:
-        system.save(FILE, json.dumps(given))
-    return out
+        try:
+            if not str(r["title"]).strip() or not isinstance(r.get("within", 1), (int, float)):
+                raise ValueError("title and within: a text and a number")
+            good.append((r, *parse(r["at"])))
+        except (ValueError, KeyError, TypeError, AttributeError) as e:
+            bad.append(f"routine {r.get('title', '?') if isinstance(r, dict) else r}: {e}")
+    return good, bad
+
+
+def done():
+    try:
+        return json.loads(FILE.read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+def given(r):
+    """Remember that this one is on the page."""
+    system.save(FILE, json.dumps({**done(), key(r): r["day"]}))
+
+
+def due(now=None):
+    """(routines whose time has come and that were not given yet, what is wrong with the others)."""
+    now, had, out = now or datetime.datetime.now(), done(), []
+    good, bad = read()
+    for r, test, time in good:
+        for i in range(int(r.get("within", 0) // 24) + 2 if "within" in r else 1):
+            day = now.date() - ONE * i
+            late = (now - datetime.datetime.combine(day, time)).total_seconds() / 3600
+            if not r.get("show") and test(day) and 0 <= late <= r.get("within", 24):
+                if had.get(key(r), "") < day.isoformat():
+                    out.append({**r, "day": day.isoformat()})
+                break
+    return out, bad
 
 
 def coming(days=21, now=None):
     """The next day of each routine that is not a daily thing, soonest first."""
     now = now or datetime.datetime.now()
     out = []
-    for r in config.CFG.get("routines", []):
-        test, time = parse(r["at"])
+    for r, test, time in read()[0]:
         if r["at"].lower().startswith(("daily", "weekdays")):
             continue
         for i in range(days + 1):
