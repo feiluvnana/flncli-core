@@ -1,0 +1,337 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>My work</title>
+<style>
+/* Colours follow GitHub, so diffs, states and labels mean what you already know */
+:root{color-scheme:dark;--bg:#0d1117;--inset:#151b23;--ink:#f0f6fc;--mute:#9198a1;--line:#3d444d;--soft:#388bfd1a;--accent:#4493f8;--header:#010409;--tab:#f78166;
+--go:#238636;--go-h:#29903b;--ok:#3fb950;--ok-bg:#2ea04326;--ok-w:#2ea04366;--bad:#f85149;--bad-bg:#f851491a;--bad-w:#f8514966;--warn:#d29922;--warn-bg:#bb800926;--warn-line:#bb800966;--done:#ab7df8;--done-bg:#ab7df826;--gray:#9198a1;--gray-bg:#656c7633;--sel:#656c7633}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{display:flex;flex-direction:column;margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans","Hiragino Sans",Helvetica,Arial,sans-serif}
+a{color:var(--accent);text-decoration:none}a:hover{text-decoration:underline}
+svg{width:16px;height:16px;fill:currentColor;flex:none;vertical-align:text-bottom}
+button,textarea,input{font:inherit;color:inherit}
+button{cursor:pointer;border:1px solid var(--line);background:var(--inset);border-radius:6px;padding:5px 14px;font-weight:500}
+button:hover{background:var(--sel)}
+button.primary{background:var(--go);border-color:transparent;color:#fff}button.primary:hover{background:var(--go-h)}
+button:disabled{opacity:.55;cursor:default}
+:focus-visible{outline:2px solid var(--accent);outline-offset:-1px}
+textarea{width:100%;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:8px 12px;resize:vertical}
+header{background:var(--header);border-bottom:1px solid var(--line);padding:12px 20px;display:flex;gap:16px;align-items:center}
+header h1{font-size:16px;margin:0}
+header input{width:min(340px,40vw);background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:4px 12px}
+#ear{margin-left:auto}
+header.top{border-bottom:0;padding-bottom:4px}
+#mods{background:var(--header);border-bottom:1px solid var(--line);padding:0 16px;display:flex;gap:4px;overflow-x:auto}
+#mods button{border:0;border-bottom:2px solid transparent;border-radius:0;background:none;padding:8px 10px;font-weight:400;display:flex;gap:7px;align-items:center;white-space:nowrap}
+#mods button[aria-current=page]{border-color:var(--tab);font-weight:600}
+.pick{border:1px solid var(--done);border-radius:6px;padding:16px;margin:16px 0}
+.stamp{color:var(--mute);font-size:12px;margin:0}
+.app{display:grid;grid-template-columns:380px minmax(0,1fr);flex:1;min-height:0}
+nav{border-right:1px solid var(--line);overflow-y:auto}
+nav h2{position:sticky;top:0;z-index:1;background:var(--inset);border-block:1px solid var(--line);font-size:12px;margin:-1px 0 0;padding:7px 16px;display:flex;gap:8px;align-items:center;color:var(--mute)}
+nav h2.you{color:var(--ink);font-size:14px}
+.count{background:var(--gray-bg);border-radius:2em;padding:0 7px;font-size:12px;font-weight:500}
+nav h2.you .count{background:var(--tab);color:#1f2328}
+.item{display:grid;grid-template-columns:16px 1fr auto;gap:2px 10px;width:100%;text-align:left;border:0;border-bottom:1px solid var(--line);border-radius:0;background:none;padding:10px 16px;font-weight:400;position:relative}
+.item[aria-current=true]{background:var(--soft)}.item[aria-current=true]:before,.item.you:after{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--tab)}
+.item[aria-current=true]:before{background:var(--accent);z-index:1}
+.item b{font-weight:600;line-height:1.4}.item .sub{grid-column:2/4;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.item>svg{margin-top:2px}
+.empty{padding:14px 16px;color:var(--mute);margin:0}
+main{padding:20px 28px 60px;overflow-y:auto}
+main>*{max-width:1000px}main.wide>*{max-width:none}
+main h2{font-size:24px;font-weight:400;line-height:1.3;margin:0 0 8px;text-wrap:balance}main h2 span{color:var(--mute);font-weight:300}
+main h3{font-size:16px;font-weight:600;margin:26px 0 8px}
+.links{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;color:var(--mute)}
+.state{display:inline-flex;gap:5px;align-items:center;border-radius:2em;padding:4px 11px;font-weight:500;color:#fff;background:var(--go)}
+.state.draft{background:#59636e}.state.done{background:#8250df}.state.wait{background:#9a6700}
+.sub{color:var(--mute);font-size:12px}
+.tabs{display:flex;gap:4px;margin:18px 0 16px;border-bottom:1px solid var(--line)}
+.tabs button{border:0;border-bottom:2px solid transparent;border-radius:0;background:none;padding:8px 12px;font-weight:400;display:flex;gap:7px;align-items:center}
+.tabs button[aria-pressed=true]{border-color:var(--tab);font-weight:600}
+/* The next action, like GitHub's merge box */
+.next{display:grid;grid-template-columns:40px 1fr;gap:14px;margin:16px 0}
+.next>.ic{width:40px;height:40px;border-radius:6px;display:grid;place-items:center;color:#fff;background:var(--gray)}.next>.ic svg{width:22px;height:22px}
+.next.you>.ic{background:#bc4c00}.next.claude>.ic{background:var(--accent)}.next.done>.ic{background:#8250df}
+.box{border:1px solid var(--line);border-radius:6px;overflow:clip}
+.next.you .box{border-color:#bc4c00;box-shadow:0 0 0 1px #bc4c00}
+.box>div{padding:14px 16px;border-top:1px solid var(--line)}.box>div:first-child{border-top:0}
+.box .what{font-size:20px;font-weight:600;line-height:1.35;margin:0}
+.next.you .lead{background:var(--warn-bg)}
+.box ol{margin:8px 0 0;padding-left:22px;font-size:14px}
+.stp{display:flex;gap:10px;align-items:center;padding:8px 16px!important}.stp.off{color:var(--mute)}.stp.now{font-weight:600;background:var(--inset)}
+.stp .r{margin-left:auto;font-weight:400}
+.g{color:var(--ok)}.y{color:var(--warn)}.x{color:var(--bad)}.m{color:var(--mute)}.p{color:var(--done)}.b{color:var(--accent)}
+.row{border:1px solid var(--line);border-radius:6px;padding:11px 16px;margin-bottom:8px}
+.row p{margin:0 0 4px}
+.btns{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px;align-items:center}
+.btns button[aria-pressed=true][data-r=pass]{background:var(--ok-bg);color:var(--ok);border-color:var(--ok)}
+.btns button[aria-pressed=true][data-r=fail]{background:var(--bad-bg);color:var(--bad);border-color:var(--bad)}
+.tag{display:inline-block;border-radius:2em;padding:0 8px;font-size:12px;font-weight:500;line-height:20px;border:1px solid var(--line);color:var(--mute);white-space:nowrap}
+.tag.pass,.tag.LOW{background:var(--ok-bg);color:var(--ok);border-color:transparent}.tag.wrong,.tag.HIGH,.tag.CRITICAL,.tag.high{background:var(--bad-bg);color:var(--bad);border-color:transparent}.tag.partial,.tag.answered,.tag.MEDIUM{background:var(--warn-bg);color:var(--warn);border-color:var(--warn-line)}.tag.src{background:var(--soft);color:var(--accent);border-color:transparent}
+.q{border:1px solid var(--done);box-shadow:0 0 0 1px var(--done);border-radius:6px;overflow:clip}
+.q>header{background:var(--done-bg);border:0;padding:8px 16px;gap:10px;font-size:13px}
+.q>div{padding:16px}
+.q .ask{font-size:18px;line-height:1.5;margin:0 0 14px;white-space:pre-wrap;font-weight:600}
+.att{border-left:3px solid var(--line);padding:2px 0 2px 14px;margin:0 0 14px;white-space:pre-wrap}.att p{margin:4px 0}
+code{font:12px ui-monospace,SFMono-Regular,Menlo,monospace;overflow-wrap:anywhere;background:var(--gray-bg);border-radius:6px;padding:2px 6px}
+.meter{height:8px;border-radius:6px;background:var(--gray-bg);overflow:hidden;margin:8px 0 12px}.meter i{display:block;height:100%;background:var(--done)}
+summary{cursor:pointer}
+.err{color:var(--bad)}
+.dbar{position:sticky;top:-20px;z-index:2;background:var(--bg);display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
+.file{border:1px solid var(--line);border-radius:6px;margin:14px 0;overflow:clip}
+.file>summary{display:flex;gap:12px;align-items:center;padding:7px 14px;background:var(--inset);border-bottom:1px solid var(--line)}
+.file>summary code{flex:1;background:none;padding:0;font-weight:600}
+.plus{color:var(--ok);font-weight:600}.minus{color:var(--bad);font-weight:600}
+.dt{width:100%;border-collapse:collapse;table-layout:fixed;font:12px/20px ui-monospace,SFMono-Regular,Menlo,monospace}
+.dt td{padding:0 10px;vertical-align:top;white-space:pre-wrap;overflow-wrap:anywhere;tab-size:2}
+.dt .n{padding:0;text-align:right;user-select:none}
+.dt .n button{all:unset;box-sizing:border-box;width:100%;cursor:pointer;display:block;padding:0 10px;color:var(--mute);text-align:right}
+.dt .n button:hover,.dt .n button:focus-visible{background:var(--accent);color:#fff}
+.dt .a{background:var(--ok-bg)}.dt .d{background:var(--bad-bg)}
+.dt .a mark{background:var(--ok-w);color:inherit;border-radius:3px}.dt .d mark{background:var(--bad-w);color:inherit;border-radius:3px}
+.dt .h td{background:var(--soft);color:var(--mute);padding:4px 14px}
+.dt .c td{padding:12px 14px;font:14px/1.5 system-ui,sans-serif;background:var(--bg);border-block:1px solid var(--line)}
+@media(max-width:860px){body{display:block}.app{grid-template-columns:1fr}nav{border-right:0;max-height:46vh}main{padding:16px}.next{grid-template-columns:1fr}.next>.ic{display:none}}
+.src{display:inline-flex;gap:6px;align-items:center;border:1px solid var(--line);background:var(--inset);border-radius:6px;padding:4px 12px;font-weight:500;color:var(--ink)}.src:hover{background:var(--sel);text-decoration:none}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin:12px 0 8px}.tile{border:1px solid var(--line);border-radius:6px;padding:14px 16px}.tile b{display:block;font-size:26px;line-height:1.2;font-weight:600}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:6px;overflow:hidden}.seg button{border:0;border-radius:0;background:none}.seg button[aria-pressed=true]{background:var(--sel);font-weight:600}
+.chart{display:block;width:100%;height:auto;overflow:visible}.chart text{fill:var(--mute);font-size:11px}.chart .grid{stroke:var(--line);stroke-width:1}.chart .bar{fill:var(--accent)}.chart g:hover .bar,.chart g:focus .bar{fill:var(--ink)}.chart g{outline:0}
+#tip{position:fixed;z-index:9;pointer-events:none;background:var(--inset);border:1px solid var(--line);border-radius:6px;padding:6px 10px;font-size:12px;white-space:pre;display:none}
+.tbl{border-collapse:collapse;width:100%}.tbl th,.tbl td{text-align:left;padding:7px 12px;border-bottom:1px solid var(--line);font-variant-numeric:tabular-nums}.tbl th{color:var(--mute);font-weight:500;font-size:12px}.tbl .num{text-align:right}
+.set{display:flex;gap:20px;align-items:center;justify-content:space-between;border-bottom:1px solid var(--line);padding:11px 0;max-width:760px}.set label b,.set label span{display:block}.set input:not([type=checkbox]),.set select,#lang{background:var(--inset);border:1px solid var(--line);border-radius:6px;padding:5px 10px;color:var(--ink);width:220px}.set input[type=number]{width:100px}.set input[type=checkbox]{width:18px;height:18px;accent-color:var(--go)}
+</style>
+</head>
+<body>
+<header class="top"><h1>My work</h1><p class="stamp" id="stamp" role="status"></p><p class="stamp" id="ear"></p><input id="find" type="search" aria-label="Filter" placeholder="Filter by title or number"></header>
+<div id="mods" role="navigation" aria-label="Modules"></div>
+<div id="tip" role="status"></div>
+<div class="app"><nav aria-label="Work list" id="list"></nav><main id="main"></main></div>
+<script>
+const TOKEN="__TOKEN__",$=id=>document.getElementById(id);
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const link=(u,t)=>/^https?:\/\//.test(u||"")?`<a href="${esc(u)}" target="_blank" rel="noopener">${esc(t)}</a>`:esc(t);
+const I={ // same meaning as GitHub's icons
+ pr:"M1.5 3.25a2.25 2.25 0 1 1 3 2.122v5.256a2.251 2.251 0 1 1-1.5 0V5.372A2.25 2.25 0 0 1 1.5 3.25Zm5.677-.177L9.573.677A.25.25 0 0 1 10 .854V2.5h1A2.5 2.5 0 0 1 13.5 5v5.628a2.251 2.251 0 1 1-1.5 0V5a1 1 0 0 0-1-1h-1v1.646a.25.25 0 0 1-.427.177L7.177 3.427a.25.25 0 0 1 0-.354Z",
+ dot:"M8 4a4 4 0 1 1 0 8 4 4 0 0 1 0-8Z",ring:"M8 0a8 8 0 1 1 0 16A8 8 0 0 1 8 0ZM1.5 8a6.5 6.5 0 1 0 13 0 6.5 6.5 0 0 0-13 0Z",
+ check:"M13.78 4.22a.75.75 0 0 1 0 1.06l-7.25 7.25a.75.75 0 0 1-1.06 0L2.22 9.28a.75.75 0 0 1 1.06-1.06L6 10.94l6.72-6.72a.75.75 0 0 1 1.06 0Z",
+ x:"M3.72 3.72a.75.75 0 0 1 1.06 0L8 6.94l3.22-3.22a.75.75 0 1 1 1.06 1.06L9.06 8l3.22 3.22a.75.75 0 1 1-1.06 1.06L8 9.06l-3.22 3.22a.75.75 0 0 1-1.06-1.06L6.94 8 3.72 4.78a.75.75 0 0 1 0-1.06Z",
+ chat:"M1 2.75C1 1.784 1.784 1 2.75 1h10.5c.966 0 1.75.784 1.75 1.75v7.5A1.75 1.75 0 0 1 13.25 12H9.06l-2.573 2.573A1.458 1.458 0 0 1 4 13.543V12H2.75A1.75 1.75 0 0 1 1 10.25Zm1.75-.25a.25.25 0 0 0-.25.25v7.5c0 .138.112.25.25.25h2a.75.75 0 0 1 .75.75v2.19l2.72-2.72a.75.75 0 0 1 .53-.22h4.5a.25.25 0 0 0 .25-.25v-7.5a.25.25 0 0 0-.25-.25Z",
+ eye:"M8 2c1.981 0 3.671.992 4.933 2.078 1.27 1.091 2.187 2.345 2.637 3.023a1.62 1.62 0 0 1 0 1.798c-.45.678-1.367 1.932-2.637 3.023C11.67 13.008 9.981 14 8 14s-3.671-.992-4.933-2.078C1.797 10.83.88 9.576.43 8.898a1.62 1.62 0 0 1 0-1.798c.45-.677 1.367-1.931 2.637-3.022C4.33 2.992 6.019 2 8 2Zm0 3.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5Z",
+ arrow:"M8.22 2.97a.75.75 0 0 1 1.06 0l4.25 4.25a.75.75 0 0 1 0 1.06l-4.25 4.25a.75.75 0 0 1-1.06-1.06l2.97-2.97H3.75a.75.75 0 0 1 0-1.5h7.44L8.22 4.03a.75.75 0 0 1 0-1.06Z"};
+const ic=(n,c="")=>`<svg viewBox="0 0 16 16" class="${c}" aria-hidden="true"><path d="${I[n]}"/></svg>`;
+const icon=i=>i.stage==="done"?ic("check","p"):i.stage==="action"?ic("chat","y"):i.stage==="candidate"?ic("ring","g"):i.stage==="quiz"?ic("chat","p"):i.prs?.length||i.auto?ic("pr",i.prs?.[0]?.draft?"m":"g"):ic("dot",i.turn==="claude"?"b":"y");
+const STEPS0=[["code","You review the code"],["test","You test"],["review","Agent tests and reviews"],["quiz","Challenge"],["ready","Ready for review"]];
+const GROUPS=[["you","Your turn"],["claude","Your assistant is working"],["others","Waiting for others"],["candidate","Work you could pick up"],["done","Done"]];
+const VERDICT={pass:"Passed",partial:"Not enough yet",wrong:"Wrong",answered:"Being checked"};
+let D=null,sel=decodeURIComponent(location.hash.slice(1)),drafts={},msg="",last="";
+let tab="todo",DF={},open=null,split=innerWidth>1100;
+const jget=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch(e){return d}};
+let viewed=jget("viewed",{});
+const hash=s=>{let h=0;for(let i=0;i<s.length;i++)h=(h*31+s.charCodeAt(i))|0;return h};
+// Splits a unified diff by the hunk line counts, so text like "diff --git" or "---" in a file is safe
+const parse=text=>{const files=[],L=text.split("\n");let f=null;for(let i=0;i<L.length;i++){const l=L[i];
+  if(l.startsWith("diff --git ")){f={name:l.slice(11).split(" b/").pop(),rows:[],add:0,del:0,note:"",raw:l};files.push(f);continue}
+  if(!f)continue;const m=/^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@(.*)/.exec(l);
+  if(!m){if(l.startsWith("rename from"))f.note="renamed from "+l.slice(12);else if(l.startsWith("Binary"))f.note="binary file, not shown";else if(l.startsWith("new file"))f.note="new file";else if(l.startsWith("deleted file"))f.note="deleted";continue}
+  let o=+m[1],n=+m[3],oc=+(m[2]??1),nc=+(m[4]??1);f.rows.push({t:"h",s:m[5].trim()});
+  while((oc>0||nc>0)&&++i<L.length){const c=L[i][0],s=L[i].slice(1);f.raw+=L[i];
+   if(c==="+"){f.rows.push({t:"a",n:n++,s});nc--;f.add++}else if(c==="-"){f.rows.push({t:"d",o:o++,s});oc--;f.del++}else if(c!=="\\"){f.rows.push({t:" ",o:o++,n:n++,s});oc--;nc--}}}
+ return files};
+const mark=(a,b)=>{let p=0;while(p<a.length&&p<b.length&&a[p]===b[p])p++;let q=0;while(q<a.length-p&&q<b.length-p&&a[a.length-1-q]===b[b.length-1-q])q++;
+ const w=s=>p+q<s.length*0.3?esc(s):esc(s.slice(0,p))+(s.length-q>p?`<mark>${esc(s.slice(p,s.length-q))}</mark>`:"")+esc(s.slice(s.length-q));return[w(a),w(b)]};
+const num=(r,f,side,n)=>n==null?`<td class="n"></td>`:`<td class="n"><button data-c="${esc(JSON.stringify([r,f,side,n]))}" title="Comment on this line">${n}</button></td>`;
+const notes=(i,r,f,side,n,cols)=>{const cs=(i.comments||[]).filter(c=>c.repo===r&&c.file===f&&c.side===side&&c.line===n),me=JSON.stringify([r,f,side,n])===open;
+ if(!cs.length&&!me)return"";const k=i.key+open;
+ return `<tr class="c"><td colspan="${cols}">${cs.map(c=>`<div class="att"><p>${esc(c.text)}</p><p class="sub">${c.reply?"Claude: "+esc(c.reply):c.status==="new"?"Not sent yet":"Sent"}</p>${c.status==="new"?`<button data-un="${esc(c.id)}">Delete</button>`:""}</div>`).join("")}${me?`<textarea rows="3" aria-label="Your comment" data-d="${esc(k)}" id="cbox">${esc(drafts[k])}</textarea><div class="btns"><button class="primary" id="csave">Add comment</button><button id="ccancel">Cancel</button></div>`:""}</td></tr>`};
+const table=(i,r,f)=>{let h="",R=f.rows;for(let x=0;x<R.length;x++){const l=R[x];
+  if(l.t==="h"){h+=`<tr class="h"><td colspan="${split?4:3}">${esc(l.s)||"…"}</td></tr>`;continue}
+  if(l.t===" "){h+=(split?`<tr>${num(r,f.name,"old",l.o)}<td>${esc(l.s)}</td>${num(r,f.name,"new",l.n)}<td>${esc(l.s)}</td></tr>`:`<tr>${num(r,f.name,"old",l.o)}${num(r,f.name,"new",l.n)}<td>${esc(l.s)}</td></tr>`)+notes(i,r,f.name,"old",l.o,split?4:3)+notes(i,r,f.name,"new",l.n,split?4:3);continue}
+  const d=[],a=[];while(R[x]?.t==="d")d.push(R[x++]);while(R[x]?.t==="a")a.push(R[x++]);x--;
+  const m=d.map((q,j)=>a[j]?mark(q.s,a[j].s):null),D=(q,j)=>m[j]?m[j][0]:esc(q.s),A=(q,j)=>m[j]?m[j][1]:esc(q.s);
+  if(split)for(let j=0;j<Math.max(d.length,a.length);j++)h+=`<tr>${num(r,f.name,"old",d[j]?.o)}<td class="${d[j]?"d":""}">${d[j]?D(d[j],j):""}</td>${num(r,f.name,"new",a[j]?.n)}<td class="${a[j]?"a":""}">${a[j]?A(a[j],j):""}</td></tr>`+(d[j]?notes(i,r,f.name,"old",d[j].o,4):"")+(a[j]?notes(i,r,f.name,"new",a[j].n,4):"");
+  else{d.forEach((q,j)=>h+=`<tr>${num(r,f.name,"old",q.o)}<td class="n"></td><td class="d">${D(q,j)}</td></tr>`+notes(i,r,f.name,"old",q.o,3));a.forEach((q,j)=>h+=`<tr><td class="n"></td>${num(r,f.name,"new",q.n)}<td class="a">${A(q,j)}</td></tr>`+notes(i,r,f.name,"new",q.n,3))}}
+ return `<table class="dt"><colgroup>${split?`<col style="width:52px"><col><col style="width:52px"><col>`:`<col style="width:52px"><col style="width:52px"><col>`}</colgroup>${h}</table>`};
+const code=i=>{let h="",seen=0,total=0;(i.repos||[]).forEach((e,r)=>{const d=DF[i.key+":"+r];
+  if(!d)return h+=`<p class="sub">Reading the changes…</p>`;if(d.error)return h+=`<p class="err">Could not read ${esc(e.dir)}: ${esc(d.error)}</p>`;
+  h+=`<h3>${esc(e.name||e.dir.split("/").pop())}</h3><p class="sub">${esc(d.branch||"no branch")} compared with ${esc(d.base)}${d.behind?` (${d.behind} commits behind it)`:""} · <a href="vscode://file${esc(encodeURI(e.dir.replace(/\\/g,"/").replace(/^(?!\/)/,"/")))}">Open in VS Code</a></p>`;
+  if(d.cut)h+=`<p class="err">This change is too big to show in full. The rest is only in VS Code.</p>`;
+  if(!d.files.length)h+=`<p class="sub">No changes yet.</p>`;
+  d.files.forEach(f=>{const vk=i.key+":"+r+":"+f.name,v=viewed[vk]===hash(f.raw);total++;seen+=v;const gen=/(\.g|\.freezed|\.gen)\.dart$|\.lock$|package-lock\.json$|routes\.g\./.test(f.name);
+   h+=`<details class="file" data-f="${esc(vk)}" ${(folds[vk]??!(v||gen||f.rows.length>1500))?"open":""}><summary><code>${esc(f.name)}</code>${f.note?`<span class="sub">${esc(f.note)}</span>`:""}<span class="plus">+${f.add}</span><span class="minus">−${f.del}</span><label><input type="checkbox" data-v="${esc(vk)}" data-h="${hash(f.raw)}" ${v?"checked":""}> Viewed</label></summary>${table(i,r,f)}</details>`})});
+ const fresh=(i.comments||[]).filter(c=>c.status==="new").length,mine=i.turn==="you";
+ return `<div class="dbar"><span>${seen} of ${total} files viewed</span><button data-split>${split?"Show in one column":"Show side by side"}</button><button data-re>Refresh</button>${mine?(fresh?`<button class="primary" data-rev="0">Send ${fresh} comment${fresh>1?"s":""}</button>`:i.stage==="code"?`<button class="primary" data-rev="1">Code looks good, go to testing</button>`:""):`<span class="sub">${esc(i.action)}</span>`}<span class="sub">Click a line number to comment.</span></div>`+h};
+let folds={},lastDiff="";
+const pull=async()=>{const i=D?.items.find(x=>x.key===sel);if(!i?.repos)return;
+ await Promise.all(i.repos.map(async(_,r)=>{try{const q=await fetch(`/diff?key=${encodeURIComponent(i.key)}&repo=${r}`,{headers:{"X-Board-Token":TOKEN}}),d=await q.json();if(d.text!=null){d.files=parse(d.text)}DF[i.key+":"+r]=d}catch(e){DF[i.key+":"+r]={error:e.message}}}));
+ const now=JSON.stringify(i.repos.map((_,r)=>[DF[i.key+":"+r].text,DF[i.key+":"+r].error]));if(now!==lastDiff){lastDiff=now;draw(true)}};
+const group=i=>i.stage==="candidate"?"candidate":i.stage==="done"?"done":i.turn||"claude";
+const post=async b=>{try{const r=await fetch("/act",{method:"POST",headers:{"Content-Type":"application/json","X-Board-Token":TOKEN},body:JSON.stringify(b)});
+  if(!r.ok)throw new Error((await r.json().catch(()=>({}))).error||r.status);msg="";await load();return true}
+  catch(e){msg=`Not saved: ${e.message}. Your text is still here, so try again.`;draw(true);return false}};
+// A flow in flncli.json gets a tab by itself. For a special page, add one entry here. home: what opens first, list: the left side, count: the number on the tab
+const BUILTIN=[
+ {id:"work",name:"Work",icon:"pr",home:()=>(D.items.find(i=>group(i)==="you"&&!i.auto&&!i.kind)||D.items.find(i=>group(i)==="you"&&!i.kind)||{}).key||"",list:()=>list(),count:()=>D.items.filter(i=>!i.kind&&group(i)==="you").length+D.asked.length},
+ {id:"practice",name:"Practice",icon:"chat",home:()=>"practice",list:()=>practiceList(),count:()=>D.practice.reduce((n,a)=>n+a.due,0)},
+];
+const stepsOf=i=>D.flows.find(f=>f.id===(i.kind||"work"))?.steps||STEPS0;
+BUILTIN.push({id:"stats",name:"Statistics",icon:"dot",home:()=>"stats",list:()=>`<h2>Period</h2>`+PERIODS.map(([n,t])=>`<button class="item" data-period="${n}" aria-current="${period===n}">${ic("ring","m")}<b>${t}</b></button>`).join(""),count:()=>0});
+BUILTIN.push({id:"settings",name:"Settings",icon:"ring",home:()=>"settings",list:()=>`<h2>Settings</h2><p class="empty">Saved in flncli.json in your project. They work at once, except the assistant's own settings, which start with your next chat.</p>`,count:()=>Object.values(D.checks).some(c=>c.error)?1:0});
+const settingsPage=()=>{const S=D.settings,yn=k=>`<input type="checkbox" data-set="${k}" id="s-${k}" ${S[k]?"checked":""}>`,num=(k,a,b)=>`<input type="number" data-set="${k}" id="s-${k}" min="${a}" max="${b}" value="${S[k]}">`;
+ const row=(k,t,h,c)=>`<div class="set"><label for="s-${k}"><b>${t}</b><span class="sub">${h}</span></label>${c}</div>`,busy=!D.listening;
+ return `<h2>Settings</h2><p class="sub">Project: <code>${esc(D.project)}</code></p>
+ <h3>Scan now</h3><div class="btns"><button class="primary" id="checknow">Check everything now</button>${["morning","full","review","alerts","audit"].map(m=>`<button data-scan="${m}">${{morning:"Morning check",full:"Look everywhere for work",review:"PRs I could review",alerts:"Production alerts",audit:"Audit recent changes"}[m]}</button>`).join("")}</div>
+ <p class="sub" style="margin:8px 0 12px">The green button is a script and uses almost no tokens. The others ask your assistant and do use tokens.${busy?" Your assistant is off, so they start when you run flncli.":""}</p>
+ <div class="box">${Object.entries(D.checks).map(([k,c])=>`<div class="stp">${ic(c.error?"x":c.at?"check":"ring",c.error?"x":c.at?"g":"m")}<b>${esc({github:"GitHub"}[k]||k[0].toUpperCase()+k.slice(1))}</b><span class="sub">${c.error?esc(c.error):c.at?"":k==="slack"&&!S.slack_on?"Turned off":"Not read yet"}</span><span class="r sub">${c.at?"read at "+new Date(c.at).toTimeString().slice(0,5):""}</span></div>`).join("")}</div>
+ <h3>Checks</h3>
+ ${row("check_seconds","Check every (seconds)","GitHub and the project's sources. Free.",num("check_seconds",60,3600))}
+ ${row("slack_on","Read Slack","A small model looks for messages that ask you something, on weekdays.",yn("slack_on"))}
+ ${row("slack_minutes","Read Slack every (minutes)","Each time costs less than $0.01.",num("slack_minutes",5,240))}
+ ${row("slack_from","Read Slack from (hour)","",num("slack_from",0,23))}${row("slack_to","Read Slack until (hour)","",num("slack_to",1,24))}
+ ${row("notify","Desktop notifications","When something new needs you.",yn("notify"))}
+ <h3>Assistant</h3>
+ ${row("agent","Agent","The default when flncli asks, and the one for recaps and small jobs.",`<select data-set="agent" id="s-agent">${Object.entries(D.agents).map(([a,ok])=>`<option value="${esc(a)}" ${a===S.agent?"selected":""} ${ok?"":"disabled"}>${esc(a)}${ok?"":" (not installed)"}</option>`).join("")}</select>`)}
+ ${row("assistant_model","Model for your chat","Hard work still goes to stronger helpers.",`<select data-set="assistant_model" id="s-assistant_model">${[...new Set(["small","normal","strong",S.assistant_model])].map(m=>`<option ${m===S.assistant_model?"selected":""}>${esc(m)}</option>`).join("")}</select>`)}
+ ${row("languages","Languages for Recap and Translate","Separate with commas. The first is the default.",`<input data-set="languages" id="s-languages" value="${esc(S.languages.join(", "))}">`)}
+ <p class="sub" id="saved" role="status" style="margin-top:14px">${esc(note)}</p>`+(msg?`<p class="err" role="alert">${esc(msg)}</p>`:"")};
+let note="";
+// every other flow of the project gets a plain tab with its own items (items whose "kind" is the flow's id)
+const mods=()=>[BUILTIN[0],...D.flows.filter(f=>!["work","practice"].includes(f.id)).map(f=>({id:f.id,name:f.name,icon:"pr",home:()=>D.items.find(i=>i.kind===f.id&&i.stage!=="done")?.key||f.id,list:()=>list(f.id),count:()=>D.items.filter(i=>i.kind===f.id&&group(i)==="you").length})),...BUILTIN.slice(1)];
+const mod=()=>mods().find(m=>m.id!=="work"&&(sel===m.id||D.items.find(i=>i.key===sel)?.kind===m.id))||BUILTIN[0];
+const PERIODS=[[7,"Last 7 days"],[30,"Last 30 days"],[0,"Since the start"]];
+let period=7,ST=null,metric="tokens";
+const pullStats=async()=>{try{const r=await fetch("/stats",{headers:{"X-Board-Token":TOKEN}});if(r.ok){const n=await r.text();if(n!==JSON.stringify(ST)){ST=JSON.parse(n);if(mod().id==="stats")draw(true)}}}catch(e){}};
+const nice=n=>n>=1e6?(n/1e6).toFixed(1)+"M":n>=1e4?Math.round(n/1e3)+"k":n.toLocaleString("en");
+const dayKey=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
+const statsPage=()=>{if(!ST)return `<h2>Statistics</h2><p class="sub">Reading…</p>`;
+ const all=[...Object.keys(ST.days),...ST.tokens.map(t=>t.day)].sort(),today=new Date(),first=period?new Date(today.getFullYear(),today.getMonth(),today.getDate()-period+1):new Date((all[0]||dayKey(today))+"T00:00");
+ const days=[];for(const d=new Date(first);dayKey(d)<=dayKey(today)&&days.length<400;d.setDate(d.getDate()+1))days.push(dayKey(d));
+ const inside=new Set(days),n=k=>days.reduce((x,d)=>x+(ST.days[d]?.[k]||0),0),T=ST.tokens.filter(t=>inside.has(t.day)),sum=(xs,...ks)=>xs.reduce((x,t)=>x+ks.reduce((y,k)=>y+(t[k]||0),0),0);
+ const merged=ST.merged.filter(p=>inside.has(p.day)),fresh=sum(T,"input","output","written"),cached=sum(T,"cached");
+ const METRICS={tokens:["New tokens",d=>sum(T.filter(t=>t.day===d),"input","output","written")],work:["Things handled",d=>(ST.days[d]?.finished||0)+(ST.days[d]?.handled||0)+merged.filter(p=>p.day===d).length],answers:["Questions answered",d=>ST.days[d]?.answered||0]};
+ const [label,f]=METRICS[metric],vals=days.map(f),raw=Math.max(...vals,1),step=10**Math.floor(Math.log10(raw)),max=Math.max(Math.ceil(raw/step)*step,2),W=900,H=190,L=46,bw=(W-L)/days.length,w=Math.min(24,Math.max(2,bw-2)),every=Math.ceil(days.length/8);
+ const bars=days.map((d,i)=>{const h=vals[i]/max*H,x=L+i*bw+(bw-w)/2,rr=Math.min(4,h,w/2);return `<g tabindex="0" data-tip="${esc(d+"\n"+label+": "+vals[i].toLocaleString("en"))}"><rect x="${L+i*bw}" y="0" width="${bw}" height="${H}" fill="transparent"/>${h?`<path class="bar" d="M${x} ${H}V${H-h+rr}q0 ${-rr} ${rr} ${-rr}H${x+w-rr}q${rr} 0 ${rr} ${rr}V${H}Z"/>`:""}</g>${i%every?"":`<text x="${L+i*bw+bw/2}" y="${H+16}" text-anchor="middle">${d.slice(5)}</text>`}`}).join("");
+ const models=[...new Set(T.map(t=>t.model||"default"))].map(m=>{const x=T.filter(t=>(t.model||"default")===m);return [m,sum(x,"input"),sum(x,"output"),sum(x,"written"),sum(x,"cached")]}).sort((a,b)=>b[1]+b[2]+b[3]-a[1]-a[2]-a[3]);
+ const tile=(v,t,sub="")=>`<div class="tile"><b>${v}</b>${t}<div class="sub">${sub}</div></div>`;
+ return `<h2>Statistics</h2><p class="sub">${PERIODS.find(p=>p[0]===period)[1]}. Counted on this computer only.</p>
+ <div class="tiles">${tile(merged.length,"PRs merged","From GitHub, newest 30")}${tile(n("finished"),"Tasks finished",n("started")+" started")}${tile(n("handled"),"Actions handled","Messages, tickets, mail")}${tile(n("news"),"New things caught","By the one-minute check")}${tile(n("code_review"),"Code reviews by you",n("tests_done")+" test rounds")}${tile(n("answered")?Math.round(100*n("right")/n("answered"))+"%":"–","Answers right",n("answered")+" answered")}${tile(nice(fresh),"New tokens",nice(cached)+" more re-read from cache")}${tile(n("recap")+n("translate"),"Recaps and translations",n("chats")+" chats started")}</div>
+ <h3>By day</h3><div class="seg" role="group" aria-label="What to show">${Object.entries(METRICS).map(([k,[t]])=>`<button data-metric="${k}" aria-pressed="${k===metric}">${t}</button>`).join("")}</div>
+ <svg class="chart" style="margin-top:18px" viewBox="0 0 ${W} ${H+24}" role="img" aria-label="${label} by day">${[0,.5,1].map(q=>`<line class="grid" x1="${L}" x2="${W}" y1="${H-q*H}" y2="${H-q*H}"/><text x="${L-8}" y="${H-q*H+4}" text-anchor="end">${nice(max*q)}</text>`).join("")}${bars}</svg>
+ <details style="margin-top:8px"><summary class="sub">Show as a table</summary><table class="tbl"><tr><th>Day</th>${Object.values(METRICS).map(m=>`<th class="num">${m[0]}</th>`).join("")}</tr>${days.filter(d=>Object.values(METRICS).some(m=>m[1](d))).map(d=>`<tr><td>${d}</td>${Object.values(METRICS).map(m=>`<td class="num">${m[1](d).toLocaleString("en")}</td>`).join("")}</tr>`).join("")}</table></details>
+ <h3>Tokens by model</h3>${models.length?`<table class="tbl"><tr><th>Model</th><th class="num">Input</th><th class="num">Output</th><th class="num">Saved to cache</th><th class="num">Re-read from cache</th></tr>${models.map(([m,...v])=>`<tr><td>${esc(m)}</td>${v.map(x=>`<td class="num">${nice(x)}</td>`).join("")}</tr>`).join("")}</table>`:`<p class="sub">Nothing yet.</p>`}<p class="sub">Counts chats started with flncli and their helpers, the Slack check, recaps and translations. Agents that don't report tokens (agy, codex) are not counted.</p>
+ <h3>PRs merged</h3>${merged.length?merged.map(p=>`<div class="stp" style="padding-left:0!important">${ic("pr","p")}${link("https://github.com/"+p.ref.replace("#","/pull/"),p.ref)}<span>${esc(p.title)}</span><span class="r sub">${p.day}</span></div>`).join(""):`<p class="sub">None in this period.</p>`}`};
+const practiceList=()=>`<h2>Subjects</h2>`+D.practice.filter(a=>hit(a.area)).map(a=>`<button class="item" data-practice="${esc(a.area)}">${ic(a.asked?a.missed?"dot":"check":"ring",a.asked?a.missed?"y":"g":"m")}<b>${esc(a.area)}</b><span>${a.due?`<span class="tag partial">${a.due} to repeat</span>`:""}</span><span class="sub">${a.asked?`${a.asked-a.missed} of ${a.asked} answers right`:"Not asked yet"}</span></button>`).join("");
+const hit=(...t)=>{const q=$("find").value.trim().toLowerCase();return !q||t.join(" ").toLowerCase().includes(q)};
+const facts=i=>{const p=i.prs?.[0];return (i.urgent?`<span class="tag high">Urgent</span>`:"")+(p?.ci==="FAILURE"||p?.ci==="ERROR"?ic("x","x"):p?.ci==="SUCCESS"?ic("check","g"):"")+(p?.threads?`<span class="sub">${ic("chat")} ${p.threads}</span>`:"")};
+const list=(flow="")=>{let h="";for(const [g,name] of GROUPS){const xs=D.items.filter(i=>group(i)===g&&(flow?i.kind===flow:!i.kind)&&hit(i.key,i.title,i.action)).sort((a,b)=>(b.urgent?1:0)-(a.urgent?1:0)||(a.auto?1:0)-(b.auto?1:0));
+  const extra=g==="you"&&!flow?D.asked.filter(p=>hit(p.ref,p.title,p.author)):[];if(!xs.length&&!extra.length&&g!=="you")continue;
+  h+=`<h2 class="${g}">${name}<span class="count">${xs.length+extra.length}</span></h2>`;
+  h+=xs.map(i=>`<button class="item ${g}" data-k="${esc(i.key)}" aria-current="${i.key===sel}">${icon(i)}<b>${esc(i.action||i.title)}</b><span>${facts(i)}</span><span class="sub">${i.challenge?.skipped?"Challenge skipped · ":""}${i.from?esc(i.from)+" · ":""}${esc(i.key.split("/").pop())} ${esc(i.title)}</span></button>`).join("");
+  h+=extra.map(p=>`<button class="item ${g}" data-k="ask:${esc(p.ref)}" aria-current="${"ask:"+p.ref===sel}">${ic("eye","y")}<b>Review ${esc(p.author)}'s PR</b><span class="plus">+${p.size}</span><span class="sub">${esc(p.ref.split("/").pop())} ${esc(p.title)}</span></button>`).join("");
+  if(g==="you"&&!xs.length&&!extra.length)h+=`<p class="empty">${$("find").value?"Nothing matches.":"Nothing is waiting for you."}</p>`}
+ return h};
+const practiceStart=()=>`<h2>Practice</h2><p class="sub">Five questions at a time, answered in your own words. What you miss comes back tomorrow, then less often as you get it right.</p>
+ <div class="pick"><button class="primary" data-practice="">Start with my weak points</button>${D.weak.length?`<h3>Your weak points</h3>${D.weak.map(w=>`<div class="stp" style="padding-left:0!important">${ic("dot","y")}<span><b>${esc(w.topic||w.area)}</b> <span class="sub">${esc(w.area)}</span><br><span class="sub">${esc(w.question.slice(0,140))}</span></span><span class="r sub">missed ${w.missed} of ${w.asked} · again ${esc(w.due.slice(5))}</span></div>`).join("")}`:`<p class="sub" style="margin:12px 0 0">No weak points yet. They appear here when you miss a question, in practice or in a PR challenge.</p>`}<h3>Or choose a subject</h3><div class="btns">${D.practice.map(({area:t})=>`<button data-practice="${esc(t)}">${esc(t)}</button>`).join("")}</div>
+ <h3><label for="ptopic">Or ask about anything</label></h3><input id="ptopic" data-d="ptopic" style="width:min(420px,100%);border:1px solid var(--line);border-radius:6px;padding:5px 12px;background:var(--bg)" placeholder="BLoC, OAuth, a file, a PR link" value="${esc(drafts.ptopic)}"> <button id="pgo">Start</button></div>`+(msg?`<p class="err" role="alert">${esc(msg)}</p>`:"");
+const quiz=(i)=>{const c=i.challenge;if(!c||!c.items?.length)return"";const qs=c.items,ok=qs.filter(q=>q.verdict==="pass").length,total=Math.max(c.total||0,qs.length);
+ const cur=qs.find(q=>q.id===c.current)||qs.find(q=>q.verdict!=="pass"),rest=qs.filter(q=>q!==cur);
+ const atts=q=>(q.answers||[]).map(a=>`<div class="att"><p class="sub">You said</p><p>${esc(a.text)}</p>${a.verdict?`<p><span class="tag ${esc(a.verdict)}">${VERDICT[a.verdict]}</span> ${esc(a.feedback)}</p>`:`<p><span class="tag answered">Being checked</span></p>`}</div>`).join("");
+ if(c.skipped)return `<h3>Challenge</h3><div class="row"><p>You skipped this challenge. ${ok} of ${total} questions passed.</p>${c.must_know?.length?`<p class="sub">Know at least this:</p><ul>${c.must_know.map(x=>`<li>${esc(x)}</li>`).join("")}</ul>`:""}<div class="btns"><button class="primary" id="resume">Take it now</button></div></div>`;
+ let h=`<h3>${i.kind==="practice"?esc(i.topic||"Your weak points"):"Challenge"}</h3><p class="sub">${ok} of ${total} passed.${c.rules?" "+esc(c.rules):""}</p><div class="meter"><i style="width:${100*ok/total}%"></i></div>`;
+ if(cur){const n=qs.indexOf(cur)+1,busy=cur.verdict==="answered";
+  h+=`<section class="q"><header><b>Question ${n} of ${total}</b><span class="tag">${esc(cur.aspect||"Question")}</span></header><div><p class="ask">${esc(cur.question)}</p>${atts(cur)}${cur.hint?`<p class="sub">Read this first: <code>${esc(cur.hint)}</code></p>`:""}
+  ${cur.verdict==="pass"?"":`<label class="sub" for="ans">Your answer, in your own words</label><textarea id="ans" rows="6" data-d="${esc(i.key+cur.id)}" ${busy?"disabled":""}>${esc(drafts[i.key+cur.id])}</textarea><div class="btns"><button class="primary" data-send="${esc(cur.id)}" ${busy?"disabled":""}>Send answer</button><button data-idk="${esc(cur.id)}" ${busy?"disabled":""}>I don't know</button><button id="skipquiz">${i.kind==="practice"?"Stop practising":"I'm in a hurry, skip the challenge"}</button></div>`}</div></section>`}
+ if(rest.length)h+=`<div style="margin-top:12px">`+rest.map(q=>`<details class="row"><summary><span class="tag ${esc(q.verdict)}">${VERDICT[q.verdict]||"Not asked"}</span> ${esc(q.aspect)}: ${esc(q.question)}</summary><div style="margin-top:12px">${atts(q)}${q.reveal?`<p class="sub">${esc(q.reveal)}</p>`:""}</div></details>`).join("")+`</div>`;
+ return h};
+const tests=i=>{if(!i.tests?.length)return"";const left=i.tests.filter(t=>!t.result).length,mine=i.stage==="test"&&i.turn==="you";
+ return `<h3>Test steps</h3>`+(i.env?`<div class="row">${(i.env.urls||[]).map(u=>`<p>${link(u,u)}</p>`).join("")}${(i.env.notes||[]).map(n=>`<p class="sub">${esc(n)}</p>`).join("")}</div>`:"")+
+ i.tests.map((t,n)=>{const k=i.key+t.id;return `<div class="row"><p><b>${n+1}. ${esc(t.do)}</b></p><p class="sub">You should see: ${esc(t.expect)}</p>${mine?`<div class="btns"><button data-t="${esc(t.id)}" data-r="pass" aria-pressed="${t.result==="pass"}">Works</button><button data-t="${esc(t.id)}" data-r="fail" aria-pressed="${t.result==="fail"}">Broken</button></div>${t.result==="fail"?`<textarea rows="2" style="margin-top:8px" aria-label="What happened in step ${n+1}" placeholder="What happened instead?" data-d="${esc(k)}" data-note="${esc(t.id)}">${esc(drafts[k]??t.note)}</textarea>`:""}`:t.result?`<span class="tag ${t.result==="pass"?"pass":"wrong"}">${t.result==="pass"?"Works":"Broken"}</span> <span class="sub">${esc(t.note)}</span>`:""}</div>`}).join("")+
+ (mine?`<div class="btns"><button class="primary" id="tdone">Send test results</button><span class="sub">${left?`${left} not tried yet`:"All steps tried"}</span></div>`:"")};
+const siteOf=u=>{const h=u.split("/")[2]||"";return /github/.test(h)?"GitHub":/slack/.test(h)?"Slack":/backlog/.test(h)?"Backlog":/sentry/.test(h)?"Sentry":/figma/.test(h)?"Figma":/google/.test(h)?"Google":h};
+const refs=i=>{const xs=[...(i.url?[{name:i.title,url:i.url}]:[]),...(i.prs||[]).map(p=>({name:p.ref,url:p.url})),...(i.refs||[])].filter((x,n,a)=>/^https?:/.test(x.url)&&a.findIndex(y=>y.url===x.url)===n);
+ return xs.length>1?`<h3>References</h3>`+xs.map(x=>`<div class="stp" style="padding-left:0!important"><span class="tag src">${esc(siteOf(x.url))}</span>${link(x.url,x.name)}</div>`).join(""):""};
+let lang="";
+const recapBox=(key,url,rc)=>{if(!url)return"";const L=D.languages,l=L.includes(lang)?lang:L[0],busy=k=>rc?.busy?.includes(k+":"+l);
+ const out=[["recap","Recap"],["translate","Translation"]].filter(([k])=>rc?.[k+":"+l]).map(([k,n])=>`<details class="row" ${k==="recap"?"open":""}><summary><b>${n}</b> <span class="sub">${esc(l)}, written by AI</span></summary><div class="att" style="margin-top:10px" data-raw>${esc(rc[k+":"+l]).replace(/^#+ (.+)$/gm,"<b>$1</b>").replace(/\*\*(.+?)\*\*/g,"<b>$1</b>").replace(/^(What it is|What you must do|Decided|Still open|Deadline)$/gm,"<b>$1</b>")}</div></details>`).join("");
+ return `<h3>In plain words</h3><div class="btns" style="margin:0 0 10px"><button data-recap="recap" ${busy("recap")?"disabled":""}>${busy("recap")?"Reading…":rc?.["recap:"+l]?"Recap again":"Recap"}</button><button data-recap="translate" ${busy("translate")?"disabled":""}>${busy("translate")?"Translating…":"Translate"}</button>${L.length>1?`<select id="lang" aria-label="Language">${L.map(x=>`<option ${x===l?"selected":""}>${esc(x)}</option>`).join("")}</select>`:""}</div>`+out};
+const box=(g,what,rest="",steps="")=>{const who={you:"Your turn",claude:"Your assistant is working",others:"Waiting for others",candidate:"Not started. Pick it if you want it",done:"Done"}[g];
+ return `<div class="next ${g}"><div class="ic">${ic({you:"arrow",claude:"dot",done:"check"}[g]||"ring")}</div><div class="box"><div class="lead"><span class="sub">${who}</span><p class="what">${esc(what)}</p>${rest}</div>${steps}</div></div>`};
+const stepRows=i=>{const STEPS=stepsOf(i),at=STEPS.findIndex(s=>s[0]===i.stage),done=i.stage==="done";if(i.steps===false||i.auto||at<0&&!(done&&i.pr))return"";
+ const T=i.tests||[],q=i.challenge,right={code:i.repos?.length?`<button data-tab="code">See the code</button>`:"",test:T.length?`${T.filter(t=>t.result==="pass").length} of ${T.length} work`:"",review:i.review?.length?`${i.review.length} finding${i.review.length>1?"s":""}`:"",quiz:q?.skipped?"Skipped":q?.items?`${q.items.filter(x=>x.verdict==="pass").length} of ${Math.max(q.total||0,q.items.length)} passed`:"",ready:""};
+ return STEPS.map(([k,n],x)=>{const past=done||x<at,skipped=k==="quiz"&&q?.skipped;return `<div class="stp ${x===at?"now":past?"":"off"}"${x===at?' aria-current="step"':""}>${past?ic(skipped?"ring":"check",skipped?"y":"g"):x===at?ic("dot","y"):ic("ring","m")}<span>${n}</span><span class="r sub">${right[k]}</span></div>`}).join("")};
+const prRows=i=>(i.prs||[]).map(p=>{const bad=p.ci==="FAILURE"||p.ci==="ERROR",row=(ok,t)=>`<div class="stp">${ic(ok===true?"check":ok===false?"x":"dot",ok===true?"g":ok===false?"x":"y")}<span>${t}</span></div>`;
+ return `<div class="stp">${ic("pr",p.draft?"m":"g")}${link(p.url,p.ref)}<span class="r sub">updated ${esc(p.updated)}</span></div>`+row(p.decision==="APPROVED"?true:p.decision==="CHANGES_REQUESTED"?false:null,p.decision==="APPROVED"?"Approved":p.decision==="CHANGES_REQUESTED"?"Changes requested":"No approval yet")+row(bad?false:p.ci==="SUCCESS"?true:null,bad?"Checks failed":p.ci==="SUCCESS"?"Checks passed":"Checks have not finished")+row(p.threads?false:true,p.threads?`${p.threads} open comment thread${p.threads>1?"s":""}`:"No open comments")}).join("");
+const detail=()=>{const ask=D.asked.find(p=>"ask:"+p.ref===sel);
+ if(ask)return `<h2>${esc(ask.title)} <span>#${esc(ask.ref.split("#")[1])}</span></h2><div class="links"><span class="state">${ic("pr")} Open</span><span>${esc(ask.author)} asked your team for a review</span><a class="src" href="${esc(ask.url)}" target="_blank" rel="noopener">Open on GitHub ↗</a><span class="plus">+${ask.size}</span></div>`+box("you",`Review this PR. It has been open since ${ask.since}`,`<div class="btns"><a href="${esc(ask.url)}/files" target="_blank" rel="noopener">Open the files on GitHub</a></div>`)+recapBox(sel,ask.url,ask.recap);
+ const i=D.items.find(x=>x.key===sel);if(sel==="stats")return statsPage();if(sel==="settings")return settingsPage();if(sel==="practice"&&(!i||i.stage==="done"))return practiceStart();if(!i)return `<h2>Pick something on the left</h2><p class="sub">“Your turn” is what is waiting for you.</p>`;
+ const g=group(i),p=i.prs?.[0],st=g==="done"?["done","check","Done"]:p?.draft?["draft","pr","Draft"]:p?["","pr","Open"]:g==="candidate"?["draft","ring","Not started"]:["wait","dot","Local only"];
+ const kb=i.stage==="action"?`<div class="btns"><button class="primary" data-close="done">I did this</button><button data-close="skipped">Not needed</button></div>`:i.stage==="candidate"?`<div class="btns"><button class="primary" id="pick">Start this</button><button data-close="skipped">Skip it</button></div>`:"";
+ return `<h2>${esc(i.title)} <span>${esc(i.key.includes("#")?"#"+i.key.split("#")[1]:"")}</span></h2><div class="links">${i.stage==="action"?"":`<span class="state ${st[0]}">${ic(st[1])} ${st[2]}</span>`}${i.from?`<span class="tag src">${esc(i.from)}</span>`:""}${i.due?`<span class="tag high">By ${esc(i.due)}</span>`:""}${i.url?`<a class="src" href="${esc(i.url)}" target="_blank" rel="noopener">Open on ${esc(siteOf(i.url))} ↗</a>`:i.kind?"":`<span class="tag">No source link</span>`}${i.branch?`<code>${esc(i.branch)}</code>`:""}</div>`+
+ (i.repos?.length?`<div class="tabs"><button data-tab="todo" aria-pressed="${tab!=="code"}">${ic("chat")} What to do</button><button data-tab="code" aria-pressed="${tab==="code"}">${ic("pr")} Code changes${DF[i.key+":0"]?.files?` <span class="count">${i.repos.reduce((n,_,r)=>n+(DF[i.key+":"+r]?.files?.length||0),0)}</span>`:""}</button></div>`:"")+
+ (tab==="code"&&i.repos?.length?(msg?`<p class="err" role="alert">${esc(msg)}</p>`:"")+code(i):
+ box(g,i.action||"",(i.why?`<p>${esc(i.why)}</p>`:"")+(i.how?.length?`<ol>${i.how.map(x=>`<li>${esc(x)}</li>`).join("")}</ol>`:"")+kb,stepRows(i)+prRows(i))+
+ refs(i)+(i.kind?"":recapBox(i.key,i.url,i.recap))+
+ (msg?`<p class="err" role="alert">${esc(msg)}</p>`:"")+(i.stage==="quiz"?quiz(i)+tests(i):tests(i)+quiz(i))+
+ (i.reading?.length?`<h3>Read the change in this order</h3>${i.reading.map(r=>`<div class="row"><code>${esc(r.file)}</code><p class="sub">${esc(r.look)}</p></div>`).join("")}`:"")+
+ (i.review?.length?`<h3>Review findings</h3>${i.review.map(r=>`<div class="row"><p><span class="tag ${esc(r.severity)}">${esc(r.severity)}</span> ${esc(r.text)}</p><p class="sub">${esc(r.status)}</p></div>`).join("")}`:"")+
+ (i.checks?.length?`<h3>Checks</h3>${i.checks.map(r=>`<div class="row"><span class="tag ${r.ok===true?"pass":r.ok===false?"wrong":""}">${r.ok===true?"Passed":r.ok===false?"Failed":"Not run"}</span> ${esc(r.name)} <span class="sub">${esc(r.note)}</span></div>`).join("")}`:"")+
+ (i.notes?.length?`<h3>Notes</h3>${i.notes.map(n=>`<p class="sub">${esc(n)}</p>`).join("")}`:""))};
+const draw=force=>{const s=JSON.stringify([D,sel,msg]);if(!force&&s===last)return;last=s;
+ const f=document.activeElement,keep=f?.dataset?.d,pos=keep?[f.selectionStart,f.selectionEnd]:null;
+ $("stamp").textContent=D.github_error?`GitHub could not be read: ${D.github_error}`:D.github_at?`GitHub read at ${D.github_at.slice(11,16)}`:"Reading GitHub…";
+ $("ear").innerHTML=D.listening?`${ic("dot","g")} Your assistant is listening`:`${ic("dot","y")} Your assistant is off. What you send is saved. Run <code>flncli</code> to continue`;
+ $("list").innerHTML=mod().list();$("main").innerHTML=detail();$("main").className=tab==="code"?"wide":"";
+ const n=D.items.filter(i=>group(i)==="you").length+D.asked.length;$("mods").innerHTML=mods().map(m=>`<button data-mod="${m.id}"${m.id===mod().id?' aria-current="page"':""}>${ic(m.icon)} ${m.name}${m.count()?`<span class="count">${m.count()}</span>`:""}</button>`).join("");document.title=n?`(${n}) My work`:"My work";
+ if(keep){const t=[...document.querySelectorAll("[data-d]")].find(x=>x.dataset.d===keep);if(t){t.focus();t.setSelectionRange(...pos)}}};
+// Other interface languages: lang/<code>.json maps an English phrase to its translation. {0}, {1} stand for the parts that change
+let RULES=null;
+const localise=root=>{if(!D||!Object.keys(D.lang).length)return;
+ RULES??=Object.entries(D.lang).map(([k,v])=>[new RegExp("^"+k.replace(/[.*+?^$()|[\]\\]/g,"\\$&").replace(/\{\d\}/g,"(.+?)")+"$"),v]);
+ const say=t=>{const x=t.trim();if(!x)return t;for(const [re,v] of RULES){const m=re.exec(x);if(m)return t.replace(x,()=>v.replace(/\{(\d)\}/g,(_,n)=>m[+n+1]))}return t};
+ const w=document.createTreeWalker(root,NodeFilter.SHOW_TEXT,{acceptNode:n=>n.parentElement.closest("[data-raw],textarea,script,style,.dt")?2:1});
+ while(w.nextNode()){const v=say(w.currentNode.data);if(v!==w.currentNode.data)w.currentNode.data=v}};
+new MutationObserver((_,o)=>{o.disconnect();localise(document.body);o.observe(document.body,{childList:true,subtree:true})}).observe(document.body,{childList:true,subtree:true});
+const load=async()=>{try{const r=await fetch("/data",{headers:{"X-Board-Token":TOKEN}});if(r.status===403)return location.reload();D=await r.json();
+  if(!sel){const first=D.items.find(i=>group(i)==="you"&&!i.auto)||D.items.find(i=>group(i)==="you");if(first)sel=first.key}draw();pull()}
+  catch(e){$("stamp").textContent="The page server is not running. Ask Claude to start it again."}};
+document.addEventListener("input",e=>{if(e.target.id==="find")$("list").innerHTML=mod().list();if(e.target.dataset.d)drafts[e.target.dataset.d]=e.target.value});
+document.addEventListener("toggle",e=>{const k=e.target.dataset?.f;if(k)folds[k]=e.target.open},true);
+document.addEventListener("change",async e=>{const st=e.target.dataset.set;if(st){const t=e.target,v=t.type==="checkbox"?t.checked:t.type==="number"?+t.value:st==="languages"?t.value.split(","):t.value;note="";if(await post({type:"settings",values:{[st]:v}}))note="Saved.";return draw(true)}
+ if(e.target.id==="lang"){lang=e.target.value;return draw(true)}const v=e.target.dataset.v;if(!v)return;if(e.target.checked)viewed[v]=+e.target.dataset.h;else delete viewed[v];folds[v]=!e.target.checked;try{localStorage.setItem("viewed",JSON.stringify(viewed))}catch(x){}draw(true)});
+document.addEventListener("click",async e=>{const b=e.target.closest("button");if(!b)return;const d=b.dataset;
+ if(d.tab){tab=d.tab;draw(true);pull()}
+ else if(d.c){open=d.c===open?null:d.c;draw(true);$("cbox")?.focus()}
+ else if(b.id==="ccancel"){open=null;draw(true)}
+ else if(b.id==="csave"){const [r,f,side,n]=JSON.parse(open),k=sel+open,row=DF[sel+":"+r].files.find(x=>x.name===f)?.rows.find(x=>(side==="old"?x.o:x.n)===n);
+  if(await post({type:"comment",key:sel,repo:r,file:f,side,line:n,code:row?.s,text:drafts[k]||""})){delete drafts[k];open=null;draw(true)}}
+ else if(d.un)post({type:"uncomment",key:sel,id:d.un})
+ else if(d.rev!=null){b.disabled=true;post({type:"code_review",key:sel,ok:d.rev==="1"})}
+ else if("split" in d){split=!split;draw(true)}
+ else if("re" in d){lastDiff="";pull()}
+ else if(d.practice!=null||b.id==="pgo"){const t=b.id==="pgo"?(drafts.ptopic||"").trim():d.practice;if(b.id==="pgo"&&!t){msg="Write a subject first.";return draw(true)}
+  b.disabled=true;if(await post({type:"practice",topic:t})){delete drafts.ptopic;draw(true)}}
+ else if(d.period!=null){period=+d.period;draw(true)}
+ else if(b.id==="checknow"){note="";if(await post({type:"check"})){note="Checking. The times above change when it is done.";draw(true)}}
+ else if(d.scan){if(await post({type:"scan",mode:d.scan})){note=D.listening?"Your assistant has started.":"Saved. It starts when you run flncli.";draw(true)}}
+ else if(d.metric){metric=d.metric;draw(true)}
+ else if(d.mod){tab="todo";open=null;msg="";sel=mods().find(m=>m.id===d.mod).home();location.hash=encodeURIComponent(sel);draw();$("main").scrollTop=0;if(sel==="stats")pullStats()}
+ else if(d.k){tab="todo";open=null;sel=d.k;msg="";location.hash=encodeURIComponent(sel);draw();$("main").scrollTop=0}
+ else if(d.t){const t=D.items.find(i=>i.key===sel).tests.find(t=>t.id===d.t);post({type:"test",key:sel,id:d.t,result:t.result===d.r?null:d.r,note:drafts[sel+d.t]??t.note??""})}
+ else if(d.recap)post({type:"recap",key:sel,kind:d.recap,lang:$("lang")?.value||D.languages[0]})
+ else if(d.close)post({type:"close",key:sel,how:d.close})
+ else if(b.id==="skipquiz")post({type:"skip_quiz",key:sel})
+ else if(b.id==="resume")post({type:"resume_quiz",key:sel})
+ else if(b.id==="pick")post({type:"pick",key:sel})
+ else if(b.id==="tdone"){b.disabled=true;await post({type:"tests_done",key:sel,notes:Object.fromEntries([...document.querySelectorAll("[data-note]")].map(t=>[t.dataset.note,t.value]))})}
+ else if(d.send||d.idk){const id=d.send||d.idk,k=sel+id,text=d.idk?"I don't know.":(drafts[k]||"");if(!text.trim()){msg="Write an answer first.";return draw(true)}
+  b.disabled=true;if(await post({type:"answer",key:sel,id,text}))delete drafts[k],draw(true)}});
+const tip=e=>{const g=e.target.closest?.("[data-tip]"),t=$("tip");if(!g)return t.style.display="none";t.textContent=g.dataset.tip;t.style.display="block";const b=g.getBoundingClientRect();t.style.left=Math.min(innerWidth-t.offsetWidth-8,Math.max(8,b.left+b.width/2-t.offsetWidth/2))+"px";t.style.top=Math.max(8,b.top-t.offsetHeight-6)+"px"};
+document.addEventListener("mouseover",tip);document.addEventListener("focusin",tip);
+load().then(()=>{if(sel==="stats")pullStats()});setInterval(load,4000);setInterval(()=>{if(mod().id==="stats")pullStats()},30000);
+</script>
+</body>
+</html>
