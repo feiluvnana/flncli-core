@@ -75,7 +75,7 @@ def command(name, kind, prompt, role="", size="normal", session=()):
         prompt, role = f"Read {note} and do what it says.", "Follow the file named in the first message."
     if role and "{role}" not in parts:  # no option for standing instructions: put them first
         prompt = f"{role}\n\n---\n\n{prompt}"
-    out, m = [], model(name, size)
+    out, m, known = [], model(name, size), {"{prompt}": prompt, "{role}": role, "{allow}": allow()}
     for p in parts:
         if p == "{session}":
             out += session
@@ -85,7 +85,7 @@ def command(name, kind, prompt, role="", size="normal", session=()):
             else:  # let the agent use its own default
                 out.pop()
         else:
-            out.append({"{prompt}": prompt, "{role}": role, "{allow}": allow()}.get(p, p))
+            out.append(known[p] if p in known else p.replace("{home}", config.ROOT.as_posix()).replace("{core}", config.HOME.as_posix()))
     return out
 
 

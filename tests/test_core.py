@@ -23,11 +23,12 @@ def read(url):
 SOURCES = {"tickets": tickets}
 ''')
 (ROOT / "flncli.json").write_text(json.dumps({
-    "state_dir": "state", "sources": "src.py", "flows": {"study": {"name": "Study", "file": "study.md"}},
+    "state_dir": "state", "lessons": "lessons.md", "text_rules": {"note": {"start": "Hi", "lines": 2, "never": ["maybe"]}}, "sources": "src.py", "flows": {"study": {"name": "Study", "file": "study.md"}},
     "agents": {"fake": {"chat": [sys.executable, "{session}", "{prompt}"], "new": [], "resume": ["--again"], "job": [sys.executable, "-c", "print('did it')"],
                         "text": [sys.executable, "-c", "import sys;print(sys.argv[1].upper())", "{prompt}"], "models": {}}},
     "work_dir": "work", "settings": {"agent": "fake", "github_on": False}}))
 (ROOT / "work").mkdir()
+(ROOT / "lessons.md").write_text("# L\n## Names\nwhen: **/báo*\nCheck names\n\n## Money\nwhen: **/pay/**, price\nCheck money\n")
 (ROOT / "study.md").write_text("# Study\n\nLearn one thing a day.\n")
 os.environ["FLNCLI_HOME"] = str(ROOT)
 sys.path.insert(0, str(CORE))
@@ -37,7 +38,12 @@ import config  # noqa: E402
 import practice  # noqa: E402
 import stats  # noqa: E402
 import system  # noqa: E402
+import pre  # noqa: E402
+import ready  # noqa: E402
+import routine  # noqa: E402
 import watch  # noqa: E402
+
+ROW = {"kind": "issue", "from": "x", "ref": "r", "title": "t", "url": "", "sig": "1"}
 
 
 def flncli(*args, given=""):
@@ -55,7 +61,8 @@ class Page(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.url = f"http://127.0.0.1:{board.start(8790)}"
-        cls.token = urllib.request.urlopen(cls.url).read().decode().split('TOKEN="')[1].split('"')[0]
+        cls.open = urllib.request.build_opener(urllib.request.HTTPCookieProcessor())  # like a browser: the key becomes a cookie
+        cls.token = cls.open.open(board.address(int(cls.url.rsplit(":", 1)[1]))).read().decode().split('TOKEN="')[1].split('"')[0]
 
     @classmethod
     def tearDownClass(cls):
@@ -74,6 +81,73 @@ class Page(unittest.TestCase):
             with self.assertRaises(urllib.error.HTTPError) as e:
                 self.call("/data", **more)
             self.assertEqual(e.exception.code, 403)
+        with self.assertRaises(urllib.error.HTTPError) as e:  # another user of this computer has no key
+            urllib.request.urlopen(self.url)
+        self.assertNotIn(self.token, e.exception.read().decode())
+
+    def item(self, key):
+        return next(i for i in self.call("/data")["items"] if i["key"] == key)
+
+    def test_nothing_is_lost_when_a_chat_dies(self):
+        flncli("board", "put", "D-1", given=json.dumps({"title": "x", "stage": "candidate", "turn": "you", "now": "Half done"}))
+        self.call("/act", {"type": "pick", "key": "D-1"})
+        got = board.wait(["D-1"], 5)  # printed nowhere, as when the chat dies
+        self.assertEqual(json.loads(flncli("board", "wait", "D-1", "--seconds", "5"))[0]["seq"], got[0]["seq"])
+        out = flncli("board", "resume")
+        self.assertIn("Half done", out)
+        self.assertIn('"pick"', out)
+
+    def test_bad_items_are_refused_and_never_break_the_page(self):
+        for bad in ("[]", "{", '{"title": "x", "how": "Do this"}', '{"title": 5}', '{"stage": "code"}', '{"title": "x", "stage": "nope"}'):
+            with self.assertRaises(AssertionError):
+                flncli("board", "put", "BAD-1", given=bad)
+        path = ROOT / "state" / "BAD-2.json"
+        path.write_text('{"key": "BAD-2", "how": 5')
+        os.utime(path, (1, 1))
+        self.assertTrue(self.item("BAD-2")["broken"])
+        self.assertIn("BAD-2 | cannot be read", flncli("list"))
+        path.unlink()
+
+    def test_everyday_buttons(self):
+        key = self.call("/act", {"type": "add", "title": "Call the bank"})
+        flncli("add", "Water the plants", "--due", "2020-01-02")
+        key = next(i["key"] for i in self.call("/data")["items"] if i["title"] == "Call the bank")
+        self.assertTrue(next(i for i in self.call("/data")["items"] if i["title"] == "Water the plants")["urgent"])
+        self.call("/act", {"type": "later", "key": key, "until": "tomorrow"})
+        self.assertTrue(self.item(key)["later"])
+        self.call("/act", {"type": "later", "key": key, "until": ""})
+        self.assertFalse(self.item(key)["later"])
+        self.call("/act", {"type": "close", "key": key, "how": "done"})
+        self.call("/act", {"type": "reopen", "key": key})
+        self.assertEqual((self.item(key)["stage"], self.item(key)["turn"]), ("action", "you"))
+        self.call("/act", {"type": "note", "key": key, "text": "Find the number first"})
+        self.assertEqual([e["text"] for e in json.loads(flncli("board", "wait", key, "--seconds", "5")) if e["type"] == "note"], ["Find the number first"])
+        self.call("/act", {"type": "learned", "text": "Shorter replies"})
+        flncli("board", "learn", "Never on Fridays")
+        self.assertEqual(self.call("/data")["learned"].split("\n"), ["Shorter replies", "- Never on Fridays", ""])
+        flncli("board", "sent", key, "A letter")
+        self.assertEqual(self.call("/stats")["sent"][-1]["what"], "A letter")
+        with self.assertRaises(urllib.error.HTTPError):  # only files that an item names
+            self.call("/act", {"type": "reveal", "key": key, "path": str(ROOT)})
+
+    def test_waiting_too_long_comes_back(self):
+        flncli("board", "put", "W-1", given=json.dumps({"title": "x", "stage": "ready", "turn": "others", "action": "Waiting"}))
+        path = ROOT / "state" / "W-1.json"
+        c = json.loads(path.read_text())
+        path.write_text(json.dumps({**c, "since": "2020-01-01T09:00:00+00:00"}))
+        self.assertEqual(self.item("W-1")["turn"], "you")
+        flncli("board", "put", "W-1", given='{"hold": true}')
+        self.assertEqual(self.item("W-1")["turn"], "others")
+
+    def test_the_newest_chat_listens(self):
+        old = subprocess.Popen([*system.PYTHON, str(CORE / "board.py"), "wait", "--seconds", "30"], stdout=subprocess.PIPE, text=True)
+        time.sleep(1.5)
+        flncli("board", "wait", "--seconds", "2")
+        self.assertIn("replaced", old.communicate(timeout=20)[0])
+
+    def test_two_starts_give_one_page(self):
+        ps = [subprocess.Popen([*system.PYTHON, str(CORE / "board.py"), "start"], stdout=subprocess.PIPE, text=True) for _ in range(3)]
+        self.assertEqual(len({p.communicate(timeout=60)[0] for p in ps}), 1)
 
     def test_question_goes_round(self):
         flncli("board", "put", "T-9", given=json.dumps({"title": "Tâche 日本語", "stage": "quiz", "turn": "you", "challenge": {
@@ -97,10 +171,16 @@ class Page(unittest.TestCase):
         (ROOT / "repo" / "a.txt").write_text("two\n")
         git("commit", "-am", "b")
         (ROOT / "repo" / "new.txt").write_text("new\n")
+        (ROOT / "repo" / "báo cáo.txt").write_text("x\n")
         flncli("board", "put", "T-8", given=json.dumps({"title": "x", "stage": "code", "turn": "you", "repos": [{"name": "r", "dir": str(ROOT / "repo"), "base": "main"}]}))
         text = self.call("/diff?key=T-8&repo=0")["text"]
-        for part in ("-one", "+two", "+new"):
+        for part in ("-one", "+two", "+new", "b/báo cáo.txt"):
             self.assertIn(part, text)
+        out = flncli("board", "pre", "T-8")
+        self.assertIn("LOOK  r: everything is committed", out)
+        self.assertIn("Lesson: Names (because of báo cáo.txt)", out)
+        self.assertNotIn("Money", out)
+        self.assertEqual([x["title"] for x in self.call("/diff?key=T-8&repo=0")["lessons"]], ["Names"])
 
     def test_draft_without_code(self):
         flncli("board", "put", "T-5", given=json.dumps({"title": "Essay", "stage": "code", "turn": "you", "draft": "Dear all"}))
@@ -165,6 +245,8 @@ class Setup(unittest.TestCase):
         self.assertNotIn("FIX", flncli("check"))
         bad = Path(tempfile.mkdtemp()).resolve()
         (bad / "flncli.json").write_text(json.dumps({"work_dir": "nowhere", "settings": {"github_on": False}, "flows": {"x": {"file": "gone.md"}}}))
+        self.assertIn("flncli setup", self.run_it(bad, "list", code=1))  # a folder is never used just because you are in it
+        self.run_it(bad, "use", ".")
         out = self.run_it(bad, "check", code=1)
         self.assertIn("FIX  work_dir", out)
         self.assertIn("FIX  Flow x", out)
@@ -173,12 +255,102 @@ class Setup(unittest.TestCase):
 class Parts(unittest.TestCase):
     def test_only_changes_are_news(self):
         row = {"kind": "ask", "from": "x", "ref": "r", "title": "t", "url": "u"}
-        self.assertEqual(watch.changes("demo", {"a": {**row, "sig": "1"}}), [])
-        self.assertEqual(watch.changes("demo", {"a": {**row, "sig": "1"}}), [])
-        got = watch.changes("demo", {"a": {**row, "sig": "2"}, "b": {**row, "sig": "1"}})
-        self.assertEqual([x["size"] for x in got], ["small", "small"])
-        self.assertEqual(watch.changes("demo", {}), [])
-        self.assertEqual(watch.changes("demo", {"b": {**row, "sig": "1"}}), [])
+        def look(rows):
+            new = watch.changes("demo", rows)
+            watch.remember("demo", rows)
+            return new
+        self.assertEqual(look({"a": {**row, "sig": "1"}}), [])
+        self.assertEqual(look({"a": {**row, "sig": "1"}}), [])
+        two = {"a": {**row, "sig": "2"}, "b": {**row, "sig": "1"}}
+        self.assertEqual([x["size"] for x in watch.changes("demo", two)], ["small", "small"])
+        self.assertEqual(len(look(two)), 2)  # not remembered yet, so nothing was lost
+        self.assertEqual(look({}), [])
+        self.assertEqual(look({"b": {**row, "sig": "1"}}), [])
+        many = {str(n): {**row, "sig": "1"} for n in range(1500)}
+        self.assertEqual((len(look(many)), look(many)), (1500, []))
+
+    def test_one_bad_source_does_not_stop_the_others(self):
+        gh, read = board.Github(), {}
+        gh.changed("good", lambda: {"a": ROW}, read)
+        gh.changed("mixed", lambda: {"a": ROW, "b": {"kind": "issue"}}, read)
+        gh.changed("broken", lambda: 1 / 0, read)
+        gh.limited("slow", lambda: 1)
+        with self.assertRaises(TimeoutError):
+            gh.limited("hangs", lambda: time.sleep(3), 0.1)
+        self.assertEqual((len(read["good"]), len(read["mixed"])), (1, 1))
+        self.assertIn("rows left out", gh.seen["mixed"]["error"])
+        self.assertIn("ZeroDivisionError", gh.seen["broken"]["error"])
+
+    def test_first_look_then_news_then_closed(self):
+        gh, read = board.Github(), {}
+        a, b = {**ROW, "ref": "見積-3", "url": "https://e.com/a"}, {**ROW, "ref": "me/a#1", "url": "https://e.com/b", "title": "New one"}
+        gh.changed("s1", lambda: {"a": a}, read)
+        watch.remember("s1", read["s1"])
+        self.assertEqual(board.load(board.SD / f"{board.key_for(a)}.json")["stage"], "candidate")
+        news = gh.changed("s1", lambda: {"a": a, "b": b}, read)
+        gh.tell(news)
+        gh.tell([dict(x) for x in news])  # the same news again after a crash
+        got = [i["ref"] for e in board.unread(board.load(board.SD / "news.json")) for i in e.get("items", [])]
+        self.assertEqual(got.count("me/a#1"), 1)
+        other = {**b, "ref": "me/b#1", "url": "https://e.com/c"}
+        self.assertNotEqual(board.key_for(b), board.key_for(other))
+        gh.changed("s1", lambda: {"a": {**a, "settled": "Answered"}}, read)
+        self.assertEqual(board.load(board.SD / f"{board.key_for(a)}.json")["action"], "Answered")
+
+    def test_three_failed_fixes_stop(self):
+        pr = {"ref": "me/a#1", "ci": "FAILURE", "conflict": False}
+        row = {**ROW, "kind": "ci", "ref": "me/a#1"}
+        self.assertEqual([len(watch.tries([dict(row)], [pr])[0]) for _ in range(4)], [1, 1, 1, 0])
+        self.assertEqual(watch.tries([], [pr])[1], {"me/a#1"})
+        self.assertEqual(watch.tries([], [{**pr, "ci": "SUCCESS"}])[1], set())
+
+    def test_your_own_pr(self):
+        def pr(**more):
+            return board.Github.pr({"title": "t", "url": "u", "isDraft": False, "mergeable": "MERGEABLE", "mergeStateStatus": "CLEAN", "reviewDecision": None, "createdAt": "2030-01-01T00:00:00Z",
+                                    "updatedAt": "2030-01-05T00:00:00Z", "comments": {"nodes": []}, "reviews": {"nodes": []}, "reviewThreads": {"nodes": []}, "commits": {"nodes": []}, **more}, "me/a#1", "me")["action"]
+        self.assertEqual(pr(), "Waiting for review")
+        self.assertEqual(pr(reviewDecision="APPROVED"), "Approved. Merge it")
+        self.assertIn("blocks", pr(reviewDecision="APPROVED", mergeStateStatus="BLOCKED"))
+        self.assertIn("conflict", pr(mergeable="CONFLICTING"))
+
+    def test_folders_and_feeds(self):
+        box = Path(tempfile.mkdtemp())
+        (box / "a b.txt").write_text("x")
+        (box / ".hidden").write_text("x")
+        self.assertEqual([r["title"] for r in ready._folder("Inbox", box, "issue")().values()], ["New file: a b.txt"])
+        feed = box / "feed.xml"
+        feed.write_text('<rss><channel><item><title>One</title><link>https://e.com/1</link></item><item><title>Bad</title><link>javascript:x</link></item></channel></rss><entry><title><![CDATA[Two & more]]></title><link href="https://e.com/2"/></entry>')
+        self.assertEqual([r["title"] for r in ready._rss("News", feed.as_uri(), "note")().values()], ["One", "Two & more"])
+
+    def test_routines(self):
+        day = datetime.date
+        config.CFG["days_off"] = ["2030-01-31..2030-02-01"]
+        for at, yes, no in (("weekdays 10:00", day(2030, 1, 7), day(2030, 1, 5)), ("last workday", day(2030, 1, 30), day(2030, 1, 31)), ("first workday", day(2030, 2, 4), day(2030, 2, 1)),
+                            ("mon, thu 09:30", day(2030, 1, 10), day(2030, 1, 11)), ("day 25", day(2030, 1, 25), day(2030, 1, 24)), ("thu every 2 weeks from 2030-01-10 21:00", day(2030, 1, 24), day(2030, 1, 17))):
+            test, _ = routine.parse(at)
+            self.assertEqual((test(yes), test(no)), (True, False), at)
+        for bad in ("sometimes", "", "day x"):
+            with self.assertRaises(ValueError):
+                routine.parse(bad)
+        config.CFG["routines"] = [{"at": "daily 08:00", "title": "Write the note"}]
+        at = datetime.datetime(2030, 1, 7, 9)
+        self.assertEqual([len(routine.due(at.replace(hour=h))) for h in (7, 9, 10)], [0, 1, 0])
+        config.CFG["routines"][0]["within"] = 2
+        self.assertEqual([len(routine.due(at.replace(day=8, hour=h))) for h in (11, 10)], [0, 1])
+        config.CFG.pop("routines"), config.CFG.pop("days_off")
+
+    def test_text_rules_and_languages(self):
+        self.assertEqual(pre.words("note", "Hi\nyes"), [])
+        self.assertEqual(len(pre.words("note", "Maybe\na\nb")), 3)
+        self.assertEqual(config._languages(["हिन्दी", "zh-CN", "Português (Brasil)", "Tiếng Việt", "日本語"])[0], "हिन्दी")
+        with self.assertRaises(ValueError):
+            config._languages(["English", "x; rm"])
+
+    def test_nothing_talks_to_an_unlisted_place(self):
+        """A new network call in the core must also be written in board.talks()."""
+        found = {f.name for f in CORE.glob("*.py") if any(w in f.read_text(encoding="utf-8") for w in ("urlopen", "http.client", "import requests", "socket.", "smtplib"))}
+        self.assertEqual(found, {"board.py", "ready.py"})
+        self.assertNotIn("http", (CORE / "menubar.swift").read_text(encoding="utf-8").replace("http://127.0.0.1", ""))
 
     def test_links_from_messages_are_checked(self):
         ok = "https://team.slack.com/archives/C1/p123"
@@ -192,6 +364,11 @@ class Parts(unittest.TestCase):
             practice.record("practice", q, "pass", day + datetime.timedelta(days=n))
             due.append(next(c["due"] for c in practice.load().values() if c["question"] == "Q"))
         self.assertEqual(due, ["2030-01-05", "2030-01-10", "2030-01-20"])
+        practice.record("practice", q, "pass", day + datetime.timedelta(days=3))  # twice on one day is one step
+        cid, c = next((i, c) for i, c in practice.load().items() if c["question"] == "Q")
+        self.assertEqual(c["due"], "2030-01-20")
+        practice.drop(cid)
+        self.assertNotIn(cid, practice.live())
 
     def test_commands_fit_each_agent(self):
         line = agents.command("claude", "chat", "GO", "ROLE", "small", ["--resume", "7"])

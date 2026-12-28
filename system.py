@@ -4,6 +4,7 @@ import os
 import shutil
 import subprocess
 import sys
+import threading
 import time
 import webbrowser
 from pathlib import Path
@@ -50,7 +51,7 @@ def lock(path):
 def save(path, text):
     """Replace a file in one step, so nobody ever reads half of it."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(f".{path.name}.{os.getpid()}.part")
+    tmp = path.with_name(f".{path.name}.{os.getpid()}.{threading.get_ident()}.part")
     tmp.write_text(text)
     for left in range(20, -1, -1):
         try:
@@ -88,6 +89,16 @@ def browser(url):
     subprocess.run(["open", url], check=False) if MAC else webbrowser.open(url)
 
 
+def reveal(path):
+    """Show a file in its folder. It is never opened, so nothing can run."""
+    if not path.exists():
+        raise ValueError(f"{path} is not there any more")
+    if WINDOWS:
+        subprocess.Popen(["explorer", f"/select,{path}"])
+    else:
+        subprocess.run(["open", "-R", str(path)] if MAC else ["xdg-open", str(path.parent)], check=False)
+
+
 def install():
     if WINDOWS:
         link = Path(os.environ["LOCALAPPDATA"]) / "Microsoft" / "WindowsApps" / "flncli.cmd"  # on PATH by default
@@ -105,7 +116,9 @@ def install():
     icon(None)
     print(f"Installed: {link}")
     if str(link.parent).lower() not in os.environ.get("PATH", "").lower().split(os.pathsep):
-        print(f"Add {link.parent} to your PATH")
+        print("One more step, because this folder is not on your PATH yet. Paste this line, then open a new terminal:")
+        rc = {"zsh": "~/.zshrc", "bash": "~/.bashrc"}.get(Path(os.environ.get("SHELL", "")).name, "~/.profile")
+        print(f"  setx PATH \"%PATH%;{link.parent}\"" if WINDOWS else f"  echo 'export PATH=\"{link.parent}:$PATH\"' >> {rc}")
 
 
 def icon(state, stop=False):

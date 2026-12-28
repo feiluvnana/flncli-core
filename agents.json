@@ -3,22 +3,23 @@
     "chat": ["claude", "--model", "{model}", "--autocompact", "150000", "{session}", "--allowedTools", "{allow}", "--append-system-prompt", "{role}", "{prompt}"],
     "new": ["--session-id", "{id}"],
     "resume": ["--resume", "{id}"],
-    "job": ["claude", "-p", "--model", "{model}", "--append-system-prompt", "{role}", "{prompt}"],
+    "job": ["claude", "-p", "--model", "{model}", "--disallowedTools", "Edit,Write,NotebookEdit", "--append-system-prompt", "{role}", "{prompt}"],
     "text": ["claude", "-p", "--output-format", "json", "--model", "{model}", "--max-budget-usd", "0.10", "--no-session-persistence", "--tools", "", "--strict-mcp-config", "--setting-sources", "", "--system-prompt", "{role}", "{prompt}"],
     "stdin": true,
     "skill": "/{skill} {words}",
     "models": {"small": "haiku", "normal": "sonnet", "strong": "opus"}
   },
   "cursor": {
-    "chat": ["cursor-agent", "--model", "{model}", "{session}", "{prompt}"],
-    "new": [],
-    "resume": ["--continue"],
+    "chat": ["cursor-agent", "--model", "{model}", "--add-dir", "{home}", "--add-dir", "{core}", "{session}", "{prompt}"],
+    "make_id": ["cursor-agent", "create-chat"],
+    "new": ["--resume", "{id}"],
+    "resume": ["--resume", "{id}"],
     "job": ["cursor-agent", "-p", "--mode", "ask", "--trust", "--model", "{model}", "{prompt}"],
     "text": ["cursor-agent", "-p", "--output-format", "json", "--mode", "ask", "--trust", "--model", "{model}", "{prompt}"],
     "models": {"small": "composer-2.5", "normal": "auto", "strong": "claude-opus-5-thinking-high"}
   },
   "agy": {
-    "chat": ["agy", "{session}", "-i", "{prompt}"],
+    "chat": ["agy", "--model", "{model}", "--add-dir", "{home}", "--add-dir", "{core}", "{session}", "-i", "{prompt}"],
     "new": [],
     "resume": ["--continue"],
     "job": ["agy", "--mode", "plan", "-p", "{prompt}"],
@@ -26,10 +27,10 @@
     "models": {}
   },
   "codex": {
-    "chat": ["codex", "{session}", "--model", "{model}", "{prompt}"],
+    "chat": ["codex", "{session}", "-c", "sandbox_workspace_write.writable_roots=[\"{home}\"]", "--model", "{model}", "{prompt}"],
     "new": [],
     "resume": ["resume", "--last"],
-    "job": ["codex", "exec", "--sandbox", "read-only", "--model", "{model}", "{prompt}"],
+    "job": ["codex", "exec", "--sandbox", "read-only", "--skip-git-repo-check", "--model", "{model}", "{prompt}"],
     "text": ["codex", "exec", "--sandbox", "read-only", "--skip-git-repo-check", "--model", "{model}", "{prompt}"],
     "models": {}
   }

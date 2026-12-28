@@ -16,16 +16,30 @@ python3 flncli-core/flncli.py install     # Windows: python flncli-core\flncli.p
 flncli setup                              # or: flncli setup ~/Desktop/flncli
 ```
 
+If `install` says that the folder is not on your PATH, paste the line it prints and open a new terminal.
+
 `flncli setup` asks which agent to use. The agent then looks at what it knows about you, asks a few questions and writes your setup. After that:
 
 ```bash
 flncli          # opens the page and starts your assistant
+flncli add "Call the bank" --due 2030-01-31
 flncli check    # tests your setup
 flncli update   # gets the newest core. Your folder is not touched
 flncli --help   # everything else
 ```
 
 The icon uses only what the system has: Swift from Xcode's command line tools on macOS, PowerShell on Windows. Linux has the page without an icon.
+
+## What it does
+
+- **Today**: one thing to do first, what is coming, and a daily note to copy
+- **Finds work**: GitHub, folders, feeds, Slack (with Claude Code) and your own scripts, checked every minute without a model
+- **Takes work through your stages**: you check, you try, the assistant checks strictly, you answer questions about it, it goes out after your yes
+- **Brings things back**: put away for later, no answer, no review, waiting for another PR, calendar routines
+- **Checks before others do**: tests, size, old base, open comments, and your own lessons that fit the change
+- **Makes you better**: practice questions, weak points, "I was sure" and wrong
+- **Continues**: a new chat picks up where the last one stopped
+- **Nothing leaves your computer without your yes**, and Statistics shows what did
 
 ## Two folders
 
@@ -45,6 +59,9 @@ Your agent writes it. `{}` is enough to start.
 |---|---|
 | `work_dir` | where your agent works, such as your code folder (default: your flncli folder) |
 | `flows` | your ways of working. `{"work": {"file": "flows/work.md", "default": "morning", "modes": {"morning": "What I must do today"}}}` |
+| `watch` | folders and feeds to follow, without a script |
+| `routines`, `days_off`, `daily` | what comes back by the calendar, your holidays, the form of the daily note |
+| `lessons`, `checklists`, `limits`, `text_rules`, `reminder` | what to check before others see your work |
 | `sources` | a Python file with your own sources of news |
 | `commands` | your own commands: `{"collect": ["python3", "scripts/collect.py"]}`. They run in your flncli folder |
 | `subjects` | practice subjects |

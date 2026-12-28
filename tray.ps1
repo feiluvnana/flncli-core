@@ -29,6 +29,7 @@ function Update-Icon {
     $script:last = $text; $script:url = $m.url; $you = @($m.you)
     $icon.Text = "flncli: $($you.Count) waiting for you"
     $menu = New-Object System.Windows.Forms.ContextMenuStrip
+    if ($m.trouble) { Add-Head $menu "! $($m.trouble)" }
     Add-Head $menu "Your turn ($($you.Count))"
     foreach ($i in ($you | Select-Object -First 7)) { Add-Row $menu "$(if ($i.urgent) { '! ' })$($i.title)   $($i.sub)" $i.key }
     if ($you.Count -gt 7) { Add-Row $menu "$($you.Count - 7) more..." '' }
@@ -39,9 +40,10 @@ function Update-Icon {
     if (-not $m.listening) { Add-Head $menu 'Assistant is off: run flncli' }
     $hide = $menu.Items.Add('Hide this icon'); $hide.add_Click({ $icon.Visible = $false; [System.Windows.Forms.Application]::Exit() })
     $icon.ContextMenuStrip = $menu
+    if ($m.quiet) { return }  # what comes at night is told once in the morning
     $now = @{}; foreach ($i in $you) { $now[$i.key] = $i.title }
     if ($null -ne $script:known -and $m.notify) {
-        $new = @($you | Where-Object { $script:known[$_.key] -ne $_.title })
+        $new = @($you | Where-Object { -not $script:known.ContainsKey($_.key) })
         if ($new.Count -eq 1) { $script:key = $new[0].key; $icon.ShowBalloonTip(5000, $new[0].title, "$($new[0].sub) ", 'Info') }
         elseif ($new.Count) { $script:key = ''; $icon.ShowBalloonTip(5000, "$($new.Count) new things need you", (($new | ForEach-Object title) -join ', '), 'Info') }
     }

@@ -5,10 +5,12 @@
 - Approvals, review requests and merges only show on the page. They don't wake the agent
 
 A row is {"kind", "from", "ref", "title", "url", "sig"}; it is news when its sig changes.
-Kinds: issue (assigned to you), ask (a person asks you something), note (an update), review, ci, conflict.
+Kinds: issue (work for you), ask (a person asks you something), note (an update), review, ci, conflict, or any
+word of your own. Only issue and ask put an item on the page by themselves.
 """
 import datetime
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -19,6 +21,7 @@ import stats
 import system
 
 FILE = config.STATE / "hunt" / "watch.json"
+ROWS = config.STATE / "hunt" / "rows.json"  # what each source has now, for `flncli board news`
 RULES = {"review": "normal", "ci": "normal", "conflict": "normal", "issue": "normal", "note": "small", "ask": "small",
          **config.CFG.get("models", {})}
 
@@ -58,17 +61,25 @@ def slack():
     if not config.setting("slack_on") or not _scan.pop("now", False) and (quiet or soon):
         return None
     _scan["at"] = time.time()
-    day = (t.date() - datetime.timedelta(days=2)).isoformat()
+    day = (t.date() - datetime.timedelta(days=4)).isoformat()
+    empty = config.STATE / "hunt" / "empty"  # nothing here to read
+    empty.mkdir(parents=True, exist_ok=True)
     p = subprocess.run([shutil.which("claude"), "-p", "--model", "haiku", "--max-budget-usd", "0.10", "--no-session-persistence",
-                        "--output-format", "json", "--setting-sources", "", "--tools", "ToolSearch",  # none of the user's own permissions or hooks
+                        "--output-format", "stream-json", "--verbose", "--setting-sources", "", "--tools", "ToolSearch",  # none of the user's own permissions or hooks
                         "--allowedTools", f"ToolSearch,{SCAN_TOOL}",
-                        "--system-prompt", "You check Slack and answer in the exact format asked."], input=SCAN.format(tool=SCAN_TOOL, day=day), capture_output=True, text=True, timeout=120, cwd=config.WORK)
-    if p.returncode or not p.stdout.strip():
+                        "--system-prompt", "You check Slack and answer in the exact format asked."], input=SCAN.format(tool=SCAN_TOOL, day=day), capture_output=True, text=True, timeout=120, cwd=empty,
+                       env={**os.environ, "MCP_CONNECTION_NONBLOCKING": "false"})  # wait for the Slack connection before the first answer
+    events = [json.loads(x) for x in p.stdout.splitlines() if x.startswith("{")]
+    d = next((e for e in events if e.get("type") == "result"), None)
+    if p.returncode or not d or d.get("is_error"):
         raise RuntimeError("the Slack check with haiku failed")
-    d = json.loads(p.stdout)
+    real = "\n".join(str(b.get("content")) for e in events if e.get("type") == "user" and isinstance(e["message"]["content"], list)
+                     for b in e["message"]["content"] if b.get("type") == "tool_result")
+    if not any(b.get("name") == SCAN_TOOL for e in events if e.get("type") == "assistant" for b in e["message"]["content"]):
+        raise RuntimeError("Slack was not read. Is the Slack connection of claude.ai still on?")
     stats.usage("claude", "haiku", d, "slack")
     found = [json.loads(x) for x in str(d.get("result", "")).splitlines() if x.startswith("{")]
-    return slack_rows((str(d["url"]), f"{d['who']}: {d['ask']}") for d in found)
+    return slack_rows((str(d["url"]), f"{d['who']}: {d['ask']}") for d in found if str(d["url"]) in real)  # a model can invent a link
 
 
 def slack_rows(pairs):
@@ -88,17 +99,69 @@ def sources():
     return found
 
 
+def known(source):
+    try:
+        return source in json.loads(FILE.read_text())
+    except (OSError, ValueError):
+        return False
+
+
+FIELDS = ("kind", "from", "ref", "title", "url", "sig")
+
+
+def usable(rows):
+    """The good rows, and what is wrong with the others. One bad row must not hide the rest."""
+    good, bad = {}, []
+    for k, x in rows.items():
+        wrong = [f for f in FIELDS if not isinstance(x, dict) or not isinstance(x.get(f), str)]
+        if wrong or not x["ref"]:
+            bad.append(f"row {k}: {', '.join(wrong) or 'ref'} missing or not text")
+        else:
+            good[k] = x
+    return good, bad
+
+
+def tries(new, prs):
+    """Count failed fixes for each PR. After three, stop waking the agent: the user must look at the cause."""
+    try:
+        state = json.loads(FILE.read_text())
+    except (OSError, ValueError):
+        state = {}
+    count = state.get("_tries", {})
+    broken = {p["ref"] for p in prs if p["ci"] in ("FAILURE", "ERROR", "PENDING", "EXPECTED") or p["conflict"]}
+    now = {k: n for k, n in count.items() if k.split(" ")[1] in broken}
+    out = []
+    for x in new:
+        if x["kind"] in ("ci", "conflict"):
+            k = f"{x['kind']} {x['ref']}"
+            now[k] = x["try"] = now.get(k, 0) + 1
+            if x["try"] > 3:
+                continue
+        out.append(x)
+    if now != count:
+        system.save(FILE, json.dumps({**state, "_tries": now}, ensure_ascii=False))
+    return out, {k.split(" ")[1] for k, n in now.items() if n > 3}
+
+
 def changes(source, now):
-    """What is new or changed since last time. Things that vanish are remembered, so they aren't news when they return."""
+    """What is new or changed since last time. `remember` saves it, only after the news is safely on the page."""
+    try:
+        old = json.loads(FILE.read_text()).get(source)
+    except (OSError, ValueError):
+        old = None
+    return [] if old is None else [{**{k: v for k, v in x.items() if k != "sig"}, "size": RULES.get(x["kind"], "small")}
+                                   for k, x in now.items() if old.get(k) != x["sig"]]
+
+
+def remember(source, now):
+    """Things that vanish are remembered too, so they aren't news when they return."""
     try:
         state = json.loads(FILE.read_text())
     except (OSError, ValueError):
         state = {}
     old = state.get(source)
-    new = [] if old is None else [{**{k: v for k, v in x.items() if k != "sig"}, "size": RULES[x["kind"]]}
-                                  for k, x in now.items() if old.get(k) != x["sig"]]
-    merged = {**(old or {}), **{k: x["sig"] for k, x in now.items()}}
+    gone = {k: v for k, v in (old or {}).items() if k not in now}
+    merged = {**dict(list(gone.items())[-1000:]), **{k: x["sig"] for k, x in now.items()}}
     if merged != old:
-        state[source] = dict(list(merged.items())[-1000:])
+        state[source] = merged
         system.save(FILE, json.dumps(state, ensure_ascii=False))
-    return new

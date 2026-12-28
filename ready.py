@@ -1,0 +1,64 @@
+"""Ready-made sources, so nobody has to write a script for the simple cases.
+
+flncli.json:  "watch": [{"folder": "~/Inbox"}, {"rss": "https://example.com/feed.xml", "name": "News"}]
+Every new file, or every new entry of a feed, becomes one row. "kind" changes what happens with it (see watch.py).
+"""
+import html
+import re
+import time
+import urllib.request
+from pathlib import Path
+
+import config
+
+RSS_EVERY = 15 * 60  # be kind to other people's servers
+UNFINISHED = (".part", ".crdownload", ".download", ".tmp")
+
+
+def _folder(name, path, kind):
+    def read():
+        out = {}
+        for f in sorted(path.iterdir()):
+            if f.name.startswith((".", "~$")) or f.suffix in UNFINISHED:
+                continue
+            out[f"{path}/{f.name}"] = {"kind": kind, "from": name, "ref": f.name, "title": f"New file: {f.name}", "url": "", "path": str(f), "sig": "new"}
+        return out
+    read.__doc__ = f"New files in {path}"
+    return read
+
+
+def _rss(name, url, kind):
+    last = {"at": 0.0}
+
+    def read():
+        if time.time() - last["at"] < RSS_EVERY:
+            return None
+        last["at"] = time.time()
+        with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "flncli"}), timeout=20) as r:
+            text = r.read(3_000_000).decode(errors="replace")
+        out = {}
+        for e in re.findall(r"<(?:item|entry)\b.*?</(?:item|entry)>", text, re.S)[:50]:  # no XML parser: some Python installs lack a working one
+            clean = lambda m: html.unescape(re.sub(r"<!\[CDATA\[(.*?)\]\]>", r"\1", m[1], flags=re.S)).strip() if m else ""
+            title = clean(re.search(r"<title\b[^>]*>(.*?)</title>", e, re.S))
+            to = clean(re.search(r"<link\b[^>]*>([^<]+|<!\[CDATA.*?)</link>", e, re.S)) or clean(re.search(r"<link\b[^>]*\bhref=[\"']([^\"']+)", e))
+            if re.match(r"https?://", to):
+                out[to] = {"kind": kind, "from": name, "ref": to, "title": " ".join(re.sub(r"<[^>]+>", "", title).split())[:200] or to, "url": to, "sig": "new"}
+        return out
+    read.__doc__ = f"New entries of {url}"
+    return read
+
+
+def sources():
+    out = {}
+    for w in config.CFG.get("watch", []):
+        if "folder" in w:
+            path = (config.ROOT / Path(w["folder"]).expanduser()).resolve()
+            name, read = w.get("name", path.name), None
+            read = _folder(name, path, w.get("kind", "issue"))
+        elif re.match(r"https?://", w.get("rss", "")):
+            name = w.get("name", w["rss"].split("/")[2])
+            read = _rss(name, w["rss"], w.get("kind", "note"))
+        else:
+            raise ValueError(f'"watch" needs a folder or an rss address: {w}')
+        out[name] = read
+    return out

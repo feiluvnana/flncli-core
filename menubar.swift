@@ -4,13 +4,13 @@ import AppKit
 import UserNotifications
 
 struct Item: Decodable { let key, title, sub: String; let urgent: Bool }
-struct Menu: Decodable { let url: String; let you: [Item]; let working: [Item]; let candidates: Int; let listening: Bool; let notify: Bool }
+struct Menu: Decodable { let url: String; let you: [Item]; let working: [Item]; let listening: Bool; let notify: Bool; let quiet: Bool; let trouble: String }
 
 final class App: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate {
     let bar = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     let path = CommandLine.arguments[1]
     var known: [String: String]?   // the first read is not news
-    var url = ""
+    var url = "", trouble = ""
 
     func applicationDidFinishLaunching(_ n: Notification) {
         bar.button?.image = NSImage(systemSymbolName: "arrow.triangle.pull", accessibilityDescription: "flncli")
@@ -47,6 +47,7 @@ final class App: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelega
             r.image = NSImage(systemSymbolName: i.urgent ? "exclamationmark.circle.fill" : icon(i.title), accessibilityDescription: i.urgent ? "Urgent" : nil)
             menu.addItem(r)
         }
+        if !m.trouble.isEmpty { menu.addItem(NSMenuItem(title: "⚠ " + m.trouble, action: nil, keyEquivalent: "")) }
         head("Your turn (\(m.you.count))")
         m.you.prefix(7).forEach(row)
         if m.you.count > 7 { link("\(m.you.count - 7) more…", "") }
@@ -57,7 +58,9 @@ final class App: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelega
         if !m.listening { menu.addItem(NSMenuItem(title: "Assistant is off: run flncli", action: nil, keyEquivalent: "")) }
         menu.addItem(NSMenuItem(title: "Hide this icon", action: #selector(NSApplication.terminate(_:)), keyEquivalent: ""))
         bar.menu = menu
-        notify(m.you, on: m.notify)
+        if !m.trouble.isEmpty && trouble.isEmpty && m.notify && !m.quiet { send("flncli cannot read everything", m.trouble, "settings", loud: false) }
+        trouble = m.trouble
+        if !m.quiet { notify(m.you, on: m.notify) }  // what comes at night is told once in the morning
     }
 
     func icon(_ what: String) -> String {
@@ -72,16 +75,16 @@ final class App: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelega
         let now = Dictionary(you.map { ($0.key, $0.title) }, uniquingKeysWith: { a, _ in a })
         defer { known = now }
         guard on, let old = known else { return }
-        let new = you.filter { old[$0.key] != $0.title }
-        if new.count > 3 { send("\(new.count) new things need you", new.map(\.title).joined(separator: ", "), "") }
-        else { new.forEach { send($0.title, $0.sub, $0.key) } }
+        let new = you.filter { old[$0.key] == nil }
+        if new.count > 3 { send("\(new.count) new things need you", new.map(\.title).joined(separator: ", "), "", loud: new.contains(where: \.urgent)) }
+        else { new.forEach { send($0.title, $0.sub, $0.key, loud: $0.urgent) } }
     }
 
-    func send(_ title: String, _ body: String, _ key: String) {
+    func send(_ title: String, _ body: String, _ key: String, loud: Bool) {
         let c = UNMutableNotificationContent()
         c.title = title
         c.body = body
-        c.sound = .default
+        c.sound = loud ? .default : nil
         c.userInfo = ["key": key]
         UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "flncli-\(key)", content: c, trigger: nil))
     }

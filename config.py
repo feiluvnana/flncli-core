@@ -5,6 +5,7 @@ The core knows nothing about you or your work. Everything specific is in that fo
 import importlib.util
 import json
 import os
+import re
 import shutil
 import sys
 from pathlib import Path
@@ -14,18 +15,13 @@ import system
 HOME = Path(__file__).resolve().parent
 USER = Path.home() / ".config" / "flncli" / "config.json"
 NAME = "flncli.json"
-SUBJECTS = ["My recent PRs", "How this project works", "Testing and debugging", "Git and code review", "Security and login",
-            "Servers and APIs", "Databases and SQL", "System design", "Computer science basics", "Interview questions"]
+SUBJECTS = ["My recent work", "How my work is organised", "Clear writing", "Planning and priorities"]  # setup replaces these
 
 
 def _find():
-    """FLNCLI_HOME, then the folder you are in or one above it, then the one from `flncli use`."""
+    """FLNCLI_HOME, then the folder from `flncli use`. Never the folder you are in: a setup can run code, and a downloaded folder may bring one."""
     if os.environ.get("FLNCLI_HOME"):
         return Path(os.environ["FLNCLI_HOME"]).expanduser()
-    here = Path.cwd()
-    for d in (here, *here.parents):
-        if (d / NAME).exists():
-            return d
     try:
         return Path(json.loads(USER.read_text())["home"])
     except (OSError, ValueError, KeyError):
@@ -57,6 +53,7 @@ except (OSError, ValueError) as e:
     sys.exit(f"Cannot read {ROOT / NAME}: {e}")
 WORK = (ROOT / Path(CFG.get("work_dir", ".")).expanduser()).resolve()  # where the agent works, such as your code folder
 STATE = ROOT / CFG.get("state_dir", "state")
+LEARNED, LEARNED_MAX = ROOT / "learned.md", 6000  # lasting wishes of the user, part of every chat
 AREAS = CFG.get("subjects") or SUBJECTS
 
 
@@ -81,18 +78,23 @@ def _word(v):
 
 
 def _languages(v):
-    out = [x.strip() for x in v if isinstance(x, str) and x.strip().replace(" ", "").isalpha() and len(x) < 30] if isinstance(v, list) else []
+    out = [x.strip() for x in v if isinstance(x, str) and x.strip()] if isinstance(v, list) else []
     if not out:
         raise ValueError("write at least one language")
+    if wrong := [x for x in out if len(x) > 40 or re.search(r"[^\w\s()'’.\u0300-\u036f\u0900-\u0dff\u0e00-\u0fff-]", x)]:
+        raise ValueError(f"not a language name: {wrong[0][:40]}")
     return out
 
 
 # What the Settings tab may change. Paths and commands are left out on purpose: the page must not be able to run something new
 SETTINGS = {"agent": _word, "assistant_model": _word, "languages": _languages, "check_seconds": _number(60, 3600),
             "slack_on": _yes_no, "slack_minutes": _number(5, 240), "slack_from": _number(0, 23), "slack_to": _number(1, 24), "notify": _yes_no,
-            "github_on": _yes_no}
+            "github_on": _yes_no,
+            "nudge_days": _number(0, 60), "review_days": _number(0, 60), "review_limit": _number(1, 20),
+            "quiet_from": _number(0, 24), "quiet_to": _number(0, 24)}
 DEFAULTS = {"agent": "claude", "assistant_model": "normal", "languages": ["English"], "check_seconds": 60,
-            "slack_on": False, "slack_minutes": 10, "slack_from": 9, "slack_to": 20, "notify": True, "github_on": True}
+            "slack_on": False, "slack_minutes": 10, "slack_from": 9, "slack_to": 20, "notify": True, "github_on": True,
+            "nudge_days": 3, "review_days": 1, "review_limit": 3, "quiet_from": 21, "quiet_to": 8}
 
 
 def setting(name):
@@ -104,9 +106,11 @@ def save(new):
         raise ValueError("unknown setting")
     good = {k: SETTINGS[k](v) for k, v in new.items()}
     path = ROOT / NAME
-    cfg = json.loads(path.read_text())
-    cfg.setdefault("settings", {}).update(good)
-    system.save(path, "{\n" + ",\n".join(f"  {json.dumps(k)}: {json.dumps(v, ensure_ascii=False)}" for k, v in cfg.items()) + "\n}\n")
+    STATE.mkdir(parents=True, exist_ok=True)
+    with system.lock(STATE / ".settings.lock"):  # two changes at the same moment must both survive
+        cfg = json.loads(path.read_text())
+        cfg.setdefault("settings", {}).update(good)
+        system.save(path, "{\n" + ",\n".join(f"  {json.dumps(k)}: {json.dumps(v, ensure_ascii=False)}" for k, v in cfg.items()) + "\n}\n")
     CFG.clear()
     CFG.update(cfg)
 
@@ -145,4 +149,5 @@ def reader():
 
 def sources():
     """Your own sources: {name: function}. A function returns {id: row}, or None when it has nothing to read now."""
-    return getattr(_project(), "SOURCES", {})
+    import ready
+    return {**ready.sources(), **getattr(_project(), "SOURCES", {})}

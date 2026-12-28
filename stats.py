@@ -53,7 +53,7 @@ def _chat(path):
 
 def summary():
     """{"days": {day: {count name: n}}, "tokens": [{day, model, input, output, cached, written}]}"""
-    days, tokens, chats = collections.defaultdict(collections.Counter), [], set()
+    days, tokens, chats, record, sent = collections.defaultdict(collections.Counter), [], set(), [], []
     try:
         lines = LOG.read_text().splitlines()
     except OSError:
@@ -74,6 +74,11 @@ def summary():
             c["started"] += x["to"] == "code"
             c["finished"] += x["to"] == "done" and x.get("was") not in ("action", "candidate")
             c["handled"] += x["to"] == "done" and x.get("was") == "action"
+            if x["to"] == "done" and x.get("was") != "candidate":
+                record.append({"day": x["at"][:10], "key": x["key"], "title": x.get("title", "")})
+        elif k == "sent":
+            c["sent"] += 1
+            sent.append({n: x.get(n, "") for n in ("at", "key", "what", "title", "url")})
         elif k == "mark":
             c["answered"] += 1
             c["right"] += x["mark"] == "pass"
@@ -89,4 +94,5 @@ def summary():
     total = collections.defaultdict(collections.Counter)
     for t in tokens:
         total[t["day"], t["model"]].update({n: t[n] for n in ("input", "output", "cached", "written")})
-    return {"days": days, "tokens": [{"day": d, "model": m, **c} for (d, m), c in sorted(total.items())]}
+    return {"days": days, "tokens": [{"day": d, "model": m, **c} for (d, m), c in sorted(total.items())],
+            "record": record[-300:], "sent": sent[-100:]}

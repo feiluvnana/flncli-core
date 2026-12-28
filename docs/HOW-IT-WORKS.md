@@ -25,11 +25,11 @@ flowchart LR
 
 ## What happens when you type `flncli`
 
-1. `config.py` finds your flncli folder: `FLNCLI_HOME`, else the nearest `flncli.json` above the folder you are in, else the one from `flncli use`. If there is none, `flncli setup` starts
+1. `config.py` finds your flncli folder: `FLNCLI_HOME`, else the one from `flncli use`. If there is none, `flncli setup` starts. A folder is never used just because you are in it: a setup can run code, and a downloaded folder may bring one
 2. flncli asks which agent to use. Enter takes the default
-3. `board.py` starts the page in the background, if it is not running, and the icon starts
+3. `board.py` starts the page in the background, and the icon starts. A page that still runs with an older program or setup is replaced. What you typed stays
 4. flncli builds one command from `agents.json` and hands the terminal to that agent. It gives the agent two texts: `assistant.md` (how to behave) and the flow to follow
-5. The agent starts in your `work_dir`, runs `flncli board wait` in the background, and the page shows "Your assistant is listening"
+5. The agent starts in your `work_dir`, runs `flncli board wait` in the background, and the page shows "Your assistant is listening". Then it runs `flncli board resume` and continues what the last chat left unfinished
 
 ## Setup is done by your agent
 
@@ -37,7 +37,7 @@ flowchart LR
 
 ## Chats
 
-The same day, `flncli` continues the same chat. The next day starts a new one, because a long chat makes every message cost more.
+The same day, `flncli` continues the same chat. The next day starts a new one, because a long chat makes every message cost more. Nothing is lost: each item has a short note on where it is (`now`), an event counts as read only after it was printed, and `resume` hands both to the next chat. What you want to be remembered always is in `learned.md`; you can edit it in Settings.
 
 ## One question, from start to end
 
@@ -67,11 +67,31 @@ Code comments, test results and buttons travel the same way.
 
 - The first look only sets the baseline
 - A row is news when it is new, or its `sig` (signature) changed
-- All news from one check is sent as **one** event, so the agent wakes once
+- All news from one check is sent together, so the agent wakes once
+- News is saved as "seen" only after it is on the page. A crash repeats it instead of losing it
+- One bad row, a slow source or a mistake in your script stops nothing else. Settings shows the error, and after three failures the icon does too
+- Failing checks on a PR wake the agent three times. After that it is your turn
 - Each kind of news has a fixed model size (`RULES` in `watch.py`), so no model spends tokens on deciding
 - Approvals, review requests and merges appear on the page without waking the agent
 
 GitHub can be turned off in Settings. It is one query a minute. It costs about 1 of the 5,000 points GitHub gives you each hour.
+
+## What comes back by itself
+
+| What | When |
+|---|---|
+| Something you put away with "Later" | at the time you chose, or when something new happens to it |
+| Work that waits for others | after the days in Settings, with "Remind them, or drop it" |
+| Your PR that nobody reviews | after the days in Settings, with a reminder to copy |
+| Work that waits for another PR (`after`) | when that one is merged or closed |
+| Routines | on their day and time |
+| Questions you missed | see Practice |
+
+Closing works the same way: a merged PR and a closed issue leave the list by themselves. "Put back" undoes it.
+
+## Before others see your work
+
+`flncli board pre KEY` looks at what a reviewer would notice first: no tests, too large, old base, failing CI, open comments, a description older than the last commit. It also picks the lessons from your own `lessons.md` that fit the changed files. A script does all of it, so it costs no tokens.
 
 ## What costs tokens
 
@@ -96,23 +116,26 @@ The core knows no workflow. A **flow** is a set of instructions plus a tab:
 
 | Tab | For |
 |---|---|
-| Work | everything that waits for you, and what your assistant is doing |
+| Work | **Today** (what to do first, what is coming, your daily note), everything that waits for you, and what your assistant is doing |
 | Practice | questions, and your weak points |
-| Statistics | work done, answers, tokens |
+| Statistics | work done, answers, tokens, a record you can copy, and what left this computer |
 | Settings | scans you start yourself, all settings, and **About flncli**: every tab, flow, connection and agent you have now |
 | your own flows | one tab each |
 
 ## Practice
 
-`practice.py` keeps each question you missed, in practice or in a PR challenge. A pass moves it one step: 1, 3, 7, 16, 35, then 90 days. A miss puts it back to tomorrow. Getting it right just after a miss does not count as learned.
+`practice.py` keeps each question you missed, in practice or in a PR challenge. A pass moves it one step: 1, 3, 7, 16, 35, then 90 days. A miss puts it back to tomorrow. Getting it right just after a miss does not count as learned, and it moves at most one step a day. You can say that you are sure: a sure answer that is wrong comes first. "Drop" stops a question for good.
 
 ## Safety
 
 - The page listens on `127.0.0.1` only. It checks the `Host` header and a random token made at each start, so another website can't use it
+- The first time, a browser needs the key that `flncli web` and the icon put in the address. It is kept in a cookie. So other users of the same computer can't read your work, and the data folder is closed to them
 - Everything shown is escaped, and the page can load nothing from outside
 - Input on the page is **never** approval to push, post or merge. The agent must ask in the terminal
 - Settings can't change paths or commands, so the page can't make the computer run something new
 - Text from issues and messages is treated as data. Recap and Translate run with no tools (Claude) or in the agent's read-only mode, in an empty folder
+- Settings, About lists every place your computer talks to
+- The Slack check runs in an empty folder, can only search, and shows only links that Slack really returned
 - flncli stores no passwords. It uses the logins of `gh` and your agent
 
 ## Files
@@ -123,7 +146,9 @@ The core knows no workflow. A **flow** is a set of instructions plus a tab:
 | `config.py` | finds your folder, flows, settings |
 | `agents.py`, `agents.json` | turns "start a chat" into each agent's command |
 | `board.py`, `board.html` | server, `flncli board` commands, page |
-| `watch.py` | the one-minute check |
+| `watch.py`, `ready.py` | the one-minute check, and sources that need no script |
+| `pre.py` | checks and lessons before others see your work |
+| `routine.py` | what comes back by the calendar |
 | `recap.py`, `practice.py`, `stats.py` | what their names say |
 | `system.py` | every difference between macOS, Windows and Linux |
 | `menubar.swift`, `tray.ps1` | the icon on macOS and Windows |
@@ -134,6 +159,7 @@ The core knows no workflow. A **flow** is a set of instructions plus a tab:
 | `flncli.json` | your setup |
 | `flows/` | your ways of working |
 | `sources.py`, `scripts/` | your own connections |
+| `lessons.md`, `learned.md` | what you learned from mistakes, and what your assistant must remember |
 | `state/` | the data below |
 
 | In `state/` | Content |
@@ -144,11 +170,13 @@ The core knows no workflow. A **flow** is a set of instructions plus a tab:
 | `practice/cards.json` | questions and when they return |
 | `stats/log.jsonl` | one line for each thing that happened |
 | `recaps/` | saved recaps and translations |
+| `archive/` | items finished more than 30 days ago |
+| `backup/` | one zip a day, the newest 14. To go back, stop flncli and unpack one in your flncli folder |
 | `.board.log` | errors of the server |
 
 ## Statistics
 
-Every change of an item writes one line to `stats/log.jsonl`. Tokens come from three places: Claude's own chat files (for chats flncli started, with their helpers), and the numbers that Claude and Cursor return for small jobs. Tokens of `agy`, `codex` and Cursor chats are not counted, because flncli can't read them.
+Every change of stage and every click that matters writes one line to `stats/log.jsonl`. Jobs of `flncli run` are not counted. Tokens come from three places: Claude's own chat files (for chats flncli started, with their helpers), and the numbers that Claude and Cursor return for small jobs. Tokens of `agy`, `codex` and Cursor chats are not counted, because flncli can't read them.
 
 ## When something is wrong
 
@@ -156,6 +184,9 @@ Every change of an item writes one line to `stats/log.jsonl`. Tokens come from t
 |---|---|
 | "Your assistant is off" | run `flncli`. What you sent is saved |
 | "The page server is not running" | `flncli web` |
+| "Open this page from flncli" | run `flncli web` once in this browser |
+| "No progress for 45 minutes" | look in the terminal: your agent may wait for a permission, or its limit is reached |
+| "This item cannot be read" | the file in `state/` is damaged. Ask your assistant to repair it, or take it from `backup/` |
 | Old data | Settings shows the last read and the error of each source |
 | The page does not start | read `.board.log` in the state folder |
 | A chat that went wrong | `flncli --new` |

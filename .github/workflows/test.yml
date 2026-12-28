@@ -11,20 +11,24 @@ jobs:
       fail-fast: false
       matrix:
         os: [windows-latest, macos-latest, ubuntu-latest]
+        python: ["3.12"]
+        include:
+          - {os: ubuntu-latest, python: "3.10"}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
         with:
-          python-version: "3.12"
+          python-version: ${{ matrix.python }}
       - run: python tests/test_core.py
       - name: Install, page, list, stop
         shell: bash
         run: |
           mkdir demo && echo '{"settings": {"github_on": false}}' > demo/flncli.json
           python flncli.py install
-          cd demo && python ../flncli.py web --no-open && python ../flncli.py list && python ../flncli.py stop
+          python flncli.py use demo
+          python flncli.py web --no-open && python flncli.py add "A task" && python flncli.py list && python flncli.py stop
       - name: Installed command (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
@@ -34,12 +38,12 @@ jobs:
         shell: pwsh
         run: |
           $s = New-Item -ItemType Directory tray
-          '{"url":"http://127.0.0.1:1/","you":[{"key":"a","title":"Merge","sub":"app #1","urgent":true}],"working":[],"candidates":0,"listening":false,"notify":true}' | Set-Content "$s/.menu-state"
+          '{"url":"http://127.0.0.1:1/","you":[{"key":"a","title":"Merge","sub":"app #1","urgent":true}],"working":[],"trouble":"","quiet":false,"listening":false,"notify":true}' | Set-Content "$s/.menu-state"
           $p = Start-Process powershell -PassThru -RedirectStandardError err.txt -ArgumentList '-NoProfile','-STA','-ExecutionPolicy','Bypass','-File','tray.ps1',$s.FullName
           Start-Sleep 8
           Get-Content err.txt
           if ($p.HasExited) { throw 'the tray icon ended by itself' }
-          '{"url":"http://127.0.0.1:1/","you":[{"key":"a","title":"Merge","sub":"app #1","urgent":true},{"key":"b","title":"Test","sub":"app #2","urgent":false}],"working":[],"candidates":0,"listening":true,"notify":true}' | Set-Content "$s/.menu-state"
+          '{"url":"http://127.0.0.1:1/","you":[{"key":"a","title":"Merge","sub":"app #1","urgent":true},{"key":"b","title":"Test","sub":"app #2","urgent":false}],"working":[],"trouble":"","quiet":false,"listening":true,"notify":true}' | Set-Content "$s/.menu-state"
           Start-Sleep 7
           New-Item "$s/.menu-quit" | Out-Null
           if (-not $p.WaitForExit(12000)) { throw 'the tray icon did not quit' }

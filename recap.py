@@ -14,7 +14,7 @@ import system
 DIR = config.STATE / "recaps"
 LIMIT = 24_000  # characters sent to the model
 ASK = {
-    "recap": "Recap this for a developer who has not read it, in {lang}. Use exactly these headings: "
+    "recap": "Recap this for someone who has not read it, in {lang}. Use exactly these headings: "
              "'What it is', 'What you must do', 'Decided', 'Still open', 'Deadline'. One to three short lines each, "
              "plain words, no markdown symbols. Leave out a heading that has nothing. Do not guess.",
     "translate": "Translate this into {lang}, complete and in order. Keep code, file names, links and names as they are. "

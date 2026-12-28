@@ -16,11 +16,11 @@ At most five questions, one at a time, each with your suggestion:
 
 1. What work should flncli help with, and in which folder does your agent work? (`work_dir`)
 2. Where does new work reach you? (GitHub, a ticket system, chat, mail, a calendar, a folder of files)
-3. What does one piece of work go through, from start to delivered? Where do you want to check it yourself?
+3. What does one piece of work go through, from start to delivered? Where do you want to check it yourself? Do you want hard questions about it before it goes out?
 4. What may I do without asking, and what always needs your yes? (Default: nothing leaves this computer without a yes)
 5. What do you want to get better at? (`subjects`)
 
-Also settle the languages and the default agent.
+Also settle the languages and the default agent. Slack without a script needs Claude Code with its Slack connection.
 
 ## 3. Write the setup
 
@@ -29,6 +29,9 @@ Also settle the languages and the default agent.
 | `flncli.json` | `work_dir`, `flows`, `sources`, `commands`, `subjects`, `settings` (fields in the core's README) |
 | `flows/work.md` | their way of working: the first line says what the flow does, then the stages, where to stop, rules, model size for each job. Start from the core's `flows/work.md` |
 | `flows/<name>.md` | one more flow for each different kind of work. Each gets its own tab. `steps` names its stages in their words |
+| `routines`, `days_off`, `daily` | what comes back by the calendar, and how their daily note looks (`docs/PROTOCOL.md`, "Routines") |
+| `watch` | folders and feeds to follow, without a script |
+| `lessons.md` | what they learned from earlier mistakes, with `when:` lines, so it shows only where it fits. Start with what you know, even if that is two lines |
 | `sources.py` | one read-only function for each place that has an API. The first line of its docstring appears on the About page. Leave it out if GitHub and Slack are enough |
 
 - Keep it small. Set up what they use now, not what they might use
