@@ -1,0 +1,10 @@
+{
+  "title": "Memory",
+  "about": "What shapes how your assistant works: lessons, flows, its own notes and skills. Ask it here to change them.",
+  "icon": "bulb",
+  "on": true,
+  "needs": ["chat"],
+  "settings": {
+    "places": {"type": "json", "label": "Where it is kept", "help": "Folders or files for lessons, flows, agent memory and skills. A list you give replaces the usual places of its group.", "default": {}, "was": "memory"}
+  }
+}

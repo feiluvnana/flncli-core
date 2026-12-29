@@ -1,0 +1,1 @@
+- Challenge: its questions have choices and the page marks them itself. Write them all at once, never mark one, never wait for an answer

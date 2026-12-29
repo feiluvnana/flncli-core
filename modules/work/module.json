@@ -1,0 +1,12 @@
+{
+  "title": "Work",
+  "about": "Everything that waits for you: PRs, tickets, messages and the work your assistant does. You review, test, allow and answer here.",
+  "icon": "inbox",
+  "on": true,
+  "settings": {
+    "review_limit": {"type": "number", "label": "Finished work waiting for you, at most", "help": "Above this your assistant starts nothing new, except urgent work.", "min": 1, "max": 20, "default": 3, "was": "settings.review_limit"},
+    "nudge_days": {"type": "number", "label": "Remind me after (working days)", "help": "Work that waits for someone else comes back to you when nobody answers. 0 turns it off.", "min": 0, "max": 60, "default": 3, "was": "settings.nudge_days"},
+    "checklists": {"type": "json", "label": "Checklists", "help": "Your own points to check, shown beside the changes of a repository.", "default": {}, "was": "checklists"},
+    "text_rules": {"type": "json", "label": "Rules for your texts", "help": "How a text for others starts, how long it is, and which words it never has.", "default": {}, "was": "text_rules"}
+  }
+}

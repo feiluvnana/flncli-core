@@ -3,8 +3,11 @@ import itertools
 import sys
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+import home  # noqa: E402, F401  the made-up setup, before the core is imported
+import config  # noqa: E402
 import groups  # noqa: E402
 import stages  # noqa: E402
 
@@ -61,6 +64,21 @@ class Stages(unittest.TestCase):
             self.assertEqual(look(stage=stage, turn=turn), "")
         self.assertEqual(look(stage="done", send={"text": "Hi"}), "Done")
         self.assertEqual(look(stage="done", skipped=True, sent="2030-01-01"), "Skipped")
+
+    def test_without_the_challenge_nothing_of_it_is_said_and_no_item_is_stuck(self):
+        asked = {"items": [q("q1", "pass"), q("q2")]}
+        with mock.patch.dict(config.CFG, {"modules": {"challenge": {"on": False}}}):
+            for stage in ("code", "test", "review", "ready", "done"):
+                c = {"stage": stage, "pr": ["team/web#1"], "challenge": asked}
+                self.assertEqual([s["id"] for s in stages.steps(c)], ["code", "test", "review", "ready"])
+                self.assertEqual(stages.tally(c), {"total": 0, "open": 0, "skipped": False, "right": 0, "first": 0})
+            here = {"stage": "quiz", "turn": "you", "challenge": asked}  # it came here before the module was turned off
+            self.assertEqual([(s["id"], s["state"], s["text"]) for s in stages.steps(here)][2:], [("review", "past", ""), ("quiz", "now", ""), ("ready", "next", "")])
+            self.assertEqual([(s["id"], s["state"]) for s in stages.steps({**here, "stage": "ready"})][2:], [("review", "past"), ("ready", "now")])
+            own = [["read", "Read it"], ["quiz", "Questions"], ["ready", "Finish"]]
+            self.assertEqual([s["id"] for s in stages.steps({"stage": "ready"}, own)], ["read", "ready"])
+        self.assertEqual(stages.tally(here)["total"], 2)  # nothing was lost
+        self.assertEqual(self.step({**here, "stage": "ready"}, "quiz")["text"], "Optional")
 
 
 if __name__ == "__main__":
