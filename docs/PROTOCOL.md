@@ -88,7 +88,7 @@ When you answer a message of the user with `board reply` and put no other `turn`
 | `why` | why it is the user's turn |
 | `question` | `{"text", "options": []}`: something only the user can decide. Comes back as `reply` |
 | `daily`, `daily_group` | the item's line in the daily note, and its heading |
-| `skipped` | `true`: the user does not want this item, for example a review. It is under Skipped, apart from Done, and does not count as done. News about it is dropped before you see it, and it is never in the daily note. Set it only when the user says so; `null` brings it back |
+| `skipped` | `true`: the user does not want this item, for example a review. It is under Skipped, apart from Done, and does not count as done. News about it is dropped before you see it, and it is never in the daily note. Set it only when the user says so. Another `stage` is refused while it is skipped. Only when the user asks for it again, `null` brings it back to where it was |
 | `due` | a date, such as `2030-01-31`. After that day the item is urgent |
 | `turn: "others"` | comes back to the user by itself after the days in Settings. Needs `waits_for`, `after` or `pr` |
 | `waits_for` | who or what must answer first, such as `"Mai, about the new texts"`. The list shows it. It goes away with the next `turn` |

@@ -442,6 +442,14 @@ def hidden(items):
     return {x for c in items if c and (c.get("stage") != "done" or c.get("skipped")) for x in (c.get("url"), *same.mains(c))} - {None, ""}
 
 
+def put_back(s):
+    """An item that was closed or skipped is again where it was. True when it was skipped."""
+    if s.pop("closed_by", "") == "flncli":  # the user overrules it, so it is not closed again
+        s["kept"] = True
+    s.update({"stage": "action", "turn": "you", "action": s["title"][:90], **{k: v for k, v in s.pop("was", {}).items() if v}})
+    return bool(s.pop("skipped", None))
+
+
 def finish(key, why):
     """Close an item, and remember where it was, for `Put back`."""
     with locked(key) as s:
@@ -1026,6 +1034,8 @@ def snapshot(gh):
         refs = c.get("pr") or []
         refs = [refs] if isinstance(refs, str) else refs
         linked.update(refs)
+        if groups.group(c) == "skipped":  # it may know the user's own PR by its link only
+            linked.add(same.ref_of(c.get("url")))
         c["prs"] = [prs[r] for r in refs if r in prs]
         c.setdefault("turn", "you")
         c["unexplained"] = explain.gaps(c)
@@ -1354,11 +1364,7 @@ def handler(port, token, gh, owner):
                         s.update(due=date(b["due"])) if b["due"] else s.pop("due", None)
                     elif b["type"] == "reopen" and s.get("stage") == "done":
                         stats.log("reopen", key=b["key"])
-                        was_skipped = s.pop("skipped", None)
-                        if s.pop("closed_by", "") == "flncli":  # the user overrules it, so it is not closed again
-                            s["kept"] = True
-                        s.update({"stage": "action", "turn": "you", "action": s["title"][:90], **{k: v for k, v in s.pop("was", {}).items() if v}})
-                        if was_skipped and s["turn"] == "claude":  # it was told to stop
+                        if put_back(s) and s["turn"] == "claude":  # it was told to stop
                             add_event(s, type="reopen")
                     elif b["type"] == "comment":
                         text = said(b["text"])
@@ -1712,6 +1718,12 @@ def main():
                 raise ValueError("nothing saved. send has only do, to, text and why. Only the user can allow it")
             twin = None if (SD / f"{a.args[0]}.json").exists() else same.find({**patch, "key": a.args[0]}, [load(p) for p in SD.glob("*.json")])
             with locked(a.args[0], "agent") as s:
+                if s.get("stage") == "done" and s.get("action") == "Skipped":
+                    s["skipped"] = True  # from before 1.0.1, which had no field for it
+                gone = s.get("stage") == "done" and s.get("skipped")
+                if gone and "skipped" in patch and not patch["skipped"]:
+                    put_back(s)
+                    gone = False
                 if isinstance(ch := patch.get("challenge"), dict) and ch.get("items") and not unfit(patch).get("challenge"):
                     challenge.complete(ch["items"], (s.get("challenge") or {}).get("items"))
                 if "challenge" in patch and not patch["challenge"]:
@@ -1725,6 +1737,8 @@ def main():
                 if patch.get("skipped"):
                     merged.update(stage="done", turn="done", action="Skipped")
                 elif merged.get("stage") != "done":
+                    if gone:
+                        raise ValueError('nothing saved. The user skipped this, so it stays away. Only when the user asks for it again, send "skipped": null as well')
                     merged.pop("skipped", None)
                 if patch.get("turn"):
                     merged.pop("back", None)  # the assistant decided whose turn it is
@@ -1744,6 +1758,8 @@ def main():
                 if s.get("turn") != "claude":
                     s.pop("open_from", None)
                 missing = explain.gaps(s) if s.get("turn") != "claude" else []
+            if patch.get("skipped"):
+                drop_news()
             print("\n".join(["ok", *([f"LOOK  {twin['key']} is already about this ({'finished' if twin.get('stage') == 'done' else 'open'}). Put it there: one item for one piece of work"] if twin else []), *(f"LOOK  not explained: {g} ({explain.WHERE[g]})" for g in missing)]))
         elif a.cmd == "explain":
             new = json.loads(given() or "[]", strict=False)

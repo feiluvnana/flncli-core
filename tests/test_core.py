@@ -250,6 +250,26 @@ class Page(unittest.TestCase):
         flncli("board", "reply", "W-3", given="A form")
         self.assertEqual(state()[:2], ["done", "done"])
 
+    def test_a_skip_by_the_assistant_stays_until_the_user_asks(self):
+        put = lambda **c: flncli("board", "put", "SK-1", given=json.dumps(c))
+        put(title="Old idea", stage="test", turn="you", action="Try it")
+        self.call("/act", {"type": "note", "key": "SK-1", "text": "Skip this one"})
+        put(skipped=True)
+        self.assertEqual(self.item("SK-1")["group"], "skipped")
+        for bad in ({"stage": "code"}, {"stage": "action", "turn": "you"}):
+            with self.assertRaisesRegex(AssertionError, "The user skipped this"):
+                put(**bad)
+        put(now="Nothing to do")
+        self.assertEqual(self.item("SK-1")["group"], "skipped")
+        put(skipped=None)
+        self.assertEqual([self.item("SK-1").get(k) for k in ("stage", "turn", "action", "skipped", "was")], ["test", "you", "Try it", None, None])
+        put(skipped=True)
+        put(skipped=None, stage="action", action="Decide")
+        self.assertEqual([self.item("SK-1").get(k) for k in ("stage", "turn", "action")], ["action", "you", "Decide"])
+        put(skipped=True)
+        self.call("/act", {"type": "reopen", "key": "SK-1"})  # the button on the page does the same
+        self.assertEqual([self.item("SK-1").get(k) for k in ("stage", "turn", "action")], ["action", "you", "Decide"])
+
     def test_sent_is_remembered(self):
         flncli("board", "put", "W-4", given=json.dumps({"title": "x", "stage": "ready", "turn": "others", "action": "Waiting", "waits_for": "Mai", "url": "https://github.com/example/shop/pull/7"}))
         self.assertFalse(self.item("W-4").get("sent"))
@@ -642,6 +662,24 @@ class Parts(unittest.TestCase):
         path.write_text(json.dumps({"key": "OLD-1", "title": "x", "due": "2030-01-01T17:00", "after": ["api#7"], "repos": [{"dir": "/x"}], "seq": 1, "inbox": [{"seq": 1, "at": "2030", "type": "note", "text": "hi"}]}))
         self.assertEqual(board.load(path)["title"], "x")
         self.assertEqual([e["text"] for e in board.wait(["OLD-1"], 3)], ["hi"])
+
+    def test_a_skip_by_put_drops_its_news_and_hides_the_users_own_pr(self):
+        gh, url = board.Github(), "https://github.com/me/shop/pull/5"
+        gh.data["open"] = [{"ref": "me/shop#5", "title": "Mine", "url": url, "turn": "you", "action": "Finish this draft", "ci": None, "since": board.now(), "at": board.now(), "reviews": 0, "requested": 0, "threads": 0, "draft": True, "decision": None, "conflict": False}]
+        shown = lambda: "me/shop#5" in [i["key"] for i in board.snapshot(gh)["items"]]
+        self.assertTrue(shown())
+        flncli("board", "put", "SK-5", given=json.dumps({"title": "Mine", "stage": "action", "turn": "you", "url": url}))
+        with board.locked("news") as s:
+            s["kind"] = "news"
+            board.add_event(s, type="news", items=[{**ROW, "kind": "ci", "ref": "me/shop#5", "url": url, "title": "It fails"}])
+        queued = lambda: [x["title"] for e in board.unread(board.load(board.SD / "news.json")) for x in e.get("items", [])]
+        self.assertIn("It fails", queued())
+        flncli("board", "put", "SK-5", given='{"skipped": true}')
+        self.assertNotIn("It fails", queued())
+        self.assertFalse(shown())
+        flncli("board", "put", "SK-5", given='{"skipped": null}')
+        self.assertEqual(board.load(board.SD / "SK-5.json")["stage"], "action")
+        (board.SD / "SK-5.json").unlink()
 
     def test_a_skipped_routine_comes_back_clean(self):
         row = {"title": "Write the note", "day": "2030-01-08", "at": "daily 08:00"}
