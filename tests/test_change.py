@@ -334,17 +334,26 @@ class Click(Case):
         self.put("own.md", "x")
         (self.root / "other").mkdir()
         for path, value in (("commands.go", ["ls"]), ("sources", "sources.py"), ("agents.x", change.KEYS["agents"][2]["myagent"]), ("work_dir", "other"), ("feeds.places", [{"folder": "~/Inbox"}]), ("watch", [{"rss": "https://example.com/feed"}]), ("github_probe", "repos/a/b"),
-                            ("memory.places", {"flows": ["/tmp"]}), ("work.text_rules", {"note": {"lines": 2}})):
+                            ("memory.places", {"flows": ["/tmp"]})):
             with self.subTest(path):
                 before = self.file.read_bytes()
                 shown = self.waits(self.set(path, value))
                 self.assertEqual(self.file.read_bytes(), before)
                 self.assertTrue(shown["runs"][0]["text"])
-        self.assertEqual(len(change.waiting()), 8)  # the second one for feeds took the place of the first
+        self.assertEqual(len(change.waiting()), 7)  # the second one for feeds took the place of the first
         outside = self.root.parent / "flow.md"
         outside.write_text("x")
         self.waits(self.set("flows.x", {"file": str(outside)}), "flows.x")
         self.waits(self.set("lessons", str(outside)), "lessons")
+
+    def test_words_need_no_click(self):
+        for path, value in (("work.text_rules", {"note": {"lines": 2}}), ("daily.form", {"headings": ["Done"]}), ("work.checklists", {"app": ["Look at the dark page"]})):
+            with self.subTest(path):
+                got = self.set(path, value)
+                self.assertEqual((got.get("waiting"), change.waiting()), (None, []))
+                self.assertIn(json.dumps(value)[1:-1], json.dumps(self.cfg()))
+                change.undo([got["change"]])
+                self.assertNotIn(json.dumps(value)[1:-1], json.dumps(self.cfg()))
 
     def test_apply_does_exactly_what_was_shown(self):
         self.put("scripts/go.py", "print('safe')\n")

@@ -48,6 +48,7 @@ READS = re.compile(r"\bexec\b|\beval\b|\bsource\b|^\s*\. ", re.M)  # a script wi
 HIDING = re.compile("[\x00-\x08\x0b-\x1f\x7f\x85\u200b\u200e\u200f\u2028-\u202e\u2060-\u2069\ufeff]")  # what would make a text look different from what it is
 PRIVATE = re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY|\bgh[opsu]_\w{30}|\bgithub_pat_\w{30}|\bxox[abprs]-[\w-]{20}|\bAKIA[A-Z0-9]{16}\b|\bsk-[\w-]{30}")
 YES = ("Allow", "Don't allow", "Needs your yes", "Apply", "No", "This runs on your computer from now on", "What changes in your setup", "The exact text that goes out", "Undo")  # nobody may give these another meaning without a click
+ONLY_WORDS = ("daily.form", "work.checklists", "work.text_rules")  # richer than a line, but nothing in them is run or opened, so they need no click
 STARTERS = ("start flncli.command", "start flncli.cmd", "start-flncli.sh")
 WORDS = re.compile(r"^lang/[^/]+\.json$|^modules/[^/]+/[a-z]{2,3}\.json$")  # the texts of the page in another language
 PART = re.compile(r"\w[\w .-]*(?<![ .])")
@@ -503,7 +504,7 @@ def _runs(cfg, files):
     out = {f"{k}.{n}": say(v) for k in ("commands", "agents") if isinstance(cfg.get(k), dict) for n, v in cfg[k].items()}
     out |= {k: say(cfg[k]) for k in ("sources", "work_dir", "state_dir") if cfg.get(k)}
     for n, m in loader.modules().items():
-        out |= {f"{n}.{k}": say(v) for k, r in m["settings"].items() if r["file_only"] and (v := _raw(cfg, ["modules", n, k])) is not NONE}
+        out |= {f"{n}.{k}": say(v) for k, r in m["settings"].items() if r["file_only"] and f"{n}.{k}" not in ONLY_WORDS and (v := _raw(cfg, ["modules", n, k])) is not NONE}
     outside = lambda f: config.ROOT not in (config.ROOT / Path(str(f)).expanduser()).resolve().parents
     out |= {f"flows.{k}": say(v["file"]) for k, v in (cfg.get("flows") or {}).items() if isinstance(v, dict) and v.get("file") and outside(v["file"])}
     out |= {"lessons": say(cfg["lessons"])} if cfg.get("lessons") and outside(cfg["lessons"]) else {}
