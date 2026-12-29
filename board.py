@@ -584,6 +584,11 @@ class Github:
             tidy.run()
         except Exception as e:  # stale data staying a little longer must not stop the round
             improve.crash(e)
+        try:
+            snap = snapshot(self)
+            recap.auto(snap["items"] + [{**p, "key": "ask:" + p["ref"]} for p in snap["asked"]], self.env)
+        except Exception as e:
+            improve.crash(e)
         taken = hidden(map(load, SD.glob("*.json")))
         system.save(watch.ROWS, json.dumps({"at": now(), "rows": self.rows, "asked": [x for x in self.data["asked"] if not {x["url"], x["ref"]} & taken], "open": self.data["open"]}, ensure_ascii=False))
 
@@ -1051,9 +1056,8 @@ def snapshot(gh):
                "action": p["action"], "why": p.get("why", ""), "prs": [p], "auto": True, "since": p["since"] if p["action"] == "Waiting for review" else p["at"], "recap": recap.get(p["ref"])} for r, p in prs.items() if r not in linked]
     away, today, days = snoozed(), datetime.date.today().isoformat(), config.setting("nudge_days")
     asked = [{**p, "recap": recap.get(f"ask:{p['ref']}"), "later": away.get(f"ask:{p['ref']}", "")} for p in gh.data["asked"] if not {p["url"], p["ref"]} & taken]
-    on, own = config.setting("github_on"), config.reader()
     for c in items + asked:
-        c["can_recap"] = bool(c.get("url")) and (on and c["url"].startswith("https://github.com/") or bool(own))
+        c["can_recap"] = recap.readable(c.get("url", ""))
     asked_at = reminded()
     silent, template = config.setting("review_days"), config.CFG.get("reminder", "Could you review this when you have time? {title} {url}")
     for c in items:

@@ -99,7 +99,7 @@ Closing works the same way: a merged PR and a closed issue leave the list by the
 |---|---|
 | the page, the icon, notifications | the chat in your terminal and its helpers |
 | the one-minute check of GitHub and your sources | the Slack check, if turned on (Haiku, through Claude) |
-| diffs, statistics, which question comes back | Recap, only when you click |
+| diffs, statistics, which question comes back | Recap: once for each new item, a small model, with a limit a day. Again only when the source changed or you click |
 | | `flncli run` |
 
 Sizes keep cost down: `small` for reading and drafts, `normal` for most work, `strong` for hard code and reviews. `agents.json` says which model each size means.

@@ -31,7 +31,7 @@ import same  # noqa: E402
 import slack  # noqa: E402
 import watch  # noqa: E402
 
-NAMES = {"GitHub", "Graphviz"}  # the same in every language
+NAMES = {"GitHub", "Graphviz", "Slack"}  # the same in every language
 ROW = {"kind": "issue", "from": "x", "ref": "r", "title": "t", "url": "", "sig": "1"}
 
 
