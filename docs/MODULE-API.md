@@ -78,7 +78,7 @@ A hook is a function at the top level of `module.py`: a plain `def` at the start
 
 | Hook | Returns | Seconds |
 |---|---|---|
-| `read()` | Rows for the list: `[{"id", "kind", "from", "ref", "title", "url", "sig"}]`, all texts and all needed. `sig` changes when there is news; the kinds are in `watch.py`. `{id: row}` also works. `None` = did not look | 120 |
+| `read()` | Rows for the list: `[{"id", "kind", "from", "ref", "title", "url", "sig"}]`, all texts and all needed. `sig` changes when there is news; the kinds are in `watch.py`. The kind `fyi` is for News: worth knowing, nothing to do, wakes nobody; an optional `day` (`2030-01-31`) says when it is over. `{id: row}` also works. `None` = did not look | 120 |
 | `read_url(url)` | One row for a link the user pasted, or `None` if it is not yours | 60 |
 | `settle(refs)` | `{ref: "merged" or "closed"}` for what is finished elsewhere | 120 |
 | `page()` | Data for its page | 10 |

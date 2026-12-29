@@ -4,13 +4,13 @@ you        something the user must do now. An offer ("you could also ...") is ne
 claude     the assistant works on it
 others     nothing can move before a named person or event answers. `waits` says who or what
 later      put off by a decision, also held work. It comes back by itself
-fyi        good to know, no answer needed. Never offered, never in the daily note
+fyi        news: worth knowing, no answer needed. Never offered, never in the daily note. Put away by itself after some days (tidy.py)
 candidate  work the user could pick up
 done, skipped
 """
 import datetime
 
-ORDER = ("you", "claude", "others", "candidate", "later", "fyi", "done", "skipped")
+ORDER = ("you", "fyi", "claude", "others", "candidate", "later", "done", "skipped")
 
 
 def now():

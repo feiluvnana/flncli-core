@@ -66,8 +66,8 @@ def clash(c, d):
 
 
 def real(c):
-    """An item of its own: not a chat, a routine of the day or the quiet line of a channel."""
-    return bool(c.get("key")) and c.get("kind") not in ("chat", "news", "practice") and c.get("from") != "Routine" and not quiet(c)
+    """A piece of work: not a chat, news, a routine of the day or the quiet line of a channel."""
+    return bool(c.get("key")) and not c.get("fyi") and c.get("kind") not in ("chat", "news", "practice") and c.get("from") != "Routine" and not quiet(c)
 
 
 def mentions(ask, c):

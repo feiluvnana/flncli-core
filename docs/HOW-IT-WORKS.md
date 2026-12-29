@@ -152,6 +152,8 @@ The page, the icon and the notifications are in Vietnamese or English (Settings)
 
 Every request shows the PR or issue it is about, with number and title. The link comes from the message, or else from the first message of its thread, which is often the post of a bot. When there is none, the item says so. A request whose PR is already approved, merged or closed is closed too, and so is work that somebody else took.
 
+The same question to the model also marks what asks for nothing but is worth knowing: a decision, a change, a release, an incident, an answer in your area, and who is away. It is under **News**, one line for each thread and one for each day with everybody who is away then. News wakes nobody and is not counted as waiting for you. "Seen" puts it away; else it goes by itself after 3 days, or when the day is over. At most 6 stay (`tidy.py`).
+
 "I read them" puts the quiet line away until something new is asked. "Mute this channel" keeps it away; undo it under Skipped. A skipped thread comes back only when a new message names you.
 
 Settings in `flncli.json`:
@@ -159,6 +161,7 @@ Settings in `flncli.json`:
 - `slack_groups`: the ids of your user groups
 - `slack_named_only`: ids of busy channels that count only when a message names you. The rest of such a channel is not read by the model
 - `slack_bots`: bots that are read only where they name you or write to you directly
+- `modules.slack.news`: `false` turns News from Slack off. `modules.slack.news_about`: topics that always count, such as the name of a product. A channel in `slack_named_only` gives no news
 - `pickup`: a line about your team and skills, used to judge what you could pick up
 
 ## One item for one piece of work

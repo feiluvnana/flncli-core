@@ -5,8 +5,11 @@
 - Approvals, review requests and merges only show on the page. They don't wake the agent
 
 A row is {"kind", "from", "ref", "title", "url", "sig"}; it is news when its sig changes.
-Kinds: issue (work for you), ask (a person asks you something), choice (offered, wakes nobody), note (an update), review, ci, conflict, or any
-word of your own. Only issue and ask put an item on the page by themselves.
+Kinds: issue (work for you), ask (a person asks you something), choice (offered, wakes nobody), fyi (worth knowing, nothing to do), note (an update),
+review, ci, conflict, or any word of your own. Only issue, ask, choice and fyi put an item on the page by themselves.
+
+fyi is for "News": it wakes nobody, starts nothing and costs no model. A newer row with the same `ref` updates it, and brings it back when its title is
+another one. It goes away by itself after some days, or with `day` ("2030-01-31") when that day is over.
 """
 import functools
 import json

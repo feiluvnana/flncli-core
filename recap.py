@@ -253,7 +253,7 @@ def start(key, item, kind, lang, env):
 def _due(item, lang):
     """Whether an automatic recap should be made of this item now."""
     key = item.get("key")
-    if not key or item.get("stage") == "done" or item.get("kind") in ("chat", "news", "practice") or f"{key}|recap:{lang}" in _busy:
+    if not key or item.get("fyi") or item.get("stage") == "done" or item.get("kind") in ("chat", "news", "practice") or f"{key}|recap:{lang}" in _busy:
         return False
     if item.get("url"):
         if not readable(item["url"]):
