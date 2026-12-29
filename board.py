@@ -57,6 +57,7 @@ import recap  # noqa: E402
 import routine  # noqa: E402
 import same  # noqa: E402
 import slack  # noqa: E402
+import stages  # noqa: E402
 import stats  # noqa: E402
 import system  # noqa: E402
 import tidy  # noqa: E402
@@ -1081,8 +1082,11 @@ def snapshot(gh):
     for c in items + asked:
         if c["later"] and c["later"] <= now():
             c["later"] = ""
+    names = {k: f.get("steps") for k, f in config.flows().items()}
     for c in items:
         c["group"], c["waits"], c["about"] = groups.group(c), groups.waits(c), gh.about(c)
+        c["label"], c["tally"] = stages.label(c), stages.tally(c)
+        c["step_list"] = stages.steps(c, names.get(c.get("kind") or "work"))
     items.sort(key=lambda c: (not c.get("urgent"), bool(c.get("low")), str(c.get("due") or "9"), str(c.get("since") or "9")))
     chat = next((c for c in items if c["key"] == CHAT), {})
     items = [c for c in items if c["key"] != CHAT]

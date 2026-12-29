@@ -30,7 +30,8 @@ import same  # noqa: E402
 import slack  # noqa: E402
 import watch  # noqa: E402
 
-NAMES = {"GitHub", "Graphviz", "Slack"}  # the same in every language
+NAMES = {"GitHub", "Graphviz", "Slack", "Backlog", "Figma", "Google", "Sentry"}  # the same in every language
+KEYS = {"Enter", "Escape", "M", "T"}  # keyboard keys and parts of a time, never shown
 ROW = {"kind": "issue", "from": "x", "ref": "r", "title": "t", "url": "", "sig": "1"}
 
 
@@ -785,12 +786,24 @@ class Parts(unittest.TestCase):
             config._languages(["English", "x; rm"])
 
     def test_every_text_has_vietnamese(self):
+        self.maxDiff = None
         words = json.loads((CORE / "lang" / "vi.json").read_text(encoding="utf-8"))
         for en, vi in words.items():
             self.assertLessEqual(set(re.findall(r"\{\d\}", vi)), set(re.findall(r"\{\d\}", en)), en)
         page = re.sub(r"<(style|svg)[^>]*>.*?</\1>", "", (CORE / "board.html").read_text(encoding="utf-8"), flags=re.S)
         texts = {t.strip() for t in re.findall(r">(?!String\()([A-Z][^<>${}`\\=]{2,}?)<", page)} | set(re.findall(r'(?:placeholder|aria-label|title)="([A-Z][^"${}]+)"', page)) | set(board.MENU)
         self.assertEqual([t for t in sorted(texts) if t not in words and t not in NAMES], [])
+        known = [re.compile(re.sub(r"\\\{\d\\\}", ".+", re.escape(w)), re.S) for w in words]
+        for source in (page, (CORE / "stages.py").read_text(encoding="utf-8"), (CORE / "groups.py").read_text(encoding="utf-8")):
+            # texts built in the script: "Open", `Back ${day}`, f"{n} work"
+            source = source if source is page else re.sub(r'""".*?"""|return \(.turn others needs.*?\)\n', "", source, flags=re.S)
+            said = set(re.findall(r'"([A-Z][a-z]*(?:[ ,\'.][^"${}<>=\\]*)?)"', source))
+            built = r"`([A-Z][a-z]+ [^`<>=]*)`" if source is page else r'f"([^"]*[a-z]{3}[^"]*)"'
+            if source is page:
+                built += r"|>([A-Z][^<>`]*\$\{[^{}<>`]*\}[^<>`]*)<"
+            said |= {re.sub(r"\$?\{[^{}]*\}", "7", t) for m in re.finditer(built, source) for t in m.groups() if t}
+            said = {t + "7" * t.endswith(" ") for t in said if not re.match(r"M[\d.]", t)}  # "Back " + day; not the path of an icon
+            self.assertEqual([t for t in sorted(said) if t not in NAMES | KEYS and not any(k.fullmatch(t.strip()) for k in known)], [], source[:60])
         node = {"title": "A", "url": "u", "createdAt": "2026-01-01T00:00:00Z", "updatedAt": "2026-01-01T00:00:00Z", "comments": {"nodes": []}, "reviews": {"nodes": []}, "commits": {"nodes": []}}
         for threads in (0, 1, 2):
             for decision in ("APPROVED", "CHANGES_REQUESTED", None):
