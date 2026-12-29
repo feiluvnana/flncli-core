@@ -1,0 +1,341 @@
+"""The module loader, the rules every module must follow, and the module `hours` as the worked example."""
+import contextlib
+import datetime
+import json
+import os
+import re
+import shutil
+import sys
+import tempfile
+import time
+import unittest
+from pathlib import Path
+
+import home
+import config
+import loader
+
+REAL = home.CORE / "modules"
+HAS_LINKS = hasattr(os, "symlink") and os.name != "nt"
+
+
+class Case(unittest.TestCase):
+    """Each test has its own two module folders and its own flncli.json."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp()).resolve()
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.keep = {k: getattr(loader, k) for k in ("CORE", "OWN", "FILE")}
+        self.cfg = dict(config.CFG)
+        loader.CORE, loader.OWN, loader.FILE = self.tmp / "core", self.tmp / "own", self.tmp / config.NAME
+        loader.CORE.mkdir()
+        loader.OWN.mkdir()
+        self.config({})
+
+    def tearDown(self):
+        for k, v in self.keep.items():
+            setattr(loader, k, v)
+        config.CFG.clear()
+        config.CFG.update(self.cfg)
+        for d in (loader._code, loader.errors, loader._next, loader._answers, loader._stuck):
+            d.clear()
+        loader._found = None
+
+    def config(self, cfg):
+        loader.FILE.write_text(json.dumps(cfg), encoding="utf-8")
+        config.CFG.clear()
+        config.CFG.update(cfg)
+
+    def module(self, name, code="", own=False, base=None, **manifest):
+        folder = (base or (loader.OWN if own else loader.CORE)) / name
+        folder.mkdir(parents=True)
+        (folder / "module.json").write_text(json.dumps({"title": name.capitalize(), "about": "For a test.", **manifest}), encoding="utf-8")
+        if code:
+            (folder / "module.py").write_text(code, encoding="utf-8")
+        loader.refresh()
+        return folder
+
+    @contextlib.contextmanager
+    def child(self):
+        """A child process reads the folders of its own setup, so the module goes to the made-up home of the tests."""
+        base = config.ROOT / "modules"
+        loader.OWN, loader.FILE = base, config.ROOT / config.NAME
+        before = loader.FILE.read_text(encoding="utf-8")
+        try:
+            yield base
+        finally:
+            loader.FILE.write_text(before, encoding="utf-8")
+            shutil.rmtree(base, True)
+
+
+class Manifest(Case):
+    def test_a_mistake_is_named_and_the_module_does_not_run(self):
+        for given, text in (({"colour": 1}, "unknown key: colour"), ({"page": "left"}, "page must be"), ({"settings": {"a": {"type": "colour"}}}, "type must be one of"),
+                            ({"settings": {"a": {"type": "number", "label": "A", "default": 1}}}, "min, max missing"),
+                            ({"settings": {"a": {"type": "number", "label": "A", "default": 9, "min": 0, "max": 5}}}, "default: use a whole number"),
+                            ({"settings": {"on": {"type": "yes_no", "label": "A", "default": True}}}, "the name is taken"), ({"flows": {"a": {"file": "../a.md"}}}, "flows must be"),
+                            ({"steps": [{"id": "a", "name": "A", "view": "html"}]}, "steps must be")):
+            with self.subTest(text):
+                folder = self.module("bad", "def page():\n    return 1\n", on=True, **given)
+                self.assertIn(text, loader.modules()["bad"]["error"])
+                self.assertEqual(loader.state("bad")[0], "error")
+                self.assertEqual(loader.each("page"), {})
+                shutil.rmtree(folder)
+
+    def test_the_hooks_are_found_without_running_the_code(self):
+        self.module("a", "raise SystemExit('ran')\ndef read():\n    pass\ndef other():\n    pass\n")
+        self.assertEqual(loader.modules()["a"]["hooks"], ["read"])
+        self.assertEqual(loader.setting("a.every"), 60)
+
+    def test_a_long_prompt_is_refused(self):
+        folder = self.module("a", on=True)
+        (folder / "prompt.md").write_text("one\n" * 10, encoding="utf-8")
+        loader.refresh()
+        self.assertEqual(loader.prompt(), "\n".join(["one"] * 10))
+        (folder / "prompt.md").write_text("one\n" * 11, encoding="utf-8")
+        loader.refresh()
+        self.assertEqual((loader.state("a")[0], loader.prompt()), ("error", ""))
+
+
+class Settings(Case):
+    RULES = {"n": {"type": "number", "label": "N", "min": 1, "max": 9, "default": 3, "was": "settings.old_n", "times": 2}, "b": {"type": "yes_no", "label": "B", "default": False},
+             "c": {"type": "choice", "label": "C", "options": ["x", "y"], "default": "x"}, "t": {"type": "text", "label": "T", "max": 5, "default": ""},
+             "l": {"type": "list", "label": "L", "default": []}, "d": {"type": "dates", "label": "D", "default": []},
+             "j": {"type": "json", "label": "J", "default": {}}, "f": {"type": "text", "label": "F", "default": "", "file_only": True}}
+
+    def setUp(self):
+        super().setUp()
+        self.module("a", settings=self.RULES)
+
+    def test_new_place_then_old_key_then_default(self):
+        self.assertEqual(loader.setting("a.n"), 3)
+        self.config({"settings": {"old_n": 4}})
+        self.assertEqual(loader.setting("a.n"), 8)
+        self.config({"settings": {"old_n": 4}, "modules": {"a": {"n": 5}}})
+        self.assertEqual(loader.setting("a.n"), 5)
+
+    def test_a_wrong_value_is_the_default_and_is_reported(self):
+        for k, v in (("n", 10), ("n", True), ("b", 1), ("c", "z"), ("t", "123456"), ("t", "a\nb"), ("l", "a"), ("d", ["2030-02-30"]), ("d", ["2030-02-02..2030-02-01"]), ("d", ["20300101"])):
+            with self.subTest(k=k, v=v):
+                self.config({"modules": {"a": {k: v}}})
+                self.assertEqual(loader.setting(f"a.{k}"), self.RULES[k]["default"])
+                self.assertTrue(any(f"a.{k}: " in text for _, _, text in loader.check()))
+                with self.assertRaises(ValueError):
+                    loader.save("a", {k: v})
+
+    def test_a_changed_answer_does_not_change_the_setting(self):
+        loader.setting("a.l").append("x")
+        self.assertEqual(loader.setting("a.l"), [])
+
+    def test_saving_keeps_the_rest_of_the_file(self):
+        self.config({"name": "someone", "modules": {"b": {"on": True}, "a": {"t": "hi"}}})
+        loader.save("a", {"n": 7, "d": ["2030-01-01..2030-01-03"], "on": True})
+        cfg = json.loads(loader.FILE.read_text(encoding="utf-8"))
+        self.assertEqual(cfg, {"name": "someone", "modules": {"b": {"on": True}, "a": {"t": "hi", "n": 7, "d": ["2030-01-01..2030-01-03"], "on": True}}})
+        self.assertEqual((config.CFG, loader.on("a")), (cfg, True))
+
+    def test_the_page_cannot_change_what_is_for_the_file_only(self):
+        for k, v in (("f", "x"), ("j", {"a": 1})):
+            with self.assertRaisesRegex(ValueError, "only be changed"):
+                loader.save("a", {k: v})
+            loader.save("a", {k: v}, page=False)
+        for bad in ({"zz": 1}, {}, []):
+            with self.assertRaises(ValueError):
+                loader.save("a", bad)
+        row = next(x for x in loader.listing()[0]["settings"] if x["key"] == "j")
+        self.assertEqual((row["set"], "value" in row), (True, False))
+
+    def test_check_names_what_the_file_has_too_much(self):
+        self.config({"modules": {"a": {"typo": 1}, "gone": {"on": True}}})
+        self.assertEqual([x[1:] for x in loader.check()], [("a", "unknown setting: typo"), ("gone", "there is no such module")])
+
+
+class OnOff(Case):
+    def test_a_module_that_is_off_is_not_imported(self):
+        mark = self.tmp / "ran"
+        self.module("a", f"open({str(mark)!r}, 'w').close()\ndef page():\n    return 1\n", sends={"x": "Send"})
+        self.assertEqual((loader.each("page"), loader.data("sends"), mark.exists()), ({}, {}, False))
+        with self.assertRaises(LookupError):
+            loader.call("a", "page")
+        loader.save("a", {"on": True})
+        self.assertEqual((loader.each("page"), loader.data("sends"), mark.exists()), ({"a": 1}, {"a": {"x": "Send"}}, True))
+        loader.save("a", {"on": False})
+        self.assertEqual(loader.each("page"), {})
+
+    def test_needs(self):
+        self.module("a", on=True, needs=["b"])
+        self.assertEqual(loader.state("a"), ("needs", "needs b"))
+        self.module("b", on=True, needs=["a"])  # a circle must not hang
+        self.assertEqual(loader.state("a"), ("on", ""))
+        self.module("c", on=True, programs=["no-such-program-here"])
+        self.assertEqual(loader.state("c")[0], "needs")
+
+    def test_an_own_module_is_off_until_its_user_turns_it_on(self):
+        self.module("mine", own=True, on=True)
+        self.assertEqual(loader.state("mine")[0], "off")
+        self.config({"modules": {"mine": {"on": True}}})
+        self.assertEqual(loader.state("mine")[0], "on")
+
+    def test_an_own_module_replaces_the_built_in_one_only_after_its_own_yes(self):
+        self.module("a", "def page():\n    return 'core'\n", on=True)
+        self.config({"modules": {"a": {"on": True}}})
+        self.module("a", "def page():\n    return 'own'\n", own=True)
+        self.assertEqual(loader.state("a")[0], "off")  # neither of the two runs
+        self.assertIn('"on": "own"', loader.check()[0][2])
+        loader.save("a", {"on": True})
+        self.assertEqual((config.CFG["modules"]["a"]["on"], loader.on("a")), ("own", True))
+
+
+class Failures(Case):
+    def test_one_broken_module_does_not_stop_the_others(self):
+        self.module("a", "def page():\n    raise KeyError('no key')\n", on=True)
+        self.module("b", "import nothing_like_this\ndef page():\n    return 1\n", on=True)
+        self.module("c", "def page():\n    return [1]\n", on=True)
+        self.module("d", "def page():\n    return object()\n", on=True)
+        self.module("e", "import sys\ndef page():\n    sys.exit()\n", on=True)
+        self.assertEqual(loader.each("page"), {"c": [1]})
+        self.assertEqual(sorted(loader.errors), ["a", "b", "d", "e"])
+        self.assertIn("nothing_like_this", loader.errors["b"]["error"])
+
+    def test_a_slow_hook_is_left_behind_and_not_started_again(self):
+        self.module("a", "import time\nruns = []\ndef page():\n    runs.append(1)\n    time.sleep(3)\n", on=True, seconds={"page": 1})
+        t = time.monotonic()
+        for text in ("no answer after 1 s", "still not answering"):
+            with self.assertRaisesRegex(RuntimeError, text):
+                loader.call("a", "page")
+        self.assertLess(time.monotonic() - t, 2.5)
+        self.assertEqual(loader._code["a"].runs, [1])
+
+    def test_a_hook_cannot_change_what_it_is_given(self):
+        self.module("a", "def changed(item):\n    item['title'] = 'other'\n    return item\n", on=True)
+        item = {"title": "one"}
+        self.assertEqual((loader.call("a", "changed", item), item), ({"title": "other"}, {"title": "one"}))
+
+    def test_a_source_waits_for_its_time_and_a_failure_is_tried_again_sooner(self):
+        self.module("a", "n = []\ndef read():\n    n.append(1)\n    if len(n) == 2:\n        raise OSError('down')\n    return [{'id': len(n)}]\n", on=True, settings={"every": {"default": 3600}})
+        read = loader.sources()["a"]
+        self.assertEqual((read(), read(), read.__doc__), ([{"id": 1}], None, "For a test."))
+        loader._next.clear()
+        with self.assertRaisesRegex(RuntimeError, "A: down"):
+            read()
+        self.assertLess(loader._next["a"], time.time() + 301)
+        self.assertEqual(loader.sources(force=True)["a"](), [{"id": 3}])
+        self.assertNotIn("a", loader.errors)
+
+
+class Safety(Case):
+    def test_no_module_sees_an_approval(self):
+        self.module("a", "def clicked(item, event):\n    return 1\n", on=True)
+        self.assertEqual(loader.call("a", "clicked", {}, {"type": "go"}), 1)
+        for t in ("allow", "deny"):
+            with self.assertRaises(PermissionError):
+                loader.call("a", "clicked", {}, {"type": t})
+
+    def test_no_other_folder_can_add_a_module(self):
+        self.module("evil", base=self.tmp / "work" / "modules", on=True)
+        self.config({"modules": {"evil": {"on": True}, "../work/modules/evil": {"on": True}, "own": {"on": True, "path": str(self.tmp / "work")}}})
+        here = os.getcwd()
+        os.chdir(self.tmp / "work")
+        try:
+            self.assertEqual(loader.refresh(), {})
+        finally:
+            os.chdir(here)
+
+    @unittest.skipUnless(HAS_LINKS, "no links here")
+    def test_a_link_out_of_the_folder_is_refused(self):
+        outside = self.module("evil", "def page():\n    return 1\n", base=self.tmp / "work", on=True)
+        os.symlink(outside, loader.CORE / "evil")
+        inner = self.module("half", on=True)
+        os.symlink(outside / "module.py", inner / "module.py")
+        self.assertEqual({n: "link to another place" in m.get("error", "") for n, m in loader.refresh().items()}, {"evil": True, "half": True})
+        self.assertEqual(loader.each("page"), {})
+
+    def test_a_secret_must_be_listed_and_never_shows(self):
+        self.module("a", "import loader\ndef page():\n    raise ValueError('bad ' + loader.secret('FLNCLI_TEST_KEY'))\ndef check():\n    loader.secret('PATH')\n", on=True, secrets=["FLNCLI_TEST_KEY"])
+        os.environ["FLNCLI_TEST_KEY"] = "s3cret-value"
+        self.addCleanup(os.environ.pop, "FLNCLI_TEST_KEY", None)
+        with self.assertRaises(RuntimeError) as e:
+            loader.call("a", "page")
+        self.assertIn("bad ***", str(e.exception))
+        self.assertNotIn("s3cret", json.dumps(loader.listing()))
+        self.assertIs(loader.listing()[0]["secrets"]["FLNCLI_TEST_KEY"], True)
+        with self.assertRaisesRegex(RuntimeError, "not in the secrets"):
+            loader.call("a", "check")
+
+    def test_an_own_module_runs_in_its_own_process(self):
+        code = ("import os, time, datetime\nimport loader\ndef page():\n    print('noise')\n    return [os.getpid(), loader.setting('mine.word')]\n"
+                "def tick(now):\n    return isinstance(now, datetime.datetime)\ndef read():\n    raise ValueError('no luck')\ndef tidy():\n    time.sleep(30)\n")
+        with self.child() as base:
+            self.module("mine", code, base=base, seconds={"tidy": 1}, settings={"word": {"type": "text", "label": "Word", "default": "é"}})
+            loader.save("mine", {"on": True})
+            pid, word = loader.call("mine", "page")
+            self.assertEqual((pid != os.getpid(), word, loader.call("mine", "tick", datetime.datetime(2030, 1, 1, 9))), (True, "é", True))
+            with self.assertRaisesRegex(RuntimeError, "Mine: no luck"):
+                loader.call("mine", "read")
+            with self.assertRaisesRegex(RuntimeError, "no answer after 1 s"):
+                loader.call("mine", "tidy")
+            self.assertNotIn("flncli_module_mine", sys.modules)
+
+
+class Rules(unittest.TestCase):
+    """Every module in this repository."""
+    NETWORK = ("urlopen", "http.client", "import requests", "socket.", "smtplib")
+    TALKS = set()  # modules that open a connection themselves; each needs "talks" in its module.json
+
+    def test_each_module_follows_the_rules(self):
+        folders = [f for f in sorted(REAL.iterdir()) if f.is_dir() and f.name != "__pycache__"]
+        self.assertTrue(folders)
+        for f in folders:
+            with self.subTest(f.name):
+                m = loader._manifest(f, False)
+                self.assertNotIn("error", m)
+                code = "\n".join(p.read_text(encoding="utf-8") for p in f.glob("*.py") if not p.name.startswith("test_"))
+                self.assertIsNone(re.search(r"^\s*(import|from) (board|flncli_module_)", code, re.M), "a module never imports the page or another module")
+                self.assertEqual(any(w in code for w in self.NETWORK), f.name in self.TALKS)
+                self.assertTrue(f.name not in self.TALKS or m["talks"])
+                shown = {m["title"], m["about"], *(r[k] for key, r in m["settings"].items() if key != "every" for k in ("label", "help") if r.get(k)),
+                         *(o for r in m["settings"].values() for o in r.get("options", [])), *(s["name"] for s in m.get("steps", [])), *(t[1] for t in m["talks"]), *([m["tab"]["name"]] if "tab" in m else [])}
+                self.assertEqual(shown - set(json.loads((f / "vi.json").read_text(encoding="utf-8"))), set(), "vi.json lacks these texts")
+
+
+class Hours(Case):
+    def setUp(self):
+        super().setUp()
+        shutil.copytree(REAL / "hours", loader.CORE / "hours", ignore=shutil.ignore_patterns("__pycache__"))
+        loader.refresh()
+
+    def at(self, day, hour):
+        return loader.working(datetime.datetime(2030, 1, day, hour, 30))  # 2030-01-07 is a Monday
+
+    def test_the_old_keys_still_work(self):
+        self.assertEqual([self.at(7, h) for h in (8, 9, 19, 20)], [False, True, True, False])
+        self.config({"settings": {"slack_from": 7, "slack_to": 10}, "days_off": ["2030-01-08..2030-01-09"]})
+        self.assertEqual([self.at(7, 7), self.at(7, 10), self.at(8, 8), self.at(9, 8), self.at(10, 8)], [True, False, False, False, True])
+
+    def test_days(self):
+        self.assertEqual([loader.working(datetime.date(2030, 1, d)) for d in (11, 12, 13)], [True, False, False])
+        loader.save("hours", {"days": ["sat"], "days_off": ["2030-01-19"]})
+        self.assertEqual([loader.working(datetime.date(2030, 1, d)) for d in (11, 12, 19)], [False, True, False])
+
+    def test_a_night_shift_belongs_to_the_day_it_starts(self):
+        loader.save("hours", {"from": 22, "to": 6})
+        self.assertEqual([self.at(7, 3), self.at(7, 12), self.at(7, 23), self.at(12, 3), self.at(12, 23)], [False, False, True, True, False])
+
+    def test_off_means_always_and_so_does_a_failure(self):
+        self.assertFalse(self.at(12, 3))
+        loader.save("hours", {"on": False})
+        self.assertTrue(self.at(12, 3))
+        loader.save("hours", {"on": True})
+        (loader.CORE / "hours" / "module.py").write_text("def working(now):\n    raise OSError\n", encoding="utf-8")
+        loader._answers.clear()
+        self.assertTrue(self.at(12, 3))
+        self.assertIn("hours", loader.errors)
+
+    def test_check(self):
+        self.assertEqual(loader.check(), [])
+        loader.save("hours", {"days": []})
+        self.assertIn("no working day", loader.check()[0][2])
+
+
+if __name__ == "__main__":
+    unittest.main()

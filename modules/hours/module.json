@@ -1,0 +1,13 @@
+{
+  "title": "Work hours",
+  "about": "Knows your working days and hours, so nothing is checked or offered in your free time.",
+  "icon": "clock",
+  "page": "overview",
+  "on": true,
+  "settings": {
+    "days": {"type": "list", "label": "Working days", "options": ["mon", "tue", "wed", "thu", "fri", "sat", "sun"], "default": ["mon", "tue", "wed", "thu", "fri"]},
+    "from": {"type": "number", "label": "Work starts at", "help": "The hour, 0 to 23.", "min": 0, "max": 23, "default": 9, "was": "settings.slack_from"},
+    "to": {"type": "number", "label": "Work ends at", "help": "The hour, 1 to 24. An end before the start is a night shift.", "min": 1, "max": 24, "default": 20, "was": "settings.slack_to"},
+    "days_off": {"type": "dates", "label": "Days off", "help": "One day, or the first and last day with two dots between them.", "default": [], "was": "days_off"}
+  }
+}

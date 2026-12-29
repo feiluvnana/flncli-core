@@ -1,0 +1,19 @@
+{
+  "Work hours": "Giờ làm việc",
+  "Knows your working days and hours, so nothing is checked or offered in your free time.": "Biết ngày và giờ làm việc của bạn, để không kiểm tra hay đề xuất gì trong thời gian nghỉ.",
+  "Working days": "Ngày làm việc",
+  "mon": "T2",
+  "tue": "T3",
+  "wed": "T4",
+  "thu": "T5",
+  "fri": "T6",
+  "sat": "T7",
+  "sun": "CN",
+  "Work starts at": "Giờ bắt đầu làm",
+  "The hour, 0 to 23.": "Giờ, từ 0 đến 23.",
+  "Work ends at": "Giờ kết thúc làm",
+  "The hour, 1 to 24. An end before the start is a night shift.": "Giờ, từ 1 đến 24. Kết thúc trước giờ bắt đầu nghĩa là ca đêm.",
+  "Days off": "Ngày nghỉ",
+  "One day, or the first and last day with two dots between them.": "Một ngày, hoặc ngày đầu và ngày cuối với hai dấu chấm ở giữa.",
+  "no working day is chosen, so nothing is checked by itself": "chưa chọn ngày làm việc nào, nên không có gì được tự kiểm tra"
+}
