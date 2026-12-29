@@ -19,6 +19,7 @@ import agents  # noqa: E402
 import board  # noqa: E402
 import config  # noqa: E402
 import practice  # noqa: E402
+import progress  # noqa: E402
 import stats  # noqa: E402
 import system  # noqa: E402
 import history  # noqa: E402
@@ -107,6 +108,38 @@ class Page(unittest.TestCase):
 
     def item(self, key):
         return next(i for i in self.call("/data")["items"] if i["key"] == key)
+
+    def test_what_runs_is_shown_until_it_ends(self):
+        """Sent, picked up, silent and off are told apart from real state. A check says which source is being read."""
+        at = lambda n: (datetime.datetime.now().astimezone() - datetime.timedelta(minutes=n)).isoformat(timespec="seconds")
+        sent = {"key": "RUN-0", "turn": "claude", "updated": at(3), "seen": 1, "inbox": [{"seq": 1, "type": "note", "at": at(9)}, {"seq": 2, "type": "note", "at": at(3)}]}
+        kind = lambda c, *a: (progress.of(c, *a) or {}).get("state")
+        self.assertEqual([kind(sent, True, False), kind(sent, False, True), kind(sent, False, False)], ["waiting", "waiting", "off"])
+        self.assertEqual(progress.of(sent, True, False)["since"], sent["inbox"][1]["at"])
+        read = {**sent, "seen": 2, "seen_at": at(2), "action": "Fix the total"}
+        self.assertEqual({k: progress.of(read, False, True)[k] for k in ("state", "since", "step")}, {"state": "working", "since": read["seen_at"], "step": "Fix the total"})
+        self.assertEqual([kind({**read, "seen_at": at(60), "updated": at(50)}, True, False), kind(read, False, False)], ["stopped", "off"])
+        self.assertEqual([kind({**read, "turn": "you"}, True, False), kind({**read, "stage": "done"}, True, False)], [None, None])
+        self.assertIn("answering", progress.of({**read, "key": "chat"}, True, False)["name"])
+        ask = {"inbox": [{"seq": 1, "type": "scan", "at": at(1), "mode": "all"}]}
+        states = [(progress.scan(n, t, l, b) or {}).get("state") for n, t, l, b in ((ask, [], True, False), (ask, [], False, False), ({}, [{"type": "scan"}], False, True), ({}, [{"type": "scan"}], True, False))]
+        self.assertEqual(states, ["waiting", "off", "working", None])
+        # the same on the page, from the click to the answer
+        board.wait([], 0.1)
+        flncli("board", "put", "RUN-1", given=json.dumps({"title": "Round the total", "stage": "review", "turn": "you", "action": "Read it"}))
+        self.assertIsNone(self.item("RUN-1")["running"])
+        board.LISTEN.unlink(missing_ok=True)
+        board.BUSY.unlink(missing_ok=True)
+        self.call("/act", {"type": "note", "key": "RUN-1", "text": "Round down"})
+        self.assertEqual(self.item("RUN-1")["running"]["state"], "off")
+        flncli("board", "wait", "RUN-1", "--seconds", "5")
+        self.assertEqual(self.item("RUN-1")["running"]["state"], "working")
+        flncli("board", "put", "RUN-1", given=json.dumps({"turn": "you", "action": "Look at it"}))
+        self.assertIsNone(self.item("RUN-1")["running"])
+        gh, steps = board.Github(), []
+        gh.look = lambda: steps.append(dict(gh.running))
+        gh.round()
+        self.assertEqual([(s["name"], bool(s["since"])) for s in steps] + [gh.running], [("Checking for new work", True), None])
 
     def test_nothing_is_lost_when_a_chat_dies(self):
         flncli("board", "put", "D-1", given=json.dumps({"title": "x", "stage": "candidate", "turn": "you", "now": "Half done"}))

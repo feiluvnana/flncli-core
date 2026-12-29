@@ -50,6 +50,7 @@ import history  # noqa: E402
 import improve  # noqa: E402
 import practice  # noqa: E402
 import pre  # noqa: E402
+import progress  # noqa: E402
 import recap  # noqa: E402
 import routine  # noqa: E402
 import same  # noqa: E402
@@ -457,6 +458,7 @@ class Github:
     def __init__(self):
         self.env, self.wake, self.seen = None, threading.Event(), {}
         self.fails, self.sources, self.ready, self.rows, self.slow, self.stuck, self.trouble = {}, {}, False, {}, {}, set(), ""
+        self.running = None
         self.allowed = {}  # {item: (mark of the text, when)}: what the user allowed to send, on the page
         self.data, self.error, self.at = {k: [] for k in ("open", "merged", "merged_on", "asked", "issues", "closed")}, None, None
 
@@ -528,9 +530,18 @@ class Github:
                           for n in d["asked"]["nodes"] if n]}
 
     def round(self):
+        """Check everything once. The page shows which source is being read, and since when."""
+        self.running = {"name": "Checking for new work", "since": now(), "step": ""}
+        try:
+            self.look()
+        finally:
+            self.running = None
+
+    def look(self):
         fresh, read, on = [], {}, config.setting("github_on")
         if on:
             try:
+                self.running["step"] = "GitHub"
                 self.data = self.read()
                 self.error, self.at = None, now()
                 slack.own = {x["url"] for x in self.data["open"]}
@@ -592,6 +603,8 @@ class Github:
 
     def changed(self, source, read_source, read):
         try:
+            if self.running:
+                self.running["step"] = "GitHub" if source == "github" else source
             now_ = self.limited(source, read_source, getattr(read_source, "seconds", 120))
             if now_ is None:  # not looked, so an earlier failure still stands
                 return []
@@ -951,13 +964,6 @@ def age(path):
         return float("inf")
 
 
-def minutes(at):
-    try:
-        return int((datetime.datetime.now().astimezone() - datetime.datetime.fromisoformat(at)).total_seconds() // 60)
-    except (TypeError, ValueError):
-        return 0
-
-
 def daily(items, gh):
     """A note for a stand-up or a daily report, from what is on the page. The user edits and sends it."""
     conf, day = config.CFG.get("daily", {}), datetime.date.today()
@@ -997,6 +1003,7 @@ def daily(items, gh):
 
 def snapshot(gh):
     prs, items, linked, broken = {p["ref"]: p for p in gh.data["open"]}, [], set(), []
+    listening, busy = age(LISTEN) < 10, age(BUSY) < 45 * 60
     for path in sorted(SD.glob("*.json")):
         c = load(path)
         if not c and path.name != "news.json" and path.exists() and time.time() - path.stat().st_mtime > 5:
@@ -1009,6 +1016,7 @@ def snapshot(gh):
         c["prs"] = [prs[r] for r in refs if r in prs]
         c.setdefault("turn", "you")
         c["unexplained"] = explain.gaps(c)
+        c["running"] = progress.of(c, listening, busy)
         for k in ("inbox", "explain"):  # the page gets the explanations together with the change
             c.pop(k, None)
         if c.get("send"):
@@ -1062,13 +1070,9 @@ def snapshot(gh):
         if c["later"] and c["later"] <= now():
             c["later"] = ""
     items.sort(key=lambda c: (not c.get("urgent"), bool(c.get("low")), str(c.get("due") or "9"), str(c.get("since") or "9")))
-    listening, busy = age(LISTEN) < 10, age(BUSY) < 45 * 60
-    for c in items:
-        if c.get("turn") == "claude" and listening and (n := minutes(c.get("updated"))) >= 45:
-            c["stuck"] = n
     chat = next((c for c in items if c["key"] == CHAT), {})
     items = [c for c in items if c["key"] != CHAT]
-    return {"items": items, "chat": {k: chat.get(k) for k in ("turn", "action", "updated", "stuck", "send", "question")}, "practice": practice.summary(), "ready": len(practice.ready()), "weak": practice.weak(),
+    return {"items": items, "chat": {k: chat.get(k) for k in ("turn", "action", "updated", "running", "send", "question")}, "check": gh.running, "scan": progress.scan(load(SD / "news.json"), progress.took(BUSY), listening, busy), "practice": practice.summary(), "ready": len(practice.ready()), "weak": practice.weak(),
             "flows": [{"id": k, "name": f["name"], "steps": f.get("steps"), "modes": f.get("modes") or []} for k, f in config.flows().items()], "listening": listening or busy, "busy": busy and not listening, "trouble": gh.trouble, "languages": config.setting("languages"), "settings": {k: config.setting(k) for k in config.SETTINGS},
             "agents": agents.installed(), "checks": {**{k: {} for k in gh.sources}, **gh.seen, **({"github": {"at": gh.at, "error": gh.error} if gh.error or gh.at else {}} if config.setting("github_on") else {})},
             "checklists": config.CFG.get("checklists", {}), "coming": routine.coming(), "project": str(config.ROOT), "learned": learned(), "lang": phrases(), "interface": config.setting("interface"), "interfaces": config.interfaces(), "locale": config.setting("interface"), "uses": list(stats.USES) if config.setting("usage_on") else [],
@@ -1540,6 +1544,7 @@ def taken(events):
     for key in {e["key"] for e in events if "key" in e}:
         with locked(key) as s:
             s.setdefault("open_from", min(e["seq"] for e in events if e.get("key") == key))  # unfinished until the item leaves the assistant
+            s["seen_at"] = now()
             s["seen"] = max([s.get("seen", 0), *(e["seq"] for e in events if e.get("key") == key)])
             s["inbox"] = s.get("inbox", [])[-50:] if not unread(s) else s["inbox"][-250:]
 
@@ -1558,7 +1563,7 @@ def brief(c):
     """An item for the assistant without what it does not need again: read events, marked answers, notes on the change."""
     c, start_ = copy.deepcopy(c), min(c.get("open_from", 9e9), c.get("seen", 0) + 1)
     events, notes = [e for e in c.pop("inbox", []) if e["seq"] >= start_], c.pop("explain", [])
-    for k in ("seq", "seen", "cseq", "was", "since", "open_from"):
+    for k in ("seq", "seen", "cseq", "was", "since", "open_from", "seen_at"):
         c.pop(k, None)
     ch = c.get("challenge") or {}
     ch["items"] = [{k: q[k] for k in ("id", "aspect", "verdict") if q.get(k)} for q in ch.get("items", [])]  # the page asks and marks them
@@ -1725,7 +1730,7 @@ def main():
             print("[" + ",\n".join(json.dumps(e, ensure_ascii=False) for e in new) + "]", flush=True)
             taken(new)
             if any("key" in e for e in new):
-                BUSY.write_text("")
+                BUSY.write_text(json.dumps([{k: e[k] for k in ("key", "type", "at", "mode") if k in e} for e in new if "key" in e]))
         elif a.cmd == "resume":
             today()
             resume()

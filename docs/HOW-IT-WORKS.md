@@ -204,6 +204,7 @@ The page can do everything that needs you: start, allow, refuse, answer, review,
 | `tidy.py`, `improve.py` | clean up old data, and what flncli could do better |
 | `lang/` | the page in other languages |
 | `recap.py`, `practice.py`, `stats.py` | what their names say |
+| `progress.py` | what runs right now, from real state: sent, being worked on, no news, or the assistant is off |
 | `system.py` | every difference between macOS, Windows and Linux |
 | `menubar.swift`, `tray.ps1` | the icon on macOS and Windows |
 | `assistant.md`, `flows/` | what the agent is told |
