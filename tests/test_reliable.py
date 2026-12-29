@@ -426,7 +426,16 @@ class Files(Clean):
             self.cli("put", "SLOW-1", given=json.dumps({"stage": "code", "repos": [{"dir": "/x", "base": "main"}]}))
         self.assertEqual(held, ["free"])
 
+    def test_the_first_line_of_the_mailbox_is_no_damage(self):
+        with board.locked("news") as s:  # whoever writes it first
+            s["inbox"] = []
+        self.assertEqual(board.load(SD / "news.json")["kind"], "news")
+        (SD / "news.json").write_text('{"key": "news", "inbox": []}')  # as 1.0.1 could leave it
+        self.round({})
+        self.assertFalse((SD / "archive" / "damaged").exists() and list((SD / "archive" / "damaged").glob("news-*")))
+
     def test_the_page_knows_when_the_terminal_was_closed(self):
+        board.LISTEN.unlink(missing_ok=True)
         dead = subprocess.Popen([sys.executable, "-c", ""])
         dead.wait()
         for pid, on in ((os.getpid(), True), (dead.pid, False), (None, True)):

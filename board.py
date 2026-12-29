@@ -152,6 +152,8 @@ def locked(key, by="flncli", act="", folder=None):
     path = (folder or SD) / f"{key}.json"
     with system.lock(SD / ".lock"):
         state = parse(path) if path.exists() else {"key": key}
+        if key == "news":  # flncli's own mailbox. Without its kind it would pass for a damaged item
+            state["kind"] = "news"
         before = copy.deepcopy(state)
         was, turn, later, since = state.get("stage"), state.get("turn"), state.get("later"), state.get("since")
         yield state
@@ -208,7 +210,7 @@ def load(path):
     """One item, or {} while it is being written or is not an item."""
     try:
         c = json.loads(path.read_text())
-        if not isinstance(c, dict) or "key" not in c or c.get("kind") != "news" and wrong(c) or old_practice(c):
+        if not isinstance(c, dict) or "key" not in c or c.get("kind") != "news" and path.name != "news.json" and wrong(c) or old_practice(c):
             return {}
         if c.get("stage") == "done" and c.get("action") == "Skipped":  # skipped before 1.0.1, which had no field for it
             c["skipped"] = True
