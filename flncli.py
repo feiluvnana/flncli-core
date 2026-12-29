@@ -64,6 +64,7 @@ def session(root, name):
 
 def check():
     """Test the setup. An agent runs this at the end of `flncli setup`."""
+    import board
     import config
     import loader
     import watch
@@ -92,9 +93,9 @@ def check():
                 rows = read()
                 wrong = watch.usable({k: r for k, r in (rows or {}).items() if not (isinstance(r, dict) and r.get("settled"))})[1]
                 line(not wrong, f"Source {name}", f"{len(wrong)} bad rows. {wrong[0]}" if wrong else "nothing to read now" if rows is None else f"{len(rows)} rows")
-            except Exception as e:  # any error in the user's own script
+            except (Exception, SystemExit) as e:  # any error in the user's own script
                 line(False, f"Source {name}", f"{type(e).__name__}: {str(e)[:200]}")
-    except Exception as e:
+    except (Exception, SystemExit) as e:
         line(False, "sources", f"{type(e).__name__}: {str(e)[:200]}")
     line(True, "Tools", ", ".join(n for n in loader.modules() if loader.on(n)) or "none is on")
     for ok, name, text in loader.check():
@@ -111,6 +112,8 @@ def check():
             line(True, "Lessons", f"{len(pre.sections())} with a condition")
         except ValueError as e:
             line(False, "Lessons", e)
+    for x in board.well():  # the same list as on the page
+        line(False, "Health", f"{x['what']}{f' (since {t[:16]})' if (t := x['since']) else ''}. {x['do']}")
     if (HOME / ".git").exists():
         git = lambda *a: subprocess.run(["git", "-C", str(HOME), *a], capture_output=True, text=True).stdout.split("\n")[:-1]
         note = [f"{len(n)} {t}" for n, t in ((git("status", "--porcelain"), "changed files not committed"), (git("log", "--oneline", "@{u}..HEAD"), "commits not pushed")) if n]
@@ -151,7 +154,7 @@ def main():
     try:
         import config
     except LookupError as e:
-        if cmd not in ("", "setup", "use") and not cmd.startswith("--"):
+        if cmd not in ("", "setup", "use") and not cmd.startswith("--") or "damaged" in str(e) and cmd != "use":  # who has a folder must not get a new one
             sys.exit(str(e))
         os.environ["FLNCLI_HOME"] = str(HOME / "flows" / "new")  # an empty setup, only to be able to start
         import config

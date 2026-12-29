@@ -35,10 +35,7 @@ def _now():
 
 
 def _load():
-    try:
-        return json.loads(STATE.read_text())
-    except (OSError, ValueError):
-        return {}
+    return system.stored(STATE)
 
 
 def _save(state):
@@ -242,7 +239,7 @@ def collect():
             reasons.append(text)
             new[_hash(key)] = now
     try:
-        learned = [x[2:].strip() for x in config.LEARNED.read_text().splitlines() if x.startswith("- ")]
+        learned = [x[2:].strip() for x in config.LEARNED.read_text(errors="replace").splitlines() if x.startswith("- ")]
     except OSError:
         learned = []
     known = set(state.get("learned", []))
