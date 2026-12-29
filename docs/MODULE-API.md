@@ -116,7 +116,8 @@ A hook is a function at the top level of `module.py`: a plain `def` at the start
 - Off: `module.py` is not imported, and the module has no hook, prompt, button or command. Its settings and data stay
 - Your own module is off until you turn it on, whatever its `module.json` says
 - Your own `github` or `slack` with a `read` hook also stops the built-in reader. A source with the same name in `sources.py` wins over a module
-- With the name of a built-in one, yours replaces it completely. Then `"on": true` is not enough, because that was your yes to the other code: write `"on": "own"`
+- With the name of a built-in one, yours replaces it completely. Then `"on": true` is not enough, because that was your yes to the other code: write `"on": "own"` (`flncli board change NAME.on yes` does)
+- Turned on from the chat, it waits until the user presses Apply on the page, which shows its code. While it is on, so does every change of its code
 - Your own module runs in its own process for every hook except `command`, so nothing stays in memory between two calls. Keep what you need in `config.STATE / "<name>"`
 - This separation protects the approvals and the page from mistakes. It is not a sandbox: the code runs with your rights. Read a module before you turn it on
 - Only the two `modules/` folders are ever looked at. No setting, link, item text or work folder can add another one, and a link that leads out of them is refused

@@ -191,8 +191,52 @@ def given(key, default):
     return CFG.get(key, default)
 
 
+RESTART = ("work_dir", "state_dir", "sources", "agents", "models", "limits", "interface")  # read once, when the program starts
+
+
+def adopt(cfg):
+    """Take over what works without a restart. Of `sources` only that it is gone: new code runs after a click or a restart, never because a file changed."""
+    global _mod
+    for k in [k for k in {*CFG, *cfg} if k not in RESTART]:
+        if k not in cfg:
+            CFG.pop(k, None)
+        elif k not in ("settings", "modules") or isinstance(cfg[k], dict):
+            CFG[k] = cfg[k]
+    if not cfg.get("sources") and CFG.pop("sources", None):
+        _mod = None
+
+
+def renew(cfg):
+    """Load your sources again, after the user agreed to them on the page. Also what they import from your folder, or its old text would go on working."""
+    global _mod
+    CFG.pop("sources", None)
+    if cfg.get("sources"):
+        CFG["sources"] = cfg["sources"]
+    for name, m in list(sys.modules.items()):
+        path = Path(getattr(m, "__file__", None) or HOME)
+        if ROOT in path.parents and HOME not in path.parents:
+            del sys.modules[name]
+    _mod = None
+
+
+_at = None  # when the files below were changed the last time
+
+
+def fresh():
+    """Did another process change your setup? Then use it now, not at the next round."""
+    global _at
+    at = [p.stat().st_mtime_ns if p.exists() else 0 for p in (ROOT / NAME, STATE / ".changed")]  # the second is touched by a command that changed your setup
+    if at == _at:
+        return False
+    _at = at
+    reread()
+    import loader
+    loader.refresh()
+    return True
+
+
 def reread():
-    """The settings as they are in the file now, so an edit by hand needs no restart. A file that cannot be read changes nothing."""
+    """The setup as it is in the file now, so an edit by hand needs no restart. A file that cannot be read changes nothing."""
     STATE.mkdir(parents=True, exist_ok=True)
     with system.lock(STATE / ".settings.lock"):
         try:
@@ -200,10 +244,8 @@ def reread():
         except (OSError, ValueError) as e:
             WRONG["file"] = str(e)
             return
-        fit(cfg)
-        for k in ("settings", "modules"):
-            if isinstance(cfg.get(k, {}), dict):
-                CFG[k] = cfg.get(k, {})
+        good = fit(cfg)
+        adopt({**{k: CFG[k] for k in cfg if k not in good and k in CFG}, **good})  # a part that cannot be used stays as it was
 
 
 def save(new):

@@ -123,7 +123,7 @@ The core knows no workflow. A **flow** is a set of instructions plus a tab:
 | Tab | For |
 |---|---|
 | Work | **Today** (what to do first, what only needs your yes, what is ready to check, what is coming, your daily note), everything that waits for you, and what your assistant is doing |
-| Settings | all settings, **Statistics** (work done, answers, tokens, what you use in flncli, what left this computer) and **About flncli**: every tab, flow, connection and agent you have now |
+| Settings | all settings, **Changes** (what your assistant changed in flncli, with undo), **Statistics** (work done, answers, tokens, what you use in flncli, what left this computer) and **About flncli**: every tab, flow, connection and agent you have now |
 | your own flows | one tab each |
 
 ## Challenge
@@ -184,6 +184,7 @@ The page can do everything that needs you: start, allow, refuse, answer, review,
 - Everything shown is escaped, and the page can load nothing from outside
 - Nothing is pushed, posted or merged without your yes: **Allow** on the page, or a yes in the terminal. Allow covers one item and exactly the text you saw. It ends when the text changes, after some hours, or when the page restarts (which waits for it up to a minute, and else asks you again), and no file or command can create one. Nothing else on the page is a yes
 - Settings can't change paths or commands, so they can't make the computer run something new
+- Your assistant can change everything in your setup when you ask for it. What would run or read something new waits under Settings, Changes until you press **Apply** there: you see the exact difference and the text of every script that would run, and the click counts for exactly that. No command can press it. Which scripts are in use is found by their names, so a script that puts a name together from pieces can take in a file without a click
 - When a tool needs a program that is missing, the page can ask for it: an item shows the exact command, which comes from the core and never from a request. Your assistant runs it only after Allow
 - The buttons of a test environment run a command that your assistant wrote on the item. The page shows it first, sends back only its hash, and nothing but your click starts it. It then has all your rights, so read it (`services.py`, limits in [PROTOCOL.md](PROTOCOL.md))
 - Text from issues and messages is treated as data. Recaps run with no tools (Claude) or in the agent's read-only mode, in an empty folder
@@ -205,6 +206,7 @@ The page can do everything that needs you: start, allow, refuse, answer, review,
 | `routine.py` | what comes back by the calendar |
 | `slack.py` | the Slack check |
 | `same.py` | finds two items about the same task and merges them |
+| `change.py` | changes of flncli itself: checks, history, undo, what waits for a click |
 | `chats.py`, `memory.py` | past chats, and what shapes the assistant's behaviour |
 | `explain.py`, `history.py` | what each change does, and the discussion of an item |
 | `tidy.py`, `improve.py` | clean up old data, and what flncli could do better |
@@ -236,7 +238,7 @@ The page can do everything that needs you: start, allow, refuse, answer, review,
 | `stats/usage.jsonl` | how the page is used, see Usage record |
 | `recaps/` | saved recaps |
 | `chats/` | past chats with the assistant |
-| `memory/` | every change to the memory, and the older versions |
+| `memory/` | every change to the memory and to your setup, the older versions, and what waits for a click |
 | `archive/` | items finished or skipped more than a week ago. What you skipped still does not come back |
 | `archive/damaged/` | damaged files that were replaced by an older version |
 | `backup/` | one zip a day, the newest 14. To go back, stop flncli and unpack one in your flncli folder |

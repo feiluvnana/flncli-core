@@ -23,6 +23,8 @@ Also settle the languages and the default agent. Slack without a script needs Cl
 
 ## 3. Write the setup
 
+Use `flncli board setup` to see what there is, `flncli board change` for `flncli.json` and `flncli board write` for files (`docs/EXTEND.md`, "Change something from the chat"). They check each value, and each change can be undone. A wish such as "I am off next Monday" is one command: do it, say it in one line, don't ask back. What runs something new waits until the user presses Apply on the page: tell them it is there.
+
 | File | Content |
 |---|---|
 | `flncli.json` | `work_dir`, `flows`, `sources`, `commands`, `settings` (fields in the core's README) |
@@ -41,4 +43,4 @@ Also settle the languages and the default agent. Slack without a script needs Cl
 
 ## 4. Prove it works
 
-Run `flncli check` and fix every `FIX` line. Run `flncli web`, then tell the user in a few lines: what is set up, what is not connected yet, and how to start: `flncli`. They can run `flncli setup` again at any time, and see everything in Settings, "About flncli".
+Say what still waits for a click under Settings, Changes. Run `flncli check` and fix every `FIX` line. Run `flncli web`, then tell the user in a few lines: what is set up, what is not connected yet, and how to start: `flncli`. They can run `flncli setup` again at any time, and see everything in Settings, "About flncli".

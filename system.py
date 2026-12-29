@@ -74,7 +74,7 @@ def save(path, text):
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(f".{path.name}.{os.getpid()}.{threading.get_ident()}.part")
     try:
-        with open(tmp, "w") as f:
+        with open(tmp, "wb" if isinstance(text, bytes) else "w") as f:  # bytes: exactly these, also the line ends on Windows
             f.write(text)
             f.flush()
             _sync(f.fileno())

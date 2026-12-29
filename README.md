@@ -53,7 +53,7 @@ Never copy core code into your folder. `flncli check` warns when the core has ch
 
 ## flncli.json
 
-Your agent writes it. `{}` is enough to start.
+Your agent writes it, with `flncli board change`. `{}` is enough to start. To change something, say it in the chat; Settings, Changes shows it and can undo it.
 
 | Field | Meaning |
 |---|---|

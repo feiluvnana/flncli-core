@@ -24,6 +24,10 @@ An agent needs one skill: running shell commands. All text is UTF-8, all data is
 | `flncli board sent KEY "what"` | write down what left this computer. Removes `send`. An item that only waited for this goes to `turn: "others"` by itself; with more to do on it, `put` `turn: "claude"` again |
 | `flncli board restart [--now]` | start the page again. A yes on the page lives only in its memory, so this waits up to a minute until it is used, and else refuses. `--now` restarts anyway: then the page asks the user for the yes again |
 | `flncli board learn "line"` | a lasting wish of the user, given to every new chat |
+| `flncli board setup [PATH]` | what can be changed in flncli itself, with its value now. With `PATH` what is allowed |
+| `flncli board change PATH VALUE --why "…"` | change it. `--add`, `--remove`, `--entry` for lists, `--file` for several at once. `ok`, or `waits` when the user must press Apply first ([EXTEND.md](EXTEND.md)) |
+| `flncli board write FILE --why "…" < text` | create or replace a file of the setup |
+| `flncli board changes`, `flncli board undo [ID …]` | every change with its reason, and back |
 | `flncli board text RULE < text` | check a text against `text_rules` in `flncli.json` |
 | `flncli run <small\|normal\|strong> "..."` | one job in a separate chat |
 

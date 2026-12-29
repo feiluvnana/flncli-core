@@ -15,6 +15,7 @@
   flncli board history KEY             what was said and done, in short
   flncli board sent KEY "what"         write down what left this computer after the user said yes
   flncli board repair KEY              an item whose file is damaged: take its newest readable version from the backups
+  flncli board setup | change | write | changes | undo   change flncli itself, see change.py and docs/EXTEND.md
 
 State: <state_dir>/<KEY>.json. The page listens on 127.0.0.1 only and checks Host and a
 key that only your browser gets. GitHub is only read.
@@ -56,6 +57,7 @@ import improve  # noqa: E402
 import loader  # noqa: E402
 import memory  # noqa: E402
 import challenge  # noqa: E402
+import change  # noqa: E402
 import pre  # noqa: E402
 import progress  # noqa: E402
 import recap  # noqa: E402
@@ -1213,6 +1215,8 @@ def menu_loop(port, gh, links):
     path, last, code, at = SD / ".menu-state", None, "", 0
     while True:
         try:
+            if config.fresh():
+                gh.wake.set()
             if code not in links.codes or time.time() - at > 60:
                 code, at = links.new(), time.time()
             snap = snapshot(gh)
@@ -1562,6 +1566,7 @@ def _snapshot(gh, at, leave):
         items.append(c)
     at[0] = ""
     items += broken
+    items += [{"key": f"change:{x['id']}", "title": x["what"], "stage": "action", "turn": "you", "action": "Apply this change to flncli, or say no", "short": "Allow a change", "why": x["why"], "since": x["at"], "auto": True, "change": x} for x in change.waiting()]
     taken, asks = hidden(items), {p["url"] for p in gh.data["asked"]}
     items += [{"key": p["ref"], "title": p["title"], "url": p["url"], "stage": "ready", "turn": p["turn"],
                "action": p["action"], "why": p.get("why", ""), "prs": [p], "auto": True, "since": p["since"] if p["action"] == "Waiting for review" else p["at"], "recap": recap.get(p["ref"])} for r, p in prs.items() if r not in linked and r not in leave]
@@ -1700,7 +1705,7 @@ def handler(port, links, gh, owner):
             if self.path == "/chats" and self.allowed():
                 return self.send(200, json.dumps(chats.sessions(), ensure_ascii=False))
             if self.path == "/memory" and self.allowed():
-                return self.send(200, json.dumps({**memory.listing(), "history": memory.history()}, ensure_ascii=False))
+                return self.send(200, json.dumps({**memory.listing(), "history": [x for x in change.listing() if x["id"] != "setup" or ".md" in x["file"]]}, ensure_ascii=False))
             if self.path.startswith("/history?") and self.allowed():
                 c = load(SD / f"{key}.json") if KEY_RE.match(key := self.path[9:]) else {}
                 return self.send(200, json.dumps(history.read(c) if c else [], ensure_ascii=False))
@@ -1723,7 +1728,11 @@ def handler(port, links, gh, owner):
                     return self.send(400, json.dumps({"error": str(e)[:300]}))
             if self.path == f"/health?{owner}" and self.allowed(False):  # for `flncli check`
                 return self.send(200, json.dumps(health.now(gh), ensure_ascii=False))
+            if self.path == "/changes" and self.allowed():
+                return self.send(200, json.dumps(change.listing(), ensure_ascii=False))
             if self.path == "/data" and self.allowed():
+                if config.fresh():
+                    gh.wake.set()
                 snap = snapshot(gh)
                 for c in snap["items"]:
                     if c.get("services"):  # only the page gets the state and the output
@@ -1748,7 +1757,7 @@ def handler(port, links, gh, owner):
                 except ValueError as e:
                     return self.send(400, json.dumps({"error": str(e)[:300]}))
             self.send(403 if url.path in ("/", "/data", "/diff", "/stats", "/about", "/daily", "/allowed", "/history", "/chats", "/chat",
-                                          "/memory", "/memory/entry") else 404, "{}")
+                                          "/memory", "/memory/entry", "/changes") else 404, "{}")
 
         def do_POST(self):
             size = self.headers.get("Content-Length") or "0"
@@ -1768,7 +1777,7 @@ def handler(port, links, gh, owner):
                 b = json.loads(body)
                 if not isinstance(b, dict):
                     raise ValueError("send one JSON object")
-                if b.get("type") in ("restart", "stop", "assistant", "module", "install", "service_run", "service_stop", "flow_on", "flow_off", "flow_run", "flow_step", "flow_always") and not self.own_page():
+                if b.get("type") in ("restart", "stop", "assistant", "module", "install", "service_run", "service_stop", "flow_on", "flow_off", "flow_run", "flow_step", "flow_always", "change_apply", "change_no", "change_undo") and not self.own_page():
                     return self.send(403, json.dumps({"error": "only this page can do it"}))
                 if (part := PARTS.get(b.get("type"))) and not loader.has(part):
                     raise ValueError(OFF)
@@ -1847,6 +1856,15 @@ def handler(port, links, gh, owner):
                     text = said(b.get("text"))
                     return self.send(200, json.dumps(memory.ask(text, str(b.get("id") or ""), str(b.get("action") or ""),
                                                                 lambda guide: ask_agent(gh, CHAT, text, guide=guide))))
+                if b.get("type") == "change_apply":  # only here a change that runs something new gets its yes, for exactly what the page showed
+                    got = change.apply(b.get("id"), b.get("mark"))
+                    gh.wake.set()
+                    return self.send(200, json.dumps(got))
+                if b.get("type") == "change_no":
+                    change.refuse(b.get("id"))
+                    return self.send(200, "{}")
+                if b.get("type") == "change_undo":
+                    return self.send(200, json.dumps(change.undo([str(b["change"])])))
                 if b.get("type") == "memory_undo":
                     memory.undo(str(b.get("change", "")))
                     return self.send(200, "{}")
@@ -2104,7 +2122,7 @@ def say(text, words):
 
 def version():
     """Changes when the program or the setup changed, so an old page is replaced at the next start."""
-    h = hashlib.sha1(json.dumps({k: v for k, v in config.CFG.items() if k not in ("settings", "modules")}, sort_keys=True).encode())  # a switch on the page must not replace it: what the user allowed is only in its memory
+    h = hashlib.sha1(json.dumps({k: v for k, v in config.CFG.items() if k in config.RESTART}, sort_keys=True).encode())  # what works at once must not replace it: what the user allowed is only in its memory
     for f in [*sorted(HERE.parent.glob("*.py")), *(f for x in ("*.py", "module.json") for f in sorted((HERE.parent / "modules").rglob(x))), HERE.with_name("agents.json"), config.ROOT / str(config.CFG.get("sources", "-"))]:
         if f.is_file():
             h.update(f.read_bytes())
@@ -2431,14 +2449,22 @@ def news():
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("cmd", choices=["start", "stop", "restart", "serve", "put", "wait", "show", "list", "news", "sent", "learn", "today", "resume", "pre", "text", "explain", "allowed", "tokens", "usage", "said", "reply", "history", "offers", "repair", "workflow"])
+    ap.add_argument("cmd", choices=["start", "stop", "restart", "serve", "put", "wait", "show", "list", "news", "sent", "learn", "today", "resume", "pre", "text", "explain", "allowed", "tokens", "usage", "said", "reply", "history", "offers", "repair", "workflow", *change.COMMANDS])
     ap.add_argument("--file", help="read the input from this file instead of standard input")
     ap.add_argument("args", nargs="*")
     ap.add_argument("--all", action="store_true", help="show: also what was read, marked and explained before")
     ap.add_argument("--seconds", type=int, default=0, help="wait: give up after this long and print []")
     ap.add_argument("--port", type=int, default=8770)
     ap.add_argument("--now", action="store_true", help="restart: also when a yes of the user is not used yet. That yes is lost")
-    a = ap.parse_args()
+    for k, text in {"why": "why, in the words of the user", "what": "what it is, in plain words of the user's language", "add": "one more entry of a list", "entry": "the entry of a list to change"}.items():
+        ap.add_argument(f"--{k}", default="" if k in ("why", "what") else None, help=f"change, write: {text}")
+    ap.add_argument("--remove", nargs="?", const=True, help="change: take an entry or the whole value out. write: put the file into the archive")
+    a = ap.parse_intermixed_args() if sys.argv[1:2] and sys.argv[1] in change.COMMANDS else ap.parse_args()  # there an option may stand between two words
+    if a.cmd in change.COMMANDS:
+        try:
+            return print(change.command(a.cmd, a.args, a))
+        except ValueError as e:
+            sys.exit(f"Error: {e}")
     need = {"put": 1, "show": 1, "sent": 2, "learn": 1, "pre": 1, "text": 1, "explain": 1, "allowed": 1, "said": 2, "reply": 1, "history": 1, "repair": 1}.get(a.cmd, 0)
     if len(a.args) != need and a.cmd != "workflow" and not (a.cmd == "said" and len(a.args) == 3 or a.cmd == "wait" and len(a.args) == 1):
         ap.error(f"{a.cmd} takes {need} arguments")
@@ -2631,16 +2657,17 @@ def main():
                 s["checks"] = [x for x in s.get("checks", []) if not str(x.get("id", "")).startswith("pre-")] + found
             for x in found:
                 print(f"{'ok ' if x['ok'] else 'LOOK'}  {x['name']}{': ' if x['note'] else ''}{x['note']}")
-            for change in seen_:
-                for x in pre.lessons(change):
+            for diff_ in seen_:
+                for x in pre.lessons(diff_):
                     print(f"\n## Lesson: {x['title']} (because of {x['why']})\n{x['text']}")
         elif a.cmd == "news":
             news()
         elif a.cmd == "learn":
-            text = learned().rstrip() + f"\n- {' '.join(a.args[0].split())}\n"
+            line = " ".join(a.args[0].split())
+            text = learned().rstrip() + f"\n- {line}\n"
             if len(text) > config.LEARNED_MAX:
                 raise ValueError(f"{config.LEARNED} is full. Merge or remove old lines first")
-            system.save(config.LEARNED, text.lstrip())
+            change.make([{"file": config.LEARNED.name, "text": text.lstrip()}], "A lasting wish of the user", f"Remember: {line}")
             print("ok")
         elif a.cmd == "sent":
             key, what = a.args
