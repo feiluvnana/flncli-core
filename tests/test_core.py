@@ -312,6 +312,23 @@ class Page(unittest.TestCase):
         put("SN-2", skipped=None)  # the user asked for it
         self.assertEqual(self.item("SN-2")["group"], "candidate")
 
+    def test_a_skipped_request_about_the_users_own_pr_does_not_block_the_pr(self):
+        put = lambda key, **c: flncli("board", "put", key, given=json.dumps({"title": "Fix the build", "stage": "action", "turn": "you", "action": "Look", **c}))
+        put("SO-1", **{"from": "Slack", "url": "https://github.com/example/shop/pull/72"})
+        self.call("/act", {"type": "close", "key": "SO-1", "how": "skipped"})
+        with self.assertRaisesRegex(AssertionError, "skipped this as SO-1"):
+            put("SO-2", url="https://github.com/example/shop/pull/72")
+        put("SO-2", pr=["example/shop#72"])
+        self.assertEqual(self.item("SO-2")["group"], "you")
+
+    def test_working_on_a_note_does_not_keep_the_item(self):
+        put = lambda **c: flncli("board", "put", "BK-1", given=json.dumps(c))
+        put(title="Texts", stage="action", turn="you", action="Read them")
+        self.call("/act", {"type": "note", "key": "BK-1", "text": "Is the second one right?"})
+        put(turn="claude", action="Working on it")
+        flncli("board", "reply", "BK-1", given="Yes")
+        self.assertEqual([self.item("BK-1").get(k) for k in ("turn", "action", "back")], ["you", "Read them", None])
+
     def test_a_note_that_was_read_and_forgotten_is_named(self):
         flncli("board", "put", "FG-1", given=json.dumps({"title": "Good to know", "stage": "action", "turn": "you", "action": "Read it", "fyi": True}))
         self.call("/act", {"type": "note", "key": "FG-1", "text": "Is it still true?"})

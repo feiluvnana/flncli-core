@@ -125,7 +125,7 @@ class Pages(unittest.TestCase):
     def test_the_settings_tab_counts_what_does_not_work(self):
         count = "return[mods().find(m=>m.id==='settings').count(),mods().find(m=>m.id==='settings').home()]"
         self.assertEqual(run(count, off("slack")), [0, "overview"])
-        bad = [module("github", failed={"hook": "read", "error": "x"}), module("slack", "needs"), module("tracker", "error", own=True)]
+        bad = [module("github", failed={"hook": "read", "error": "x"}), module("slack", "needs", why="needs the program claude"), module("memory", "needs", why="needs chat"), module("tracker", "error", own=True)]
         self.assertEqual(run(count, bad, checks={"github": {"error": "x"}, "tickets": {"error": "x"}}), [4, "modules"])
 
     def test_an_item_is_not_stuck_at_a_challenge_that_is_off(self):
@@ -156,6 +156,18 @@ class Pages(unittest.TestCase):
         self.assertEqual([k for k in keys(modules) if k.split(".")[0] in ("notify", "github")], ["github.on", "notify.on"])
         self.assertNotRegex(modules, r'data-mset="notify.on"[^>]*checked')
         self.assertRegex(modules, r'data-mset="slack.on"[^>]*checked')
+
+    def test_a_message_that_waits_for_a_yes_stays_without_the_chat(self):
+        chat = {"key": "chat", "kind": "chat", "title": "Chat", "stage": "action", "turn": "you", "action": "Read", "tally": {"total": 0}, "send": {"do": "Reply", "to": "Mai", "text": "Hello there"}}
+        page, asked = run("sel='chat';await pullTalk();return[detail(),[sel,...asked]]", off("chat"), items=[chat])
+        self.assertIn("Hello there", page)
+        self.assertRegex(page, r'id="allow"|data-allow')
+        self.assertEqual(asked[0], "chat")
+        self.assertNotIn("/chats", asked)
+
+    def test_a_suggestion_never_wipes_what_was_typed(self):
+        say = "What I must do today"
+        self.assertEqual(run(f"return['','  ','what i must','Call Mai\\n'].map(t=>filled(t,{json.dumps(say)}))", ALL), [say, say, say, f"Call Mai\n{say}"])
 
     def test_what_is_off_is_not_asked_for(self):
         code = "const got={};for(const k of ['chat','chat:c1','memory','mem:x','challenge','quiz:W-1','today']){sel=k;asked.length=0;DN=null;await pullTalk();await pullDaily();got[k]=[sel,asked.map(p=>p.split('?')[0])]}return got"

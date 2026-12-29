@@ -1824,7 +1824,7 @@ def main():
             if patch.get("challenge") and off:
                 del patch["challenge"]
             twin = None if (SD / f"{a.args[0]}.json").exists() else same.find({**patch, "key": a.args[0]}, [load(p) for p in SD.glob("*.json")])
-            if twin and groups.group(twin) == "skipped" and "skipped" not in patch:
+            if twin and groups.group(twin) == "skipped" and "skipped" not in patch and not (twin.get("from") == "Slack" and patch.get("pr")):  # who skips a request about their own PR does not skip the PR
                 raise ValueError(f'nothing saved. The user skipped this as {twin["key"]}, so it stays away. Only when the user asks for it again, put it there with "skipped": null')
             with locked(a.args[0], "agent") as s:
                 if s.get("stage") == "done" and s.get("action") == "Skipped":
@@ -1852,7 +1852,8 @@ def main():
                         raise ValueError('nothing saved. The user skipped this, so it stays away. Only when the user asks for it again, send "skipped": null as well')
                     merged.pop("skipped", None)
                 if patch.get("turn"):
-                    merged.pop("back", None)  # the assistant decided whose turn it is
+                    if patch["turn"] != "claude":  # "I work on it" is no answer to the note yet: `board reply` still gives the item back
+                        merged.pop("back", None)
                     if patch["turn"] != "others" and "waits_for" not in patch:
                         merged.pop("waits_for", None)
                 if re.fullmatch(r"\d{4}-\d\d-\d\d", str(patch.get("later") or "")):
