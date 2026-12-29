@@ -25,7 +25,7 @@ def log(kind, **more):
 # What the page may report as used: the name in board.html and what it is. A name that is not here or in EVENTS is never written, so no text of the user can get in
 USES = {
     "view:today": "Today", "view:item": "A task", "view:code": "Code changes", "view:asked": "A review request", "view:quiz": "Challenge",
-    "view:chat": "Chat", "view:memory": "Memory", "view:overview": "Overview", "view:stats": "Statistics", "view:modules": "Tools", "view:about": "About flncli",
+    "view:chat": "Chat", "view:memory": "Memory", "view:workflows": "Workflows", "view:overview": "Overview", "view:stats": "Statistics", "view:modules": "Tools", "view:about": "About flncli",
     "allow": "Allow a text to be sent", "deny": "Don't send a text", "reply": "Answer your assistant's question", "asknote": "Tell your assistant what to do",
     "skip": "Skip a review", "skipwhy": "Say why a suggestion was skipped", "skipall": "Skip all suggested tasks", "give": "Give a review or a task to your assistant", "pick": "Start a suggested task", "close": "Close or skip a task", "reopen": "Put a task back",
     "later": "Put a task off", "dueday": "Set a due day", "nudge": "Answer a reminder", "todo": "Tick a step that came up", "skiptodo": "Skip a step that came up", "addtask": "Add a task", "rev": "Accept or refuse a code change",
@@ -40,7 +40,9 @@ USES = {
     "fold:mod": "Open a tool", "fold:before": "Open the draft before", "fold:tried": "Open the steps that were tried", "fold:passed": "Open the checks that passed",
     "fold:set": "Open a settings part", "fold:mem": "Open a memory change", "fold:about": "Open a part of About",
     "k": "Open something from a list", "mod": "Change the tab", "link": "Open a link", "fill": "Take a suggested text", "csave": "Save a comment", "ccancel": "Cancel a comment", "un": "Delete a comment",
-    "do": "Start or stop the assistant or flncli", "svc": "Start or stop a test environment", "pastmore": "Show more past chats"}
+    "do": "Start or stop the assistant or flncli", "svc": "Start or stop a test environment", "pastmore": "Show more past chats",
+    "wfon": "Turn a workflow on", "wfoff": "Turn a workflow off", "wfrun": "Start a workflow", "wfstep": "Go on with a step of a workflow", "wfalways": "Allow a step of a workflow every time", "wffix": "Let the assistant correct a workflow",
+    "fold:wff": "Open a file of a workflow", "fold:wfr": "Open what a run did", "fold:wfs": "Open what a step asks"}
 
 
 LENGTHS = ("0", "1-20", "21-100", "101-400", "400+")  # all that is ever known about a text
