@@ -117,6 +117,8 @@ class Page(unittest.TestCase):
         for part in ("Why it is worth doing", "If nobody does it", "Against it", "LINKS = {}", 'id="pick"'):
             self.assertIn(part, page)
         self.assertNotIn("<b>Customers</b>", page)
+        self.assertNotIn("an older reason", self.draw(worth=YES, why="an older reason"))  # the judgement replaces it
+        self.assertIn("an older reason", self.draw(why="an older reason"))
         self.assertIn("It repairs itself", self.draw(stage="done", turn="done", group="dropped", dropped=True, worth=NO))
 
     def test_a_skip_asks_why_in_one_click(self):
