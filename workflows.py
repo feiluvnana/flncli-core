@@ -5,6 +5,7 @@ One folder for each: <your flncli folder>/workflows/<id>/workflow.json, with its
 What makes the computer run something needs one click of the user on the page: `turn_on`. The click is kept as a signed line with the hash of
 exactly what was shown: the definition and every file in its folder. When one letter of it changes, the yes is over.
 """
+import copy
 import datetime
 import difflib
 import hashlib
@@ -17,6 +18,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+import warnings
 from pathlib import Path
 
 import config
@@ -25,7 +27,7 @@ import services
 import system
 
 DIR, FILE = config.ROOT / "workflows", "workflow.json"
-GRANTS, KEY = config.STATE / ".grants.json", config.STATE / ".grant-key"
+GRANTS, KEY, YES = config.STATE / ".grants.json", config.STATE / ".grant-key", config.STATE / "runs" / "yes"
 ID = re.compile(r"[a-z][a-z0-9-]{0,39}")
 STEP = re.compile(r"[a-z][a-z0-9_]{0,29}")
 HOLE = re.compile(r"\{\{|\}\}|\{([a-z][\w-]*(?:\.[\w-]+)?)\}")  # {name}, {step.name}. {{ and }} are the signs themselves
@@ -139,12 +141,12 @@ def _line(v, most=200):
     return isinstance(v, str) and bool(v.strip()) and len(v) <= most and "\n" not in v and not services.unseen(v)
 
 
-def _when(d, bad):
+def _when(d, bad, warn):
     if not isinstance(d.get("when", []), list):
         return bad.append('when must be a list such as [{"at": "weekdays 09:00"}]')
     need = [x["id"] for x in d.get("inputs") or [] if isinstance(x, dict) and "id" in x and "default" not in x]
     for n, (kind, w) in enumerate(triggers(d), 1):
-        name = f"when {n}: "
+        name, was = f"when {n}: ", len(bad)
         if not kind:
             bad.append(name + 'needs one of at, news, file or after, such as {"at": "last workday 14:00"}')
             continue
@@ -173,13 +175,37 @@ def _when(d, bad):
             bad.append(name + 'file is a full path, such as "~/Inbox/*.csv"')
         elif kind == "after" and (not isinstance(w["after"], str) or not ID.fullmatch(w["after"])):
             bad.append(name + "after is the name of another workflow")
+        if kind == "at" and len(bad) == was and not coming({"when": [w]}, days=800):
+            bad.append(f"{name}{w['at']} never comes. Is the day in the past, or not in any month?")
+        elif kind == "at" and (m := re.search(r"\bday (29|30|31)\b", w["at"])):
+            warn.append(f'{name}not every month has a day {m[1]}. "last workday" fits every month')
 
 
-def _condition(c, ready, bad, name):
+def _circle(id_, d):
+    """`after` that leads back to itself would start for ever. An unknown name would never start."""
+    known, now, met = ids(), [w["after"] for k, w in triggers(d) if k == "after"], set()
+    if lost := [x for x in now if x not in known and x != id_]:
+        return f"after names the workflow {lost[0]}, which is not there{near(lost[0], known)}"
+    while now:
+        x = now.pop()
+        if x == id_:
+            return "it would start itself again and again: after leads back to this workflow"
+        if x not in met:
+            met.add(x)
+            try:
+                now += [w["after"] for k, w in triggers(read(DIR / x)) if k == "after"]
+            except ValueError:
+                pass
+    return ""
+
+
+def _condition(c, ready, bad, name, choices):
     if not isinstance(c, dict) or "value" not in c or len(tests := [t for t in TESTS if t in c]) != 1 or set(c) - {"value", *TESTS}:
         return bad.append(name + 'if must be such as {"value": "check.found", "is": "yes"}, with one of is, not, over, under')
     if c["value"] not in ready:
         bad.append(f"{name}if looks at {c['value']}, which no earlier step gives{near(c['value'], ready)}")
+    if tests[0] in ("is", "not") and c["value"] in choices and c[tests[0]] not in choices[c["value"]]:
+        bad.append(f"{name}if compares with {c[tests[0]]!r}, which is no answer there{near(c[tests[0]], choices[c['value']])}")
     if tests[0] in ("over", "under") and (isinstance(c[tests[0]], bool) or not isinstance(c[tests[0]], (int, float))):
         bad.append(f"{name}{tests[0]} needs a number")
 
@@ -209,13 +235,38 @@ def _run(s, where, bad, warn, name):
             bad.append(name + "shows is a list of files of this run that the user reads before the yes")
         if s.get("retry") and not s.get("safe"):
             bad.append(name + 'it sends something, so a second try could send it twice. Leave out retry, or say "safe": true when a repeat does no harm')
-    elif m := OUT.search(" ".join(run)):
+    for f in [] if "sends" in s else [f for x in run if not holes(x) and (f := where / x).is_file() and not f.is_symlink()]:
+        if m := OUT.search(f.read_text(errors="replace")):
+            warn.append(f'{name}{f.name} has "{m[0][:40]}", which looks as if it sends something. Then the step needs sends, so that the user is asked first')
+    if m := "sends" not in s and OUT.search(" ".join(run)):
         warn.append(f'{name}"{m[0][:40]}" looks as if it sends something out of this computer. Then it needs sends, so that the user is asked first')
     if (x := s.get("secrets")) is not None and (not isinstance(x, list) or not all(isinstance(i, str) and re.fullmatch(r"[A-Z][A-Z0-9_]*", i) for i in x)):
         bad.append(name + 'secrets is a list of names such as ["REPORT_TOKEN"]')
 
 
-def _step(s, n, d, where, ready, bad, warn):
+def _scripts(d, where, bad, warn):
+    """What a look at the scripts finds without running them."""
+    named = {x for s in d.get("steps") or [] if isinstance(s, dict) for x in s.get("secrets") or [] if isinstance(x, str)}
+    for f in files(where):
+        name, text = f.relative_to(where).as_posix(), f.read_text(errors="replace") if f.suffix in (".py", ".sh", ".js", ".mjs", ".rb", ".ps1") else ""
+        if f.suffix == ".py":
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")
+                try:
+                    compile(text, name, "exec")
+                except (SyntaxError, ValueError) as e:
+                    bad.append(f"{name}, line {getattr(e, 'lineno', '?')}: this is not valid Python: {getattr(e, 'msg', e)}")
+        elif f.suffix == ".sh" and (sh := shutil.which("bash") or shutil.which("sh")) and not system.WINDOWS:
+            p = subprocess.run([sh, "-n", str(f)], capture_output=True, text=True, timeout=10)
+            if p.returncode:
+                bad.append(f"{name}: this is not a valid shell script: {p.stderr.strip()[-200:]}")
+        for x in sorted(set(re.findall(r"""(?:environ(?:\.get)?\s*[\[(]\s*|getenv\(\s*|process\.env[.\[]\s*|\$\{?)["']?([A-Z][A-Z0-9_]*(?:TOKEN|SECRET|PASSWORD|API_KEY)\w*)""", text)) - named):
+            warn.append(f"{name} reads {x}. Name it in secrets of the step, or it is empty when the workflow starts by itself")
+        if m := re.search(r"\bnpx\s[^\n]*|[\w@/-]+@latest", text):
+            warn.append(f"{name}: {m[0][:60]!r} can be another program tomorrow. Name a fixed version")
+
+
+def _step(s, n, d, where, ready, bad, warn, choices):
     name = f"step {s.get('id') or n}: "
     kind = s.get("do")
     if kind not in KINDS:
@@ -225,7 +276,7 @@ def _step(s, n, d, where, ready, bad, warn):
     if not _line(s.get("name"), 80):
         bad.append(name + "name is one short line for the page")
     if "if" in s:
-        _condition(s["if"], ready, bad, name)
+        _condition(s["if"], ready, bad, name, choices)
     if unknown := sorted(set(holes({k: v for k, v in s.items() if k != "if"})) - ready):
         x = unknown[0]
         why = f"it comes from a step that is not before this one, or that does not say it in gives{near(x, ready)}" if "." in x else f"nothing gives it{near(x, ready)}"
@@ -291,12 +342,20 @@ def problems(d, where):
     if not isinstance(inputs, list) or not all(isinstance(x, dict) and STEP.fullmatch(str(x.get("id"))) and _line(x.get("label")) and isinstance(x.get("default", ""), str) and not set(x) - {"id", "label", "default"} for x in inputs):
         bad.append('inputs is a list such as [{"id": "place", "label": "Which place?", "default": "north"}]')
         inputs = []
-    _when({**d, "inputs": inputs}, bad)
+    _when({**d, "inputs": inputs}, bad, warn)
+    if where.parent == DIR and not bad and (x := _circle(where.name, d)):
+        bad.append(x)
     steps = d.get("steps")
     if not isinstance(steps, list) or not steps or len(steps) > MAX_STEPS or not all(isinstance(s, dict) for s in steps):
         bad.append(f"steps is a list of 1 to {MAX_STEPS} objects")
         return bad, warn
-    ready = {*TIMES, *PLACES, *(x["id"] for x in inputs), *(n for k, _ in triggers(d) for n in EVENT.get(k, ()))}
+    kinds = [k for k, _ in triggers(d)]
+    events = {n: k for k in EVENT for n in EVENT[k]}
+    ready = {*TIMES, *PLACES, *(x["id"] for x in inputs), *(n for n, k in events.items() if kinds and all(x == k for x in kinds))}
+    needs, choices = {}, {}  # what must hold so that a step was not left out
+    if some := sorted(n for n in set(holes(steps)) - ready if events.get(n) in kinds):
+        bad.append(f"{{{some[0]}}} comes only from a start by {events[some[0]]}, but the workflow starts in other ways too. Make it an input with a default, or make two workflows")
+        ready |= set(some)
     if unknown := sorted({n for x in inputs for n in holes(x.get("default", ""))} - {*TIMES}):
         bad.append(f"the default of an input can only use {', '.join('{' + t + '}' for t in TIMES)}, not {{{unknown[0]}}}")
     seen = set()
@@ -305,9 +364,22 @@ def problems(d, where):
         if not isinstance(id_, str) or not STEP.fullmatch(id_) or id_ in seen or id_ in ready:
             bad.append(f"step {n}: id must be its own short word of small letters, digits and _" + (f". {id_} is used already" if id_ in seen or id_ in ready else ""))
             continue
-        _step(s, n, d, where, ready, bad, warn)
+        _step(s, n, d, where, ready, bad, warn, choices)
+        c = s["if"] if isinstance(s.get("if"), dict) else {}
+        of = str(c.get("value", "")).partition(".")[0]
+        mine = ({json.dumps(c, sort_keys=True), of} if c else set()) | needs.get(of, set())
+        for x in sorted({h.partition(".")[0] for h in holes({k: v for k, v in s.items() if k != "if"}) if "." in h}):
+            if needs.get(x, set()) - mine:
+                bad.append(f"step {id_}: step {x} may be left out, and then its value is missing here. Give this step the same if as {x}, or an if on a value of {x}")
+        needs[id_] = mine - {of} | ({id_} if s.get("fails") == "skip" else set())
+        if isinstance(s.get("choices"), list):
+            choices[f"{id_}.choice"] = s["choices"]
         seen.add(id_)
         ready |= {f"{id_}.{x}" for x in s.get("gives") or [] if isinstance(x, str) and "/" not in x} | ({f"{id_}.choice"} if s.get("choices") else set()) | ({f"{id_}.text"} if s.get("do") == "write" or s.get("text") else set())
+    try:
+        _scripts(d, where, bad, warn)
+    except (ValueError, OSError, subprocess.SubprocessError):  # said above
+        pass
     return bad, warn
 
 
@@ -354,20 +426,23 @@ def said(w):
     return {"at": w.get("at"), "file": f"New file: {w.get('file')}", "after": f"After {w.get('after')}"}.get(kind, "?")
 
 
-def coming(d, now=None, days=62):
-    """When it starts next by the calendar, or ""."""
-    now, found = now or datetime.datetime.now(), []
+def coming(d, now=None, days=400, most=1):
+    """When it starts next by the calendar, the soonest first."""
+    now, found = now or datetime.datetime.now(), set()
     for kind, w in triggers(d):
         try:
             test, at = routine.parse(w["at"]) if kind == "at" else (None, None)
         except (ValueError, AttributeError, TypeError):
             continue
+        n_ = 0
         for n in range(days) if test else ():
             day = datetime.datetime.combine(now.date() + datetime.timedelta(days=n), at)
             if day > now and test(day.date()):
-                found.append(day)
-                break
-    return min(found).isoformat(timespec="minutes") if found else ""
+                found.add(day)
+                n_ += 1
+                if n_ == most:
+                    break
+    return [x.isoformat(timespec="minutes") for x in sorted(found)[:most]]
 
 
 # ---- what the user turned on
@@ -416,8 +491,19 @@ def turn_on(id_, shown):
         raise ValueError("this workflow changed. Read it again")
 
     def change(g):
-        g.update(on=[*[h for h in g["on"] if h != now], now][-5:], off=False, always={k: h for k, h in g["always"].items() if h == now})
+        g.update(at=datetime.datetime.now().astimezone().isoformat(timespec="seconds"), on=[*[h for h in g["on"] if h != now], now][-5:], off=False, always={k: h for k, h in g["always"].items() if h == now})
     _change(id_, change)
+    shutil.rmtree(YES / id_, ignore_errors=True)  # what the yes was for, to show later what changed since
+    for f in files(where):
+        (YES / id_ / f.relative_to(where)).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(f, YES / id_ / f.relative_to(where))
+
+
+def since(id_, where):
+    """What changed since the last yes, as a diff."""
+    texts = lambda top: {f.relative_to(top).as_posix(): f.read_text(errors="replace").splitlines() for f in files(top)} if top.is_dir() else {}
+    old, new = texts(YES / id_), texts(where)
+    return "\n".join(x for n in sorted({*old, *new}) for x in difflib.unified_diff(old.get(n, []), new.get(n, []), n, n, lineterm="", n=2))[:60_000] if old else ""
 
 
 def turn_off(id_):
@@ -447,7 +533,37 @@ def is_always(id_, step, hash_):
 
 # ---- for the page and the terminal
 
+CACHE, CHECKED = {}, {}
+
+
+def _stamp(f):
+    return (str(f), f.stat().st_mtime_ns, f.stat().st_size) if f.exists() else (str(f),)
+
+
+def checked(d, where):
+    """`problems`, asked again only when a file changed or a day passed: the runner asks every few seconds."""
+    marks = (datetime.date.today(), *map(_stamp, [*sorted(DIR.glob(f"*/{FILE}")), *files(where), *outside(d)]))
+    if CHECKED.get(where, ("",))[0] != marks:
+        CHECKED[where] = (marks, problems(d, where))
+    return CHECKED[where][1]
+
+
 def describe(id_, text=False):
+    """`_describe`, looked at again only when a file changed: the page asks every few seconds, and the checks start programs."""
+    try:
+        where = folder(id_)
+        marks = (datetime.datetime.now().strftime("%Y-%m-%d %H:%M"), *map(_stamp, [*sorted(DIR.glob(f"*/{FILE}")), GRANTS, *files(where), *outside(read(where))]))
+    except (ValueError, OSError):
+        return _describe(id_, text)
+    if text or CACHE.get(id_, ("",))[0] != marks:
+        out = _describe(id_, text)
+        if text:
+            return out
+        CACHE[id_] = (marks, out)
+    return copy.deepcopy(CACHE[id_][1])
+
+
+def _describe(id_, text=False):
     """One workflow as the page shows it. `text`: also what is in its files, because the user must be able to read it before the yes."""
     where, g = folder(id_), grants().get(id_, {})
     out = {"id": id_, "name": id_, "about": "", "when": [], "next": "", "steps": [], "bad": [], "warn": [], "hash": "", "on": "broken", "inputs": []}
@@ -460,7 +576,9 @@ def describe(id_, text=False):
     out.update(name=str(d.get("name") or id_), about=str(d.get("about") or ""), on="broken" if out["bad"] else "on" if out["hash"] in g.get("on", []) else "changed" if g.get("on") else "off" if g.get("off") else "new")
     if out["bad"]:
         return out
-    out.update(when=[said(w) for _, w in triggers(d)], next=coming(d) if out["on"] == "on" else "", inputs=[{**x, "default": fill(x.get("default", ""), times())} for x in asked(d)],
+    dates = coming(d, most=3)
+    out.update(when=[said(w) for _, w in triggers(d)], dates=dates, next=dates[0] if dates and out["on"] == "on" else "",
+               leaves=[{"step": s["id"], "do": s["sends"]["do"], "to": s["sends"]["to"]} for s in d["steps"] if s.get("sends")], asks=[s["name"] for s in d["steps"] if s["do"] == "you"], inputs=[{**x, "default": fill(x.get("default", ""), times())} for x in asked(d)],
                runs=any(s["do"] == "run" for s in d["steps"]))
     for s in d["steps"]:
         row = {k: s[k] for k in ("id", "name", "do", "if", "fails", "retry", "minutes", "how", "choices", "size", "safe", "gives", "until", "reads", "to") if k in s}
@@ -473,6 +591,7 @@ def describe(id_, text=False):
     if text:
         show = lambda f: f.read_text(errors="replace")[:60_000]
         out["files"] = [{"name": f.relative_to(where).as_posix(), "text": show(f)} for f in files(where)] + [{"name": p.as_posix(), "text": show(p)} for p in outside(d)]
+        out["changed"] = since(id_, where) if out["on"] == "changed" else ""
     return out
 
 

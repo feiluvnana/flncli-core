@@ -1125,7 +1125,7 @@ def flow_act(gh, b):
         workflows.turn_off(id_)
     elif kind == "flow_run":
         values = b.get("values") if isinstance(b.get("values"), dict) else {}
-        return gh.runner.start(id_, "you", {str(k): said(v) for k, v in values.items()}, once=str(b.get("hash") or ""))
+        return gh.runner.start(id_, "you", {str(k): said(v) for k, v in values.items()}, once=str(b.get("hash") or ""), trial=b.get("trial") is True)
     elif kind == "flow_always":
         workflows.always(id_, str(b.get("step")), str(b.get("hash")), b.get("yes") is not False)
     elif kind == "flow_step":
@@ -1372,7 +1372,7 @@ def snapshot(gh):
             "agents": agents.installed(), "checks": {**{k: {} for k in gh.sources}, **gh.seen, **({"github": {"at": gh.at, "error": gh.error} if gh.error or gh.at else {}} if config.setting("github_on") else {})},
             "modules": loader.listing(), "checklists": config.given("checklists", {}), "coming": routine.coming(), "project": str(config.ROOT), "learned": learned(), "lang": phrases(), "interface": config.setting("interface"), "interfaces": config.interfaces(), "locale": config.setting("interface"), "uses": list(stats.USES) if config.setting("usage_on") else [],
             "quizzes": [{**{k: v for k, v in c.items() if k != "challenge"}, "group": "done", "archived": True, "tally": stages.tally(c), "recap": recap.get(c["key"])} for c in put_away() is not None and quizzes and ARCHIVED["quizzes"] or []],
-            "workflows": runner.listing(), "asked": asked, "github_at": gh.at, "github_error": gh.error}
+            "workflows": runner.listing(gh.rows), "asked": asked, "github_at": gh.at, "github_error": gh.error}
 
 
 def handler(port, links, gh, owner):
