@@ -211,7 +211,7 @@ class Click(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        with mock.patch.object(board, "start", lambda port, start=board.start: start(8830)):  # the other file may run at the same moment
+        with mock.patch.object(board, "start", lambda port, start=board.start: start(int(os.environ.get("FLNCLI_TEST_PORT", 8830)))):  # the other file may run at the same moment
             test_core.Page.setUpClass.__func__(cls)
 
     def put(self, **x):
@@ -251,7 +251,7 @@ class Click(unittest.TestCase):
         second = pids(2)[1]
         test_core.flncli("board", "stop")  # and everything ends with flncli
         until(lambda: not alive(second))
-        self.assertEqual(json.loads(services.NOTE.read_text()), [])
+        until(lambda: json.loads(services.NOTE.read_text()) == [])  # the server writes it right after the process ended
 
 
 if __name__ == "__main__":
