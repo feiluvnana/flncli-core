@@ -56,7 +56,7 @@ class Page(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.url = f"http://127.0.0.1:{board.start(int(os.environ.get("FLNCLI_TEST_PORT", 8790)))}"
-        cls.token = board.page_key()  # how a browser gets it: test_enter.py
+        cls.token = board.page_key(int(cls.url.rsplit(":", 1)[1]))  # how a browser gets it: test_enter.py
 
     @classmethod
     def tearDownClass(cls):
@@ -831,7 +831,7 @@ class Parts(unittest.TestCase):
         port = page.server_address[1]
         page.RequestHandlerClass = board.handler(port, board.Links(), gh, "v")
         threading.Thread(target=page.serve_forever, daemon=True).start()
-        urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{port}/act", b'{"type": "nudge", "key": "me/p#1", "how": "skipped"}', {"X-Board-Token": board.page_key()}), timeout=20).close()
+        urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{port}/act", b'{"type": "nudge", "key": "me/p#1", "how": "skipped"}', {"X-Board-Token": board.page_key(port)}), timeout=20).close()
         page.shutdown(), page.server_close()
         self.assertEqual((see()["turn"], see()["stage"], see().get("nudge")), ("others", "ready", None))  # a skipped reminder leaves the PR open
         pr.update(turn="you", action="Approved. Merge it", decision="APPROVED")

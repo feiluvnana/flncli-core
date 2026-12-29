@@ -161,7 +161,7 @@ main .box>button.stp{width:100%;border:0;border-radius:0;background:none;text-al
 </style>
 </head>
 <body>
-<section id="locked"><h1>Open this page from flncli</h1><p>Use the flncli icon, or run this in a terminal:</p><pre class="code">flncli web</pre><p class="sub">Each browser needs this once. A link works one time and for five minutes, so that nobody else on this computer can read your work.</p></section>
+<section id="locked"><h1>Open this page from flncli</h1><p>Use the flncli icon, or run this in a terminal:</p><pre class="code">flncli web</pre><p>For another browser, run this and open the link that it prints:</p><pre class="code">flncli web --no-open</pre><p class="sub">Each browser needs this once. A link works one time and for five minutes, so that nobody else on this computer can read your work.</p></section>
 <header class="top"><h1><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.25 12a.75.75 0 0 1-.22.53l-2.75 2.75a.75.75 0 0 1-1.06-1.06L7.44 12 5.22 9.78a.75.75 0 1 1 1.06-1.06l2.75 2.75c.141.14.22.331.22.53Zm2 2a.75.75 0 0 0 0 1.5h5a.75.75 0 0 0 0-1.5h-5ZM0 4.75C0 3.784.784 3 1.75 3h20.5c.966 0 1.75.784 1.75 1.75v14.5A1.75 1.75 0 0 1 22.25 21H1.75A1.75 1.75 0 0 1 0 19.25Zm1.75-.25a.25.25 0 0 0-.25.25v14.5c0 .138.112.25.25.25h20.5a.25.25 0 0 0 .25-.25V4.75a.25.25 0 0 0-.25-.25Z"/></svg><span data-raw>flncli</span></h1><p class="stamp" id="ear"></p><p class="stamp" id="stamp" role="status"></p><div class="find"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10.68 11.74a6 6 0 0 1-7.922-8.982 6 6 0 0 1 8.982 7.922l3.04 3.04a.749.749 0 0 1-.326 1.275.749.749 0 0 1-.734-.215ZM11.5 7a4.499 4.499 0 1 0-8.997 0A4.499 4.499 0 0 0 11.5 7Z"/></svg><input id="find" type="search" aria-label="Filter" placeholder="Filter by title or number"></div></header>
 <div id="mods" role="navigation" aria-label="Pages"></div>
 <div id="tip" role="status"></div><div id="toast" role="status" aria-live="polite"></div>
@@ -169,10 +169,14 @@ main .box>button.stp{width:100%;border:0;border-radius:0;background:none;text-al
 <script>
 const START="__START__",$=id=>document.getElementById(id);
 // The key of this browser, sent with every request. localStorage belongs to this port only; a cookie would go to every other server on this computer
-let TOKEN="",ticket=new URLSearchParams(location.search||"").get("k");if(ticket!==null)history.replaceState(null,"",location.pathname+location.hash);
-const stored=()=>{try{return localStorage.getItem("flncli-key")||""}catch(e){return""}},lock=on=>document.body.classList[on?"add":"remove"]("locked");
+let KEY="",ticket=new URLSearchParams(location.search||"").get("k");if(ticket!==null)history.replaceState(null,"",location.pathname+location.hash);
+const stored=()=>{try{return localStorage.getItem("flncli-key")||""}catch(e){return""}},lock=on=>document.body.classList[on?"add":"remove"]("locked"),LOCKED=new Error("locked");
+// Another program can take the port while flncli is away. So the key only goes to a server that has just shown that it knows it: it signs a random number
+const sign=async(k,text)=>{const b=t=>new TextEncoder().encode(t),k2=await crypto.subtle.importKey("raw",b(k),{name:"HMAC",hash:"SHA-256"},false,["sign"]);return[...new Uint8Array(await crypto.subtle.sign("HMAC",k2,b(text)))].map(x=>x.toString(16).padStart(2,"0")).join("")};
+const proven=async()=>{if(!globalThis.crypto?.subtle)return true;const n=crypto.randomUUID(),r=await fetch("/prove?"+n),a=r.ok&&await r.text();for(const k of[KEY,stored()])if(k&&a===await sign(k,"prove:"+n)){KEY=k;return true}return false}; // another tab may have a newer key
+const call=async(p,o={})=>{if(KEY&&!await proven()){lock(true);throw LOCKED}return fetch(p,{...o,headers:{...o.headers,"X-Board-Token":KEY}})};
 const enter=async()=>{const c=ticket;ticket=null;if(c)try{const r=await fetch("/enter",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({code:c})});
-  if(r.ok){TOKEN=(await r.json()).key;try{localStorage.setItem("flncli-key",TOKEN)}catch(e){}return}}catch(e){ticket=c;throw e}TOKEN=stored()};
+  if(r.ok){KEY=(await r.json()).key;try{localStorage.setItem("flncli-key",KEY)}catch(e){}return}}catch(e){ticket=c;throw e}KEY=stored()};
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const link=(u,t)=>/^https?:\/\//.test(u||"")?`<a href="${esc(u)}" target="_blank" rel="noopener">${t===u?esc(t):inline1(t)}</a>`:inline(t);
 /* The icons are Octicons, https://github.com/primer/octicons
@@ -273,16 +277,16 @@ const keepFolds=()=>localStorage.setItem("folds",JSON.stringify(Object.fromEntri
 const LOC=()=>D?.locale||"en";
 let pulling=false;
 const pull=async()=>{const i=D?.items.find(x=>x.key===sel);if(!i?.repos||pulling||document.hidden)return;pulling=true;
- await Promise.all(i.repos.map(async(_,r)=>{try{const q=await fetch(`/diff?key=${encodeURIComponent(i.key)}&repo=${r}`,{headers:{"X-Board-Token":TOKEN}}),d=await q.json();if(d.text!=null){d.files=parse(d.text)}DF[i.key+":"+r]=d}catch(e){DF[i.key+":"+r]={error:e.message}}}));
+ await Promise.all(i.repos.map(async(_,r)=>{try{const q=await call(`/diff?key=${encodeURIComponent(i.key)}&repo=${r}`),d=await q.json();if(d.text!=null){d.files=parse(d.text)}DF[i.key+":"+r]=d}catch(e){DF[i.key+":"+r]={error:e.message}}}));
  const now=JSON.stringify(i.repos.map((_,r)=>{const d=DF[i.key+":"+r];return[d.text,d.error,d.explained]}));pulling=false;if(now!==lastDiff){lastDiff=now;draw(true)}};
 const todo=i=>i.stage==="done"?[]:(i.todo||[]).filter(t=>!t.done&&!t.skipped),must=i=>todo(i).filter(t=>!t.optional);
 const group=i=>i.group||(i.later?"later":turnOf(i));
 const turnOf=i=>i.stage==="candidate"?"candidate":i.stage==="done"?i.skipped?"skipped":"done":i.turn||"claude";
-const post=async b=>{try{$("stamp").innerHTML=`${SPIN} <span>Saving…</span>`;const r=await fetch("/act",{method:"POST",headers:{"Content-Type":"application/json","X-Board-Token":TOKEN},body:JSON.stringify(b)});
+const post=async b=>{try{$("stamp").innerHTML=`${SPIN} <span>Saving…</span>`;const r=await call("/act",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(b)});
   if(!r.ok)throw new Error((await r.json().catch(()=>({}))).error||r.status);const j=await r.json().catch(()=>0);msg="";await load();return j||true}
   catch(e){say(`Not saved: ${e.message}`,true);draw(true);return false}};
 // Which button or view was used, by name only. The server drops every name it does not know
-const used=what=>{if(D?.uses.includes(what))fetch("/act",{method:"POST",headers:{"Content-Type":"application/json","X-Board-Token":TOKEN},body:JSON.stringify({type:"used",what})}).catch(()=>{})};
+const used=what=>{if(D?.uses.includes(what))call("/act",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({type:"used",what})}).catch(()=>{})};
 let toastEnd=0;const say=(t,bad)=>{const b=$("toast");b.textContent=t;b.className=bad?"bad":"";b.style.display="block";localise(b);clearTimeout(toastEnd);toastEnd=setTimeout(()=>b.style.display="none",bad?8000:4000)};
 // A flow in flncli.json gets a tab by itself. For a special page, add one entry here. home: what opens first, list: the left side, count: the number on the tab
 // what runs right now. It turns only while something really runs: an assistant that is off or silent gets a warning sign
@@ -347,7 +351,7 @@ const modulePage=()=>{const place=m=>(ORDER.indexOf(m.name)+1)||99,bad=k=>!!D.ch
   ...tabs_.map(f=>row("flow:"+f.id,"pr",esc(f.name),"Your own tab. It is set up in flncli.json.",["pass","On"],go(f.id)))])}`};
 let AB=null;
 const modesOf=id=>{const m=D.flows.find(f=>f.id===id)?.modes||[];return Array.isArray(m)?m.map(x=>[x,""]):Object.entries(m)};
-const pullAbout=async()=>{try{const r=await fetch("/about",{headers:{"X-Board-Token":TOKEN}});if(r.ok){AB=await r.json();if(sel==="about")draw(true)}}catch(e){}};
+const pullAbout=async()=>{try{const r=await call("/about");if(r.ok){AB=await r.json();if(sel==="about")draw(true)}}catch(e){}};
 const TABS={work:"Everything that waits for you: PRs, tickets, messages and the work your assistant does. You review, test, allow and answer here.",chat:"Ask your assistant anything, about your work or not. Past chats are kept below.",challenge:"Questions about your tasks: the code, the business rules and the specification. They are optional, and none is asked again.",memory:"What shapes how your assistant works: lessons, flows, its own notes and skills. Ask it here to change them.",settings:"All settings, statistics of your work and tokens, and this page."};
 const tbl=(head,rows)=>`<table class="tbl"><tr>${head.map(h=>`<th>${h}</th>`).join("")}</tr>${rows.map(r=>`<tr>${r.map(c=>`<td>${c}</td>`).join("")}</tr>`).join("")}</table>`;
 const aboutPage=()=>{if(!AB)return `<h2>About flncli</h2><p class="sub">Reading…</p>`;
@@ -372,7 +376,7 @@ const mods=()=>[BUILTIN[0],...D.flows.filter(f=>f.id!=="work").map(f=>({id:f.id,
 const mod=()=>mods().find(m=>m.id!=="work"&&(sel===m.id||m.id==="settings"&&["overview","modules","about","stats"].includes(sel)||m.id==="chat"&&sel.startsWith("chat:")||m.id==="challenge"&&sel.startsWith("quiz:")||m.id==="memory"&&sel.startsWith("mem:")||D.items.find(i=>i.key===sel)?.kind===m.id))||BUILTIN[0];
 const PERIODS=[[7,"Last 7 days"],[30,"Last 30 days"],[0,"Since the start"]];
 let period=7,ST=null,metric="work";
-const pullStats=async()=>{try{const r=await fetch("/stats",{headers:{"X-Board-Token":TOKEN}});if(r.ok){const n=await r.text();if(n!==JSON.stringify(ST)){ST=JSON.parse(n);if(sel==="stats")draw(true)}}}catch(e){}};
+const pullStats=async()=>{try{const r=await call("/stats");if(r.ok){const n=await r.text();if(n!==JSON.stringify(ST)){ST=JSON.parse(n);if(sel==="stats")draw(true)}}}catch(e){}};
 const nice=n=>n>=1e6?(n/1e6).toFixed(1)+"M":n>=1e4?Math.round(n/1e3)+"k":n.toLocaleString("en");
 const usd=n=>n?"$"+n.toFixed(n<1?3:2):"–";
 const dayKey=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
@@ -494,7 +498,7 @@ const nameOf=i=>plain(i.recap?.["title:"+D.languages[0]]||i.title); // what the 
 const recapBox=(key,url,rc,on=true)=>{const l=D.languages[0],t=rc?.["recap:"+l],busy=rc?.busy?.includes("recap:"+l),can=url&&(D.items.find(i=>i.key===key)||D.asked.find(p=>"ask:"+p.ref===key))?.can_recap;if(!can&&!t&&!busy)return"";
  return fold((on?"plain:":"plain:in:")+key,"In plain words",(t?`<div data-raw>${md(t.replace(/^(Who and where|What it is|What was asked|What you must do|Decided|Still open|Deadline)$/gm,h=>`**${say1(h)}**`))}</div>`:`<p class="sub">A small model reads the page or thread behind the link and says what it is about. New work gets this by itself.</p>`)+(can?`<button class="sm" data-recap="recap" ${busy?"disabled":""}>${t?"Recap again":"Recap"}</button>`:"")+`${busy?busyLine("Reading"):""}`,on&&(!!t||!!busy))};
 // what you and your assistant said and did about this, the newest last
-const TALK={},get=async p=>{try{const r=await fetch(p,{headers:{"X-Board-Token":TOKEN}});return r.ok?await r.json():null}catch(e){return null}};
+const TALK={},get=async p=>{try{const r=await call(p);return r.ok?await r.json():null}catch(e){return null}};
 // A chat ends by itself after some hours of silence. One that waits for you, or that you are reading, stays on the page
 let CHATS=null,chatOpen="",chatN=20,MEM=null;const MEMT={};
 const nowChat=()=>{const c=CHATS?.[0];if(c&&(c.open||["you","claude"].includes(D.chat?.turn)))chatOpen=c.id;return c&&c.id===chatOpen?c.id:""};
@@ -535,7 +539,7 @@ const draftWord=k=>(drafts[k]||"").trim()?"Send my changes":"The draft is good";
 const draftBox=i=>{if(!i.draft||i.repos?.length)return"";const mine=i.stage==="code"&&i.turn==="you",k="draft:"+i.key;
  return (i.asked?`<div class="row"><b>You asked:</b> <div class="md" data-raw>${md(i.asked.text)}</div>${i.asked.draft&&i.asked.draft!==i.draft?`<details data-f="before:${esc(i.key)}" ${folds["before:"+i.key]?"open":""}><summary>The draft before</summary><div class="md" data-raw>${md(i.asked.draft)}</div></details>`:""}</div>`:"")+`<div class="two">${i.source?`<div><h3>Source</h3>${att(i.source,"source")}</div>`:""}<div><h3>Draft</h3>${att(i.draft,"draft")}</div></div>`+(mine?`<textarea id="dnote" data-d="${esc(k)}" rows="3" style="margin-top:12px" aria-label="What should change?" placeholder="What should change? Leave it empty when the draft is good">${esc(drafts[k])}</textarea><div class="btns"><button class="primary" id="dsend" data-draft>${draftWord(k)}</button></div>`:"")};
 // your edits stay until the note itself changes
-let DN=null,dnSig="";const pullDaily=async()=>{if(!works("daily")){DN=null;return}try{const r=await fetch("/daily",{headers:{"X-Board-Token":TOKEN}});if(r.ok){DN=(await r.json()).text;if(drafts.dailyOf!==DN){delete drafts.daily;drafts.dailyOf=DN}if(sel==="today"||D.items.find(i=>i.key===sel)?.note===true)draw(true)}}catch(e){}};
+let DN=null,dnSig="";const pullDaily=async()=>{if(!works("daily")){DN=null;return}try{const r=await call("/daily");if(r.ok){DN=(await r.json()).text;if(drafts.dailyOf!==DN){delete drafts.daily;drafts.dailyOf=DN}if(sel==="today"||D.items.find(i=>i.key===sel)?.note===true)draw(true)}}catch(e){}};
 const boxed=(icn,t,rows,n)=>`<div class="box"><div class="bh">${ic(icn)} <span>${t}</span> <span class="count">${n}</span></div>${rows}</div>`;
 const todayPage=()=>{const you=D.items.filter(i=>group(i)==="you"),first=you.find(i=>!i.auto)||you[0],others_=you.filter(i=>i!==first),yes=others_.filter(i=>i.send),check=others_.filter(i=>!i.send&&["code","test","review"].includes(i.stage)&&!i.nudge),rest=others_.filter(i=>!yes.includes(i)&&!check.includes(i)&&(i.urgent||i.nudge||i.due&&days(i.due)>=0)).slice(0,6),soon=you.filter(i=>i.due&&days(i.due)<0&&days(i.due)>=-21).map(i=>({day:i.due,time:"",title:nameOf(i),key:i.key,in:-days(i.due)}));
  const T=new Date(),asks=D.asked.filter(p=>!p.later),with_=D.items.filter(i=>group(i)==="claude").length,wait=D.items.filter(i=>group(i)==="others").length,coming=[...D.coming,...soon].sort((a,b)=>a.day.localeCompare(b.day)).slice(0,8),pick=D.items.filter(i=>group(i)==="candidate");
@@ -608,12 +612,12 @@ const localise=root=>{if(!D||!Object.keys(D.lang).length)return;
  while(w.nextNode()){const v=say1(w.currentNode.data);if(v!==w.currentNode.data)w.currentNode.data=v}
  for(const e of root.querySelectorAll("[placeholder],[title],[aria-label]"))for(const a of["placeholder","title","aria-label"]){const t=e.getAttribute(a),v=t&&say1(t);if(v&&v!==t)e.setAttribute(a,v)}};
 new MutationObserver((_,o)=>{o.disconnect();localise(document.body);o.observe(document.body,{childList:true,subtree:true})}).observe(document.body,{childList:true,subtree:true});
-const load=async()=>{try{if(ticket||!TOKEN)await enter();if(!TOKEN)return lock(true);const r=await fetch("/data",{headers:{"X-Board-Token":TOKEN}});
-  if(r.status===403){const k=stored();if(!k||k===TOKEN)return lock(true);TOKEN=k;return load()} // another tab may have a newer key
-  const d=await r.json();lock(false);if(d.start&&d.start!==START)return location.reload(); // flncli restarted, so this page may be an old one
+const load=async()=>{try{if(ticket||!KEY)await enter();if(!KEY)return lock(true);const r=await call("/data");
+  if(r.status===403)return lock(true);
+  const d=await r.json();lock(false);if(d.start&&d.start!==START&&stored()===KEY)return location.reload(); // flncli restarted, so this page may be an old one. Not when the browser keeps nothing: the key would be gone
   D=d;document.body.classList.remove("down");
   if(!sel)sel="today";draw();pull();pullTalk()}
-  catch(e){document.body.classList.add("down");if(!D)$("main").innerHTML="";$("stamp").textContent="flncli is not running. Double-click the flncli launcher to start it"}};
+  catch(e){if(e===LOCKED)return;document.body.classList.add("down");if(!D)$("main").innerHTML="";$("stamp").textContent="flncli is not running. Double-click the flncli launcher to start it"}};
 // which page is open, by kind only
 const qkey=()=>sel.replace(/^quiz:/,"");
 const inMem=k=>k==="memory"||k.startsWith("mem:");

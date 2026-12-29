@@ -885,17 +885,20 @@ def quiet():
     return a <= h < b if a < b else a != b and (h >= a or h < b)
 
 
-def page_key():
-    try:
-        return PAGEKEY.read_text()
-    except OSError:
+def page_key(port):
+    """The key of the browsers for the page on this port. Each port has its own, so a key that another program got on one opens nothing on the next."""
+    def kept():
+        with contextlib.suppress(OSError):
+            return PAGEKEY.read_text().strip()
+        return ""
+    if not (key := kept()):
         with system.lock(SD / ".lock"):  # two programs may ask at the same moment
-            if not PAGEKEY.exists():
-                part = PAGEKEY.with_name(PAGEKEY.name + ".part")
+            if not (key := kept()):  # also when the file is empty
+                key, part = secrets.token_urlsafe(24), PAGEKEY.with_name(PAGEKEY.name + ".part")
                 part.touch(0o600)
-                part.write_text(secrets.token_urlsafe(24))
+                part.write_text(key)
                 os.replace(part, PAGEKEY)
-        return PAGEKEY.read_text()
+    return hmac.new(key.encode(), f"browser:{port}".encode(), "sha256").hexdigest()
 
 
 class Links:
@@ -1186,11 +1189,14 @@ def handler(port, links, gh, owner):
     hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
 
     class H(http.server.BaseHTTPRequestHandler):
+        timeout = 20  # seconds for the next piece of a request. Without it, one that never comes holds a thread for ever
+
         def log_message(self, *a):
             pass
 
         def send(self, code, body, ctype="application/json", more=()):
             data = body.encode()
+            self.connection.settimeout(300)  # a slow reader gets more time than a slow request
             self.send_response(code)
             for k, v in (("Content-Type", f"{ctype}; charset=utf-8"), ("Content-Length", str(len(data))),
                          ("Cache-Control", "no-store"), ("X-Frame-Options", "DENY"),
@@ -1206,7 +1212,7 @@ def handler(port, links, gh, owner):
             if self.headers.get("Host") not in hosts:
                 return False
             got = self.headers.get("X-Board-Token") or ""
-            return not need_key or bool(got) and hmac.compare_digest(got.encode(), page_key().encode())
+            return not need_key or bool(got) and hmac.compare_digest(got.encode(), page_key(port).encode())
 
         def from_here(self):
             """The browser says that the request comes from a page of this address."""
@@ -1224,6 +1230,8 @@ def handler(port, links, gh, owner):
                 return None
             if self.path == f"/link?{owner}" and self.allowed(False):
                 return self.send(200, links.new(), "text/plain")
+            if self.allowed(False) and (m := re.fullmatch(r"/prove\?([0-9a-f-]{36})", self.path)):  # the page asks this before it sends the key
+                return self.send(200, hmac.new(page_key(port).encode(), f"prove:{m[1]}".encode(), "sha256").hexdigest(), "text/plain")
             if self.path.partition("?")[0] == "/" and self.allowed(False):  # everybody gets the empty page. It has no data, and gets some only with the key
                 html = HERE.with_name("board.html").read_text().replace("__START__", begun)
                 old = f"flncli{port}="  # the key was a cookie up to 1.0.0. It opens nothing now, and the browser may forget it
@@ -1243,8 +1251,8 @@ def handler(port, links, gh, owner):
             if self.path.startswith("/history?") and self.allowed():
                 c = load(SD / f"{key}.json") if KEY_RE.match(key := self.path[9:]) else {}
                 return self.send(200, json.dumps(history.read(c) if c else [], ensure_ascii=False))
-            if self.path.startswith("/allowed?") and self.allowed(False):  # only says yes or no, so `flncli board allowed` can ask
-                c = load(SD / f"{key}.json") if KEY_RE.match(key := self.path[9:]) else {}
+            if self.path.startswith(f"/allowed?{owner}&") and self.allowed(False):  # for `flncli board allowed`
+                c = load(SD / f"{key}.json") if KEY_RE.match(key := self.path.partition("&")[2]) else {}
                 return self.send(200, json.dumps({"mark": mark(c) if c and gh.allows(c) else ""}))
             if self.path == "/data" and self.allowed():
                 snap = snapshot(gh)
@@ -1280,15 +1288,17 @@ def handler(port, links, gh, owner):
             if self.path == "/enter" and self.allowed(False) and self.from_here():
                 try:
                     ok = links.use(str(json.loads(body)["code"]))
-                except (ValueError, KeyError, TypeError):
+                except (ValueError, KeyError, TypeError, RecursionError):
                     ok = False
-                return self.send(200, json.dumps({"key": page_key()})) if ok else self.send(403, "{}")
+                return self.send(200, json.dumps({"key": page_key(port)})) if ok else self.send(403, "{}")
             if self.path != "/act" or not self.allowed():
                 return self.send(403, "{}")
             if size > 400_000:
                 return self.send(400, json.dumps({"error": "too long"}))
             try:
                 b = json.loads(body)
+                if not isinstance(b, dict):
+                    raise ValueError("send one JSON object")
                 if b.get("type") in ("restart", "stop", "assistant", "module", "service_run", "service_stop") and not self.own_page():
                     return self.send(403, json.dumps({"error": "only this page can do it"}))
                 if (part := PARTS.get(b.get("type"))) and not loader.has(part):
@@ -1502,7 +1512,7 @@ def handler(port, links, gh, owner):
                 if b.get("how") == "skipped":
                     drop_news()
                 self.send(200, "{}")
-            except (ValueError, KeyError, TypeError, OSError, StopIteration) as e:
+            except (ValueError, KeyError, TypeError, OSError, StopIteration, RecursionError) as e:
                 self.send(400, json.dumps({"error": str(e)}))
 
     return H
@@ -1589,9 +1599,9 @@ def allowed(key):
         return None
     try:
         direct = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-        with direct.open(f"http://127.0.0.1:{page[0]}/allowed?{key}", timeout=5) as r:
+        with direct.open(f"http://127.0.0.1:{page[0]}/allowed?{PIDFILE.read_text().split()[1]}&{key}", timeout=5) as r:
             return c["send"] if json.loads(r.read(500)).get("mark") == mark(c) else None
-    except (OSError, ValueError, http.client.HTTPException):
+    except (OSError, ValueError, IndexError, http.client.HTTPException):
         return None
 
 
