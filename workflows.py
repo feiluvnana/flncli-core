@@ -39,7 +39,7 @@ ANY = {"id", "name", "do", "if"}
 FAILS = ("ask", "skip", "stop", "assistant")
 AUTO = {"retry", "minutes", "fails", "safe", "gives"}
 KINDS = {"run": {"run", "sends", "secrets", *AUTO}, "write": {"ask", "reads", "to", "size", *AUTO}, "assistant": {"job", "size", "gives", "file"},
-         "you": {"how", "choices", "text"}, "wait": {"until", "minutes"}}
+         "you": {"how", "choices", "text", "shows"}, "wait": {"until", "minutes"}}
 TESTS = ("is", "not", "over", "under")
 OUT = re.compile(r"\b(git\W+push|gh\W+(pr|issue|release)\W+(create|merge|comment|edit|close|upload)|curl\b.*(-X\W*(POST|PUT|PATCH|DELETE)|--data|-d\b|-F\b|-T\b|--upload)|rsync|scp|sendmail|rclone\W+(copy|sync|move)|aws\W+s3\W+(cp|sync|mv)|upload|publish|deploy)", re.I)
 
@@ -261,6 +261,8 @@ def _step(s, n, d, where, ready, bad, warn):
             bad.append(name + "how is a list of short lines")
         if "choices" in s and not (texts(s["choices"]) and 2 <= len(set(s["choices"])) == len(s["choices"]) <= 6):
             bad.append(name + "choices is a list of 2 to 6 different texts")
+        if not texts(s.get("shows", [])):
+            bad.append(name + 'shows is a list of files of this run that the page shows, such as ["summary.md"]')
         if "text" in s and not _line(s["text"]):
             bad.append(name + "text is the question above the field, one line")
     elif kind == "wait":

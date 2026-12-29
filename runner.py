@@ -761,7 +761,7 @@ def hand_back(key, step, values=None, why=None, again=False):
 
 class Quiet:
     """The parts of a Runner that need no page."""
-    inside, copy = Runner.inside, Runner.copy
+    inside, copy, values, text = Runner.inside, Runner.copy, Runner.values, Runner.text
 
 
 # ---- for the page
@@ -801,8 +801,14 @@ def now_step(c):
     r = load(c["key"])
     with contextlib.suppress(ValueError, KeyError):
         if r and (s := current(r, definition(c["key"]))):
-            x = r["steps"].get(s["id"]) or {}
-            return {"id": s["id"], "name": s["name"], "do": s["do"], "state": x.get("state", ""), "choices": s.get("choices") or [], "ask": s.get("text", "") if s["do"] == "you" else "", "out": x.get("out", ""), "hash": r["hash"]}
+            x, files = r["steps"].get(s["id"]) or {}, []
+            for n in s.get("shows", []) if s["do"] == "you" else ():
+                try:
+                    name = workflows.fill(n, Quiet().values(c["key"], r))
+                    files.append({"name": name, "text": Quiet().text(c["key"], name)[:20_000]})
+                except (ValueError, OSError) as e:
+                    files.append({"name": n, "text": "", "error": str(e)[:200]})
+            return {"files": files, "id": s["id"], "name": s["name"], "do": s["do"], "state": x.get("state", ""), "choices": s.get("choices") or [], "ask": s.get("text", "") if s["do"] == "you" else "", "out": x.get("out", ""), "hash": r["hash"]}
     return None
 
 

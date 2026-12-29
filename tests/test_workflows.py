@@ -314,6 +314,13 @@ class Run(Base):
         self.r.act(key, "look", "done", "bad", "too long")
         self.assertEqual(self.go(key)["how"], ["bad: too long"])
 
+    def test_the_user_reads_the_files_on_the_page(self):
+        self.make({**SAY, "gives": []}, {**LOOK, "how": [], "shows": ["a.md", "../run.json"]}, files={"count.py": "open('a.md','w').write('<b>hello')"})
+        self.on()
+        now = runner.now_step(self.go(self.r.start("report", "you")))
+        self.assertEqual((now["files"][0]["text"], now["files"][1]["text"]), ("<b>hello", ""))
+        self.assertIn("outside", now["files"][1]["error"])
+
     def test_write(self):
         self.make({"id": "w", "name": "W", "do": "write", "ask": "sum of {month}", "to": "out.md"})
         key = self.r.start("report", "you")
