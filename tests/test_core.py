@@ -28,6 +28,7 @@ import progress  # noqa: E402
 import stats  # noqa: E402
 import system  # noqa: E402
 import history  # noqa: E402
+import loader  # noqa: E402
 import memory  # noqa: E402
 import pre  # noqa: E402
 import ready  # noqa: E402
@@ -663,6 +664,12 @@ class Page(unittest.TestCase):
         self.assertEqual(board.PIDFILE.read_text(), page)
         self.assertEqual(board.allowed("Y-2")["text"], "Hello")
 
+    def test_only_the_page_asks_for_an_install(self):
+        self.assertRaisesRegex(urllib.error.HTTPError, "403", self.call, "/act", {"type": "install", "program": "gh"})
+        self.assertRaisesRegex(urllib.error.HTTPError, "403", self.click, {"type": "install", "program": "gh"}, origin="http://evil.example")
+        self.assertRaisesRegex(urllib.error.HTTPError, "400", self.click, {"type": "install", "program": "made-up", "text": "rm -rf ~", "command": "rm -rf ~"})
+        self.assertFalse((board.SD / "install-made-up.json").exists())
+
     def test_a_part_that_is_off_is_gone_but_an_approval_stays(self):
         base = ROOT / "modules"  # made-up modules of the user with the names of the parts. They are off until the user turns them on
         put = lambda key, **x: flncli("board", "put", key, given=json.dumps(x))
@@ -1096,6 +1103,30 @@ class Parts(unittest.TestCase):
         feed.write_text('<rss><channel><item><title>One</title><link>https://e.com/1</link></item><item><title>Bad</title><link>javascript:x</link></item></channel></rss><entry><title><![CDATA[Two & more]]></title><link href="https://e.com/2"/></entry>')
         self.assertEqual([r["title"] for r in ready._rss("News", feed.as_uri(), "note")().values()], ["One", "Two & more"])
         self.assertIsNone(ready._rss("News", feed.as_uri(), "note")())  # made anew each round, and still read only every 15 minutes
+
+    def test_an_install_waits_for_the_user(self):
+        gh, item = board.Github(), lambda: board.load(board.SD / "install-sentry.json")
+        self.addCleanup(lambda: (board.SD / "install-sentry.json").unlink(missing_ok=True))
+        with mock.patch.object(board.shutil, "which", return_value=None):
+            self.assertEqual(board.propose("sentry"), "install-sentry")
+            first = item()
+            self.assertEqual({k: first["send"][k] for k in ("do", "to", "text")}, {"do": "Install sentry", "to": "this computer", "text": loader.install("sentry")["command"]})
+            self.assertEqual((first["stage"], first["turn"], gh.allows(first)), ("action", "you", False))
+            board.propose("sentry")
+            self.assertEqual(item()["send"], first["send"])  # the same item, and a yes for it stays right
+            gh.allowed["install-sentry"] = (board.mark(first), time.time())
+            for change in ({"send": {**first["send"], "text": "rm -rf ~"}}, {"stage": "done", "turn": "done", "skipped": True}, {"send": None}):
+                with board.locked("install-sentry") as s:
+                    s.update(change)
+                board.propose("sentry")
+                now = item()
+                self.assertEqual((now["send"]["text"], now["stage"], now["turn"], "skipped" in now), (first["send"]["text"], "action", "you", False))
+                self.assertFalse(gh.allows(now))  # the yes was for the text before
+            with mock.patch.object(loader, "install", return_value={"about": "x", "command": ""}):
+                self.assertRaisesRegex(ValueError, "no command", board.propose, "sentry")
+        with mock.patch.object(board.shutil, "which", return_value="/bin/sentry"):
+            self.assertRaisesRegex(ValueError, "already installed", board.propose, "sentry")
+        self.assertRaisesRegex(ValueError, "no command", board.propose, "../x")
 
     def test_days_without_the_hours_module(self):
         with mock.patch.object(routine.loader, "setting", side_effect=LookupError("no such setting")):
