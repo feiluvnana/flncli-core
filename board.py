@@ -44,10 +44,12 @@ from pathlib import Path
 
 sys.dont_write_bytecode = True
 import agents  # noqa: E402
+import chats  # noqa: E402
 import config  # noqa: E402
 import explain  # noqa: E402
 import history  # noqa: E402
 import improve  # noqa: E402
+import memory  # noqa: E402
 import practice  # noqa: E402
 import pre  # noqa: E402
 import progress  # noqa: E402
@@ -235,6 +237,12 @@ def again(c, x):
     quiet, open_ = same.quiet(x), c.get("stage") in ("action", "candidate")
     seen = c.get("digest", "0") if quiet else "0"
     new = [r for r in x.get("refs", []) if float(r.get("ts", 1)) > float(seen)]
+    if not quiet and c.get("stage") not in ("done", "candidate") and not c.get("low") and (x.get("team") or x["kind"] == "choice" or c.get("named") and not x.get("named")):
+        signal(c, {**x, "kind": "choice" if x.get("team") else x["kind"]})  # it is written down, and what somebody asked the user by name stays the title
+        c["refs"] = [*c.get("refs", []), *(r for r in new if r not in c.get("refs", []))]
+        return
+    if x.get("named"):
+        c["named"] = True
     if c.get("stage") == "done":
         for k in ("skipped", "was", "closed_by", "later"):
             c.pop(k, None)
@@ -388,11 +396,11 @@ def unwanted(x, gone):
     """The user skipped it. A Slack thread comes back only when a new message there names the user."""
     about = {f"ask about {r}" for r in same.mains(x)} if x.get("kind") in same.SOURCES else set()
     if x.get("thread"):
-        return x["url"] in gone or not x.get("named") and bool({x["thread"], x["ref"], *about} & gone)
+        return bool(same.links(x) & gone) or not x.get("named") and bool({x["thread"], x["ref"], *about} & gone)
     if x.get("again"):  # the quiet line of a channel. Skipping the line mutes the channel, else each request in it is looked at on its own
         x["refs"] = [r for r in x.get("refs", []) if not {r.get("thread"), f"ask about {same.ref_of(r.get('pr'))}"} & gone]
         return x["ref"] in gone or not x["refs"]
-    return bool({x.get("key"), x.get("ref"), x.get("url"), *about} & gone)
+    return bool({x.get("key"), x.get("ref"), *same.links(x), *about} & gone)
 
 
 def answered(x, items):
@@ -444,7 +452,7 @@ def housekeeping():
             os.replace(f, SD / "archive" / f.name)
     part = path.with_suffix(".part")
     with zipfile.ZipFile(part, "w", zipfile.ZIP_DEFLATED, strict_timestamps=False) as z:
-        for f in [*SD.glob("*.json"), *(SD / "archive").glob("*.json"), *history.DIR.glob("*.jsonl"), practice.FILE, practice.PAST, stats.LOG, watch.FILE, config.LEARNED, config.ROOT / config.NAME]:
+        for f in [*SD.glob("*.json"), *(SD / "archive").glob("*.json"), *history.DIR.glob("*.jsonl"), *(SD / "chats").glob("*.jsonl"), *(SD / "memory").rglob("*.*"), practice.FILE, practice.PAST, stats.LOG, watch.FILE, config.LEARNED, config.ROOT / config.NAME]:
             if f.exists():
                 z.write(f, next((f"{n}{f.relative_to(d).as_posix()}" for n, d in (("", config.ROOT), ("state/", config.STATE)) if f.is_relative_to(d)), f.name))
     os.replace(part, path)
@@ -663,7 +671,7 @@ class Github:
                     again(s, x)
             elif x["kind"] in ("issue", "ask", "choice") and not (SD / f"{key}.json").exists():
                 with locked(key) as s:
-                    s.update(title=x["title"], url=x["url"], **files(x), **{k: x[k] for k in ("by", "note", "why") if x.get(k)}, **(
+                    s.update(title=x["title"], url=x["url"], **files(x), **{k: x[k] for k in ("by", "note", "why", "named") if x.get(k)}, **(
                         {"from": x["from"], "stage": "action", "turn": "you", "action": x["title"][:90],
                          **({"low": True, "why": "Your group was asked, and nobody by name"} if x.get("team") else {})} if x["kind"] == "ask" else
                         {"from": x["from"], "stage": "candidate", "turn": "you", "action": x["title"][:90]} if x["kind"] == "choice" else
@@ -691,11 +699,10 @@ class Github:
                     add_event(s, type="scan", mode=x.get("mode") or x["title"], does=x["title"])
                 routine.given(x)
                 continue
-            if c := same.find({**x, "key": ""}, [load(p) for p in SD.glob("*.json")]):
-                if c.get("stage") != "done":  # a reminder about work that is already on the page is a step of that work
-                    with locked(c["key"], act="todo") as s:
-                        s["todo"] = [*(t for t in s.get("todo") or [] if t.get("id") != routine.key(x)), {"id": routine.key(x), "text": x["title"], "day": x["day"], **({"url": x["url"]} if x.get("url") else {})}]
-                routine.given(x)  # and the work is over, so is its reminder
+            if c := same.find({**x, "key": ""}, [c for c in map(load, SD.glob("*.json")) if c.get("stage") != "done"]):
+                with locked(c["key"], act="todo") as s:  # a reminder about work that is open on the page is a step of that work
+                    s["todo"] = [*(t for t in s.get("todo") or [] if t.get("id") != routine.key(x)), {"id": routine.key(x), "text": x["title"], "day": x["day"], **({"url": x["url"]} if x.get("url") else {})}]
+                routine.given(x)
                 continue
             with locked(routine.key(x)) as s:
                 for k in ("later", "skipped", "was"):  # yesterday's skip was for yesterday
@@ -898,7 +905,7 @@ def learned():
         return ""
 
 
-def ask_agent(gh, key, text):
+def ask_agent(gh, key, text, **more):
     """The user wants the assistant to do something about any row, also one that has no item yet, or about nothing on the page: `chat`."""
     if key == CHAT and not (SD / f"{CHAT}.json").exists():
         with locked(CHAT) as s:
@@ -917,7 +924,7 @@ def ask_agent(gh, key, text):
             s["stage"] = "code"
         for k in ("later", "skipped"):
             s.pop(k, None)
-        add_event(s, type="note", text=text)
+        add_event(s, type="note", text=text, **more)
         s.update(turn="claude", action="Reading your message" if key == CHAT else "Doing what you asked")
     return key
 
@@ -1140,6 +1147,10 @@ def handler(port, token, gh, owner):
                 return self.send(200, json.dumps({**stats.summary(), "merged": gh.data.get("merged_on", [])}, ensure_ascii=False))
             if self.path == "/practice" and self.allowed():
                 return self.send(200, json.dumps(practice.past([x for p in SD.glob("*.json") if (x := load(p)).get("challenge")]), ensure_ascii=False))
+            if self.path == "/chats" and self.allowed():
+                return self.send(200, json.dumps(chats.sessions(), ensure_ascii=False))
+            if self.path == "/memory" and self.allowed():
+                return self.send(200, json.dumps({**memory.listing(), "history": memory.history()}, ensure_ascii=False))
             if self.path.startswith("/history?") and self.allowed():
                 c = load(SD / f"{key}.json") if KEY_RE.match(key := self.path[9:]) else {}
                 return self.send(200, json.dumps(history.read(c) if c else [], ensure_ascii=False))
@@ -1159,7 +1170,15 @@ def handler(port, token, gh, owner):
                     return self.send(200, json.dumps(diff(item["repos"][int(q["repo"][0])], item.get("explain") or []), ensure_ascii=False))
                 except (KeyError, IndexError, ValueError, OSError, subprocess.SubprocessError) as e:
                     return self.send(400, json.dumps({"error": str(e)[:300]}))
-            self.send(403 if url.path in ("/", "/data", "/diff", "/stats", "/about", "/daily", "/practice", "/allowed", "/history") else 404, "{}")
+            if url.path == "/chat" and self.allowed():
+                return self.send(200, json.dumps(chats.read(url.query), ensure_ascii=False))
+            if url.path == "/memory/entry" and self.allowed():
+                try:
+                    return self.send(200, json.dumps(memory.read(urllib.parse.parse_qs(url.query).get("id", [""])[0]), ensure_ascii=False))
+                except ValueError as e:
+                    return self.send(400, json.dumps({"error": str(e)[:300]}))
+            self.send(403 if url.path in ("/", "/data", "/diff", "/stats", "/about", "/daily", "/practice", "/allowed", "/history", "/chats", "/chat",
+                                          "/memory", "/memory/entry") else 404, "{}")
 
         def do_POST(self):
             size = int(self.headers.get("Content-Length") or 0)
@@ -1209,6 +1228,13 @@ def handler(port, token, gh, owner):
                     if not text:
                         raise ValueError("write what your assistant should do")
                     return self.send(200, json.dumps({"key": ask_agent(gh, str(b["key"]), text)}))
+                if b.get("type") == "memory_ask":  # the chat shows what the user wrote, the assistant also gets how to do it
+                    text = said(b.get("text"))
+                    return self.send(200, json.dumps(memory.ask(text, str(b.get("id") or ""), str(b.get("action") or ""),
+                                                                lambda guide: ask_agent(gh, CHAT, text, guide=guide))))
+                if b.get("type") == "memory_undo":
+                    memory.undo(str(b.get("change", "")))
+                    return self.send(200, "{}")
                 if b.get("type") == "review":
                     return self.send(200, json.dumps({"key": ask_agent(gh, str(b["key"]), REVIEW)}))
                 if b.get("type") == "skip":
@@ -1413,8 +1439,19 @@ def about():
 
 def phrases():
     """The page in the chosen language: {English: translation}. English needs no file."""
-    f = HERE.with_name("lang") / f"{config.setting('interface')}.json"
-    return json.loads(f.read_text(encoding="utf-8")) if f.exists() else {}
+    out = {}
+    for folder in (HERE.with_name("lang"), config.ROOT / "lang"):  # your own file can name your own steps and modes, and wins
+        f = folder / f"{config.setting('interface')}.json"
+        try:
+            own = json.loads(f.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            continue
+        except (OSError, ValueError):
+            if folder == HERE.with_name("lang"):
+                raise
+            continue  # a mistake in your own file must not stop the page
+        out.update({k: v for k, v in own.items() if isinstance(v, str)} if isinstance(own, dict) else {})
+    return out
 
 
 def say(text, words):

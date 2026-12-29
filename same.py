@@ -1,7 +1,8 @@
 """One item for one piece of work. Finds the item that a new signal is about, and the items that are about the same thing.
 
-What names a piece of work: its PR or issue, its ticket key, its Slack thread and its link. A PR that an item only mentions
-(in `refs`) is no match, because two different items can mention the same one.
+What names a piece of work: its PR or issue, its ticket key and its Slack thread. Another link (a board, a document, a folder)
+can belong to many tasks, so it only counts together with the same title. A PR that an item only mentions (in `refs`) is no
+match, because two different items can mention the same one.
 """
 import re
 
@@ -10,6 +11,7 @@ import slack
 LINK = re.compile(r"https://github\.com/([\w.-]+/[\w.-]+)/(?:pull|issues)/(\d+)")
 REF = re.compile(r"[\w.-]+/[\w.-]+#\d+")
 TICKET = re.compile(r"[A-Z][A-Z0-9_]*-\d+")
+ONE = ("draft", "send", "challenge", "question")  # an item has room for one of each
 SOURCES = ("issue", "ask", "choice")  # news of these kinds can become an item. The others are about a PR of the user
 
 
@@ -44,12 +46,23 @@ def threads(c):
 
 def ticket(c):
     """The ticket this item is: its key, or the end of its link."""
-    return next((t for t in (c.get("key"), c.get("ref"), (c.get("url") or "").rstrip("/").split("/")[-1]) if t and TICKET.fullmatch(t)), None)
+    return next((t for t in (c.get("key"), c.get("ref"), re.split(r"[?#]", c.get("url") or "")[0].rstrip("/").split("/")[-1]) if t and TICKET.fullmatch(t)), None)
+
+
+def links(c):
+    """Its own link and those of its news. One that can stand for many tasks comes with the title."""
+    rows = [x for x in (c, *c.get("signals", [])) if x.get("url")]
+    return {x["url"] if ref_of(x["url"]) or slack.thread_of(x["url"]) or ticket({"url": x["url"]}) else " ".join([x["url"], *(x.get("title") or "").lower().split()]) for x in rows}
 
 
 def names(c):
     """Everything that proves two things are the same work."""
-    return {*mains(c), *threads(c), *(s["url"] for s in c.get("signals", []) if s.get("url")), c.get("url"), ticket(c)} - {None, ""}
+    return {*mains(c), *threads(c), *links(c), ticket(c)} - {None, ""}
+
+
+def clash(c, d):
+    """Both have a text of their own where an item has room for one, so folding would lose one of them."""
+    return any(c.get(k) and d.get(k) and c[k] != d[k] for k in ONE)
 
 
 def real(c):
@@ -79,9 +92,29 @@ def pairs(items):
     while left:
         c = left.pop(0)
         for d in left[:]:
-            if (names(c) & names(d) or mentions(c, d) or mentions(d, c)) and not (c.get("repos") and d.get("repos")) and len({ticket(c), ticket(d)} - {None}) < 2 and d.get("turn") != "claude":
+            if (names(c) & names(d) or mentions(c, d) or mentions(d, c)) and not (c.get("repos") and d.get("repos")) and len({ticket(c), ticket(d)} - {None}) < 2 and d.get("turn") != "claude" and not clash(c, d):
                 out.append((c, d))
                 left.remove(d)
+    return out
+
+
+def free(id_, taken):
+    """The next ID of the same form that nobody has: r1 gives r2."""
+    m = re.fullmatch(r"(.*?)(\d*)", str(id_))
+    n = int(m[2] or 1) + 1
+    while f"{m[1]}{n}" in taken:
+        n += 1
+    return f"{m[1]}{n}"
+
+
+def join(a, b):
+    """Both lists without the entries that are equal. Two different entries with one ID both stay, the second with a new ID."""
+    out = list(a)
+    for x in b:
+        if x in out:
+            continue
+        taken = {str(y["id"]) for y in out if isinstance(y, dict) and "id" in y}
+        out.append({**x, "id": free(x["id"], taken)} if isinstance(x, dict) and str(x.get("id")) in taken else x)
     return out
 
 
@@ -91,7 +124,9 @@ def fold(c, d, at):
         if k in ("key", "title", "stage", "turn", "action", "since", "updated", "inbox", "seen", "open_from", "signals", "digest", "low"):
             continue
         if isinstance(v, list) and isinstance(c.get(k), list):
-            c[k] = c[k] + [x for x in v if x not in c[k] and not (isinstance(x, dict) and x.get("id") and any(isinstance(y, dict) and y.get("id") == x["id"] for y in c[k]))]
+            c[k] = join(c[k], v)
+        elif k == "cseq":  # the number of the last comment
+            c[k] = max(c.get(k, 0), v)
         elif k == "pr" and c.get(k):
             c[k] = list(dict.fromkeys(prs(c) + prs(d)))
         elif not c.get(k):

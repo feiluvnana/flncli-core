@@ -21,7 +21,7 @@ def log(kind, **more):
 # What the page may report as used: the name in board.html and what it is. Nothing else is ever written, so no text of the user can get in
 USES = {
     "view:today": "Today", "view:item": "A task", "view:code": "Code changes", "view:asked": "A review request", "view:practice": "Practice",
-    "view:past": "Past practice", "view:challenge": "Challenge", "view:stats": "Statistics", "view:settings": "Settings", "view:about": "About flncli",
+    "view:past": "Past practice", "view:chat": "Chat", "view:memory": "Memory", "view:overview": "Overview", "view:challenge": "Challenge", "view:stats": "Statistics", "view:settings": "Settings", "view:about": "About flncli",
     "allow": "Allow a text to be sent", "deny": "Don't send a text", "reply": "Answer your assistant's question", "asknote": "Tell your assistant what to do",
     "skip": "Skip a review", "skipall": "Skip all suggested tasks", "give": "Give a review to the agent", "pick": "Start a suggested task", "close": "Close or skip a task", "reopen": "Put a task back",
     "later": "Put a task off", "dueday": "Set a due day", "nudge": "Answer a reminder", "todo": "Tick a step that came up", "addtask": "Add a task", "rev": "Accept or refuse a code change",
@@ -30,11 +30,11 @@ USES = {
     "copy": "Copy a path", "copyof": "Copy a text", "practice": "Start practice on a subject", "pgo": "Practise your own subject", "again": "Practise a past round again", "quiz": "Open a challenge",
     "send": "Answer a practice question", "idk": "Say I don't know", "pf": "Filter past practice", "drop": "Drop a question", "skipquiz": "Skip a quiz",
     "resume": "Take a skipped quiz", "scan": "Ask for a scan", "checknow": "Check all sources now", "set": "Change a setting", "savelearned": "Edit what it learned",
-    "dailynew": "Make the daily note again", "metric": "Change the chart", "period": "Change the period", "clearuse": "Clear this list",
+    "undo": "Undo a memory change", "dailynew": "Make the daily note again", "metric": "Change the chart", "period": "Change the period", "clearuse": "Clear this list",
     "fold:grp": "Fold a group", "fold:daily": "Open the daily note", "fold:coming": "Open Coming up", "fold:did": "Open older explanations", "fold:steps": "Open the steps",
     "fold:refs": "Open the references", "fold:plain": "Open In plain words", "fold:checks": "Open the checks", "fold:notes": "Open the notes", "fold:reading": "Open the reading order",
     "fold:menu": "Open the menu of an item", "fold:hints": "Open the hints", "fold:past": "Open a past question", "fold:stats": "Open a statistics part",
-    "fold:set": "Open a settings part", "fold:about": "Open a part of About"}
+    "fold:set": "Open a settings part", "fold:mem": "Open a memory change", "fold:about": "Open a part of About"}
 
 
 def used(what):

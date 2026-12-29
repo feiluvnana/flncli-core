@@ -23,6 +23,7 @@ import progress  # noqa: E402
 import stats  # noqa: E402
 import system  # noqa: E402
 import history  # noqa: E402
+import memory  # noqa: E402
 import pre  # noqa: E402
 import ready  # noqa: E402
 import routine  # noqa: E402
@@ -303,6 +304,45 @@ class Page(unittest.TestCase):
         self.assertIn("<title>flncli</title>", self.open.open(self.url).read().decode())
         self.assertEqual(self.call("/data")["lang"].get("Settings"), "Cài đặt")
 
+    def test_your_own_words_win_and_a_broken_file_is_ignored(self):
+        own = config.ROOT / "lang" / "vi.json"
+        own.parent.mkdir(exist_ok=True)
+        own.write_text(json.dumps({"Settings": "Tùy chỉnh", "My own step": "Bước riêng", "odd": 1}))
+        words = self.call("/data")["lang"]
+        self.assertEqual((words["Settings"], words["My own step"], words["Skip"], "odd" in words), ("Tùy chỉnh", "Bước riêng", "Bỏ qua", False))
+        own.write_text("{")
+        self.assertEqual(self.call("/data")["lang"]["Settings"], "Cài đặt")
+        own.unlink()
+
+    def test_the_chat_page_lists_past_chats(self):
+        self.call("/act", {"type": "note", "key": "chat", "text": "Which day is free?"})
+        flncli("board", "said", "chat", "And tomorrow?", "Friday is free")
+        first = self.call("/chats")[0]
+        self.assertTrue(first["open"])
+        self.assertIn("Friday is free", json.dumps(self.call(f"/chat?{first['id']}")))
+        self.assertEqual(self.call("/chat?../../flncli"), [])
+
+    def test_the_memory_page_reads_asks_and_undoes(self):
+        page = self.call("/memory")
+        entry = next(e for g in page["groups"] for e in g["entries"] if g["id"] == "lessons" and e["editable"])
+        self.assertIn("text", self.call(f"/memory/entry?id={urllib.parse.quote(entry['id'])}"))
+        self.call("/act", {"type": "memory_ask", "text": "Remember this: be brief"})
+        told = next(e for e in json.loads(flncli("board", "wait", "chat", "--seconds", "5")) if e.get("text") == "Remember this: be brief")
+        self.assertIn("memory.py", told["guide"])
+        self.assertNotIn("memory.py", str([m["text"] for m in self.call(f"/chat?{self.call('/chats')[0]['id']}")]))  # the user sees their own words only
+        memory.apply(entry["id"], "- Be brief\n", "Added a lesson", "The user asked for it")
+        change = self.call("/memory")["history"][0]
+        self.assertTrue(change["can_undo"])
+        self.call("/act", {"type": "memory_undo", "change": change["change"]})
+        self.assertTrue(next(c for c in self.call("/memory")["history"] if c["change"] == change["change"])["undone"])
+        for body in ({"type": "memory_undo", "change": "nothing"}, {"type": "memory_ask", "text": ""}):
+            with self.assertRaises(urllib.error.HTTPError):
+                self.call("/act", body)
+        for path in ("/chats", "/chat?x", "/memory", "/memory/entry?id=x"):
+            with self.assertRaises(urllib.error.HTTPError) as e:
+                self.call(path, token="wrong")
+            self.assertEqual(e.exception.code, 403)
+
     def test_diff_has_committed_changed_and_new_files(self):
         (ROOT / "repo").mkdir()
         git("init", "-b", "main")
@@ -565,9 +605,9 @@ class Parts(unittest.TestCase):
             self.assertEqual((c["turn"], c["action"]), ("others", "They check"))
             board.finish("T-77", "Done")
             board.Github().calendar()
-        self.assertEqual(board.load(file)["stage"], "done")
-        self.assertFalse((board.SD / f"{key}.json").exists())
-        file.unlink()
+        self.assertEqual((board.load(file)["stage"], len(board.load(file)["todo"])), ("done", 1))
+        self.assertEqual(board.load(board.SD / f"{key}.json")["title"], "Send the numbers")  # over work takes in no later reminder
+        file.unlink(), (board.SD / f"{key}.json").unlink()
 
     def test_put_names_the_item_that_is_already_there_and_done_ends_the_turn(self):
         put = lambda key, **c: flncli("board", "put", key, given=json.dumps(c))
@@ -825,6 +865,41 @@ class Parts(unittest.TestCase):
         self.assertEqual(same.pairs([c, a]), [(a, c)])
         same.fold(a, c, "now")
         self.assertEqual((a["note"], a["did"], a["signals"][0]["title"]), ("kept", ["x"], "asks"))
+
+    def test_folding_loses_nothing(self):
+        a = {"key": "A-1", "url": "https://tracker.example.com/A-1", "explain": [{"id": "e1", "text": "one"}], "review": [{"id": "r1", "title": "x"}, {"id": "r2", "title": "y"}], "todo": [{"id": "t", "text": "a"}]}
+        d = {"key": "b", "url": a["url"], "explain": [{"id": "e1", "text": "two"}], "review": [{"id": "r1", "title": "x"}, {"id": "r2", "title": "z"}], "todo": [{"id": "t", "text": "b"}]}
+        same.fold(a, d, "now")
+        self.assertEqual([(x["id"], x["text"]) for x in a["explain"]], [("e1", "one"), ("e2", "two")])
+        self.assertEqual([(x["id"], x["title"]) for x in a["review"]], [("r1", "x"), ("r2", "y"), ("r3", "z")])
+        self.assertEqual([x["text"] for x in a["todo"]], ["a", "b"])
+        both = [{"key": k, "stage": "action", "turn": "you", "since": "1", "url": a["url"], "question": k} for k in ("A-1", "b")]
+        self.assertEqual(same.pairs(both), [])  # there is room for one question only
+        self.assertEqual(len(same.pairs([both[0], {**both[1], "question": ""}])), 1)
+
+    def test_a_link_to_a_page_for_many_tasks_does_not_join_them(self):
+        two = lambda url, *titles: same.pairs([{"key": k, "stage": "action", "turn": "you", "since": "1", "url": url, "title": t} for k, t in zip("ab", titles)])
+        self.assertEqual(two("https://docs.example.com/plan", "Week 1", "Week 2"), [])
+        self.assertEqual(len(two("https://docs.example.com/plan", "Week 1", "week  1")), 1)
+        self.assertEqual(len(two("https://github.com/team/shop/pull/5", "Review it", "Fix it")), 1)
+        self.assertEqual(len(two("https://team.slack.com/archives/C1/p1700000000000100", "Asks", "Asks again")), 1)
+
+    def test_a_later_call_to_the_group_never_hides_a_named_request(self):
+        slack.FILE.unlink(missing_ok=True)
+        t = int(time.time()) - 5000
+        at = lambda n: f"{t + n}.000100"
+        with mock.patch.dict(config.CFG, {"slack_groups": ["S1"]}):
+            rows, _ = self.slack_check([("C21", at(0), at(0), "U2", "<@UME> please decide the colour"), ("C21", at(0), at(1), "U2", "<!subteam^S1> anyone free?")], {0: "wants a decision", 1: "asks the group"})
+            row = rows[f"slack:C21:{at(0).replace('.', '')}"]
+            self.assertEqual((row["title"], row["named"], row["team"]), ("wants a decision", True, False))
+            b, read = object.__new__(board.Github), lambda: board.load(board.SD / f"{row['ref']}.json")
+            give = lambda x: b.tell([{**{k: v for k, v in x.items() if k != "sig"}, "size": "small"}])
+            give(row)
+            before = read()
+            rows, _ = self.slack_check([("C21", at(0), at(9), "U3", "<!subteam^S1> still open?")], {0: "asks the group again"})
+            give(rows[f"slack:C21:{at(0).replace('.', '')}"])
+        self.assertEqual([read().get(k) for k in ("title", "url", "action", "turn", "low")], [before.get(k) for k in ("title", "url", "action", "turn", "low")])
+        self.assertIn("asks the group again", json.dumps(read()["signals"]))
 
     def test_nothing_talks_to_an_unlisted_place(self):
         """A new network call in the core must also be written in board.talks()."""

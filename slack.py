@@ -329,7 +329,12 @@ def requests(new, picked, me, groups, threads, tops, old, known={}):
             continue
         if whose:
             row.update(thread=at, named=named, team=whose == "team", review=review)
-            out[key] = {**row, "kind": "ask", "ref": f"slack-{m['channel']}-{digits}", "title": title, "by": by, "refs": pr, **lost}
+            row = {**row, "kind": "ask", "ref": f"slack-{m['channel']}-{digits}", "title": title, "by": by, "refs": pr, **lost}
+            direct = lambda x: (x.get("kind") == "ask", x.get("named", False), not x.get("team"))
+            had = out.get(key, {})
+            if had and direct(had) > direct(row):  # a later call to the group never hides what somebody asked the user by name
+                row = {**had, "sig": m["ts"], "refs": [*had["refs"], *(p for p in pr if p not in had["refs"])]}
+            out[key] = row
         elif free and key not in out:
             out[key] = {**row, **lost, "kind": "choice", "ref": f"slack-{m['channel']}-{digits}", "title": title, "by": by, "refs": pr, "thread": at, "named": False, "pick": True, "review": review, "why": take}
         elif key not in out and not m.get("only"):  # the user already gets this thread

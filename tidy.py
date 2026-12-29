@@ -159,7 +159,7 @@ def _doubles():
         with board.locked(c["key"], act="tidy") as state:
             path = config.STATE / f"{d['key']}.json"
             d = board.load(path)
-            if not d or state.get("stage") in ("done", None):
+            if not d or state.get("stage") in ("done", None) or same.clash(state, d):
                 continue
             same.fold(state, d, board.now())
             folder = _archive() / "items"
