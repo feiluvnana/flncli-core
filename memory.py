@@ -235,13 +235,13 @@ def _hash(path):
 
 def _write(path, text):
     mode = path.stat().st_mode if path.exists() else None
-    system.save(path, text)
+    system.save(path, text.encode())
     if mode is not None:
         os.chmod(path, mode)
 
 
 def _keep(change, kind, text):
-    system.save(_dir() / "versions" / f"{change}.{kind}.md", text)
+    system.save(_dir() / "versions" / f"{change}.{kind}.md", text if isinstance(text, bytes) else text.encode())
 
 
 def _move(path, to):
@@ -250,12 +250,8 @@ def _move(path, to):
 
 
 def _rows():
-    try:
-        lines = (_dir() / "history.jsonl").read_text(encoding="utf-8").splitlines()
-    except OSError:
-        return []
     out = []
-    for line in lines:
+    for line in system.lines(_dir() / "history.jsonl"):
         try:
             out.append(json.loads(line))
         except ValueError:  # a line cut off by a crash must not hide the others
@@ -266,10 +262,13 @@ def _rows():
 def _log(change, kind, entry_id, path, before, after, what, why, **more):
     diff = "".join(x if x.endswith("\n") else x + "\n" for x in difflib.unified_diff(
         before.splitlines(True), after.splitlines(True), f"before/{path.name}", f"after/{path.name}"))
-    row = {"change": change, "at": datetime.datetime.now().astimezone().isoformat(timespec="seconds"), "kind": kind, "id": entry_id,
-           "file": str(path), "what": what, "why": why, "diff": diff, "hash": _hash(path) if path.exists() else "", **more}
-    with open(_dir() / "history.jsonl", "a", encoding="utf-8") as f:
-        f.write(json.dumps(row, ensure_ascii=False) + "\n")
+    return _add(change, kind, {"id": entry_id, "file": str(path), "what": what, "why": why, "diff": diff, "hash": _hash(path) if path.exists() else "", **more})
+
+
+def _add(change, kind, more):
+    """One more line of the history. change.py writes here too, so there is one list of everything that was changed."""
+    row = {"change": change, "at": datetime.datetime.now().astimezone().isoformat(timespec="seconds"), "kind": kind, **more}
+    system.append(_dir() / "history.jsonl", json.dumps(row, ensure_ascii=False) + "\n")
     return row
 
 
@@ -335,6 +334,8 @@ def archive(entry_id, what, why):
 def _blocked(row, undone):
     """Why this change can't be taken back now. Empty when it can."""
     path = Path(row["file"])
+    if row["kind"] not in ("edit", "create", "archive", "undo"):
+        return "this is a change of your setup"
     if row["kind"] == "undo" or row["change"] in undone:
         return "already undone" if row["kind"] != "undo" else "an undo stays"
     real = _safe(path, _folders())
@@ -345,10 +346,15 @@ def _blocked(row, undone):
     return "" if path.is_file() and _hash(path) == row["hash"] else "the file was changed again after this"
 
 
+def undone_by(rows):
+    """The changes that a later one took back. One undo can take back several."""
+    return {x for r in rows for x in (r["of"] if isinstance(r.get("of"), list) else [r.get("of")])}
+
+
 def history(limit=100):
     """Newest first."""
     rows = _rows()
-    undone = {r.get("of") for r in rows}
+    undone, rows = undone_by(rows), [r for r in rows if r["kind"] not in ("setup", "no")]  # those are in change.py
     out = []
     for r in reversed(rows[-limit:]):
         why_not = _blocked(r, undone)
@@ -363,7 +369,7 @@ def undo(change):
         row = next((r for r in rows if r["change"] == change), None)
         if row is None:
             raise ValueError("no such change")
-        if why_not := _blocked(row, {r.get("of") for r in rows}):
+        if why_not := _blocked(row, undone_by(rows)):
             raise ValueError(f"cannot undo: {why_not}")
         path, new = Path(row["file"]), _new_change()
         now = _text(path) if path.exists() else ""

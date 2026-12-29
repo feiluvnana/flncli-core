@@ -184,7 +184,7 @@ def _end(runs):
 
 
 def _note():
-    with LOCK:
+    with LOCK, contextlib.suppress(OSError):  # with a full disk the processes must still be watched and stopped
         system.save(NOTE, json.dumps(sorted([*LOST, *(k for k, r in RUNS.items() if r["code"] is None), *((*k, "cut") for k in CUT)])))
 
 

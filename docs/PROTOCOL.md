@@ -18,11 +18,16 @@ An agent needs one skill: running shell commands. All text is UTF-8, all data is
 | `flncli board reply KEY < answer.txt` | answer the user in the discussion of the item |
 | `flncli board said KEY "their words" ["your answer"]` | keep what was said in the terminal in that discussion |
 | `flncli board history KEY` | print the discussion |
+| `flncli board repair KEY` | for an item whose file is damaged: puts its newest readable version from the backups in its place, or an item with only its title when no backup has it. The damaged file is kept. Then check at the source what happened since, and correct the item with `put` |
 | `flncli board explain KEY < notes.json` | explain each change: `[{"file", "lines": "10-24", "what", "why", "for"}]`. `what` the change does, `why` it is there and done this way, `for` (optional) the review comment, finding or bug it answers. Markdown. One note covers at most 10 changed lines, so a new file needs several; send them all in one list. `"side": "old"` for removed lines. The page shows it right at the change. Prints what is still unexplained |
 | `flncli board tokens` | what each job used in the last seven days |
 | `flncli board sent KEY "what"` | write down what left this computer. Removes `send`. An item that only waited for this goes to `turn: "others"` by itself; with more to do on it, `put` `turn: "claude"` again |
 | `flncli board restart [--now]` | start the page again. A yes on the page lives only in its memory, so this waits up to a minute until it is used, and else refuses. `--now` restarts anyway: then the page asks the user for the yes again |
 | `flncli board learn "line"` | a lasting wish of the user, given to every new chat |
+| `flncli board setup [PATH]` | what can be changed in flncli itself, with its value now. With `PATH` what is allowed |
+| `flncli board change PATH VALUE --why "…"` | change it. `--add`, `--remove`, `--entry` for lists, `--file` for several at once. `ok`, or `waits` when the user must press Apply first ([EXTEND.md](EXTEND.md)) |
+| `flncli board write FILE --why "…" < text` | create or replace a file of the setup |
+| `flncli board changes`, `flncli board undo [ID …]` | every change with its reason, and back |
 | `flncli board text RULE < text` | check a text against `text_rules` in `flncli.json` |
 | `flncli run <small\|normal\|strong> "..."` | one job in a separate chat |
 
@@ -182,7 +187,7 @@ Every event has `key`, `seq`, `at` and `type`.
 | `news` | the one-minute check found something | `items: [{key, kind, from, ref, title, url, size, try}]`, `hold_new` | handle the batch with a helper of that `size` |
 | `scan` | the user picked a suggestion in the text box, or a routine | `mode`, `does` | run that mode of the work flow, or do what `does` says |
 
-`news` kinds: `issue` (assigned to the user), `ask` (a person asks something), `choice` (a file or other offer; it waits on the page and wakes nobody), `fyi` (only worth knowing; it goes to News on the page and never comes as an event), `note` (an update), `review`, `ci`, `conflict`, and any word a source uses. `key` is the item to use; `issue` and `ask` already have one on the page. `try` counts failed fixes: after three, the user is asked instead of you. `hold_new` is there when enough work already waits for the user.
+`news` kinds: `issue` (assigned to the user), `ask` (a person asks something), `choice` (a file or other offer; it waits on the page and wakes nobody), `fyi` (only worth knowing; it goes to News on the page and never comes as an event), `note` (an update), `review`, `ci`, `conflict`, and any word a source uses. `key` is the item to use; `issue` and `ask` already have one on the page. `late` says why it was found late, `new` that the source did not have it before. `try` counts failed fixes: after three, the user is asked instead of you. `hold_new` is there when enough work already waits for the user.
 A finished PR needs its item to have `pr`; without it the PR shows as a separate row.
 
 To add agents, sources, routines, lessons, languages or flows, see [EXTEND.md](EXTEND.md).

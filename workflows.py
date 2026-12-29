@@ -27,21 +27,24 @@ import services
 import system
 
 DIR, FILE = config.ROOT / "workflows", "workflow.json"
-GRANTS, KEY, YES = config.STATE / ".grants.json", config.STATE / ".grant-key", config.STATE / "runs" / "yes"
+GRANTS, KEY, YES = config.STATE / ".grants", config.STATE / ".grant-key", config.STATE / "runs" / "yes"
 ID = re.compile(r"[a-z][a-z0-9-]{0,39}")
 STEP = re.compile(r"[a-z][a-z0-9_]{0,29}")
 HOLE = re.compile(r"\{\{|\}\}|\{([a-z][\w-]*(?:\.[\w-]+)?)\}")  # {name}, {step.name}. {{ and }} are the signs themselves
 MAX_FILES, MAX_BYTES, MAX_STEPS = 200, 5_000_000, 40
 TIMES = ("today", "yesterday", "month", "last_month", "year")
 PLACES = ("run", "flow")  # the folder of this run, and the one with the scripts
-EVENT = {"news": ("title", "url", "ref", "from", "by"), "file": ("file",), "after": ("before",)}
+EVENT = {"news": ("title", "url", "ref", "from", "by"), "file": ("file",)}
 TOP = {"name", "about", "when", "inputs", "steps", "secrets"}
-WHEN = {"at": {"at", "within"}, "news": {"news"}, "file": {"file"}, "after": {"after"}}
+WHEN = {"at": {"at", "within"}, "news": {"news"}, "file": {"file"}}
 ANY = {"id", "name", "do", "if"}
-FAILS = ("ask", "skip", "stop", "assistant")
+FAILS = ("ask", "skip", "assistant")
 AUTO = {"retry", "minutes", "fails", "safe", "gives"}
 KINDS = {"run": {"run", "sends", "secrets", *AUTO}, "write": {"ask", "reads", "to", "size", *AUTO}, "assistant": {"job", "size", "gives", "file"},
-         "you": {"how", "choices", "text", "shows"}, "wait": {"until", "minutes"}}
+         "you": {"how", "choices", "text", "shows"}}
+CODE = re.compile(r"(python|pypy|node|deno|bun|perl|ruby|php|lua|sh|bash|zsh|dash|ksh|fish|pwsh|powershell|osascript|tclsh|rscript)[\d.]*(\.exe)?", re.I)
+LINES = re.compile(r"([gmn]?awk|g?sed|env|ssh|cmd|xargs|parallel|wsl)(\.exe)?", re.I)  # they read an argument as code or as a command
+CARRY = re.compile(r"(uv|uvx|npx|nice|nohup|time|g?timeout|caffeinate|sudo|doas|poetry|pipenv|stdbuf|arch)(\.exe)?", re.I)  # they start what comes after them
 TESTS = ("is", "not", "over", "under")
 OUT = re.compile(r"\b(git\W+push|gh\W+(pr|issue|release)\W+(create|merge|comment|edit|close|upload)|curl\b.*(-X\W*(POST|PUT|PATCH|DELETE)|--data|-d\b|-F\b|-T\b|--upload)|rsync|scp|sendmail|rclone\W+(copy|sync|move)|aws\W+s3\W+(cp|sync|mv)|upload|publish|deploy)", re.I)
 
@@ -70,6 +73,10 @@ def read(where):
         raise ValueError(f"{FILE} is not valid JSON: {e}") from None
     if not isinstance(d, dict):
         raise ValueError(f"{FILE} must be one JSON object")
+    try:
+        json.dumps(d, ensure_ascii=False).encode()
+    except UnicodeEncodeError:
+        raise ValueError(f"{FILE} has half of a sign (\\ud800 to \\udfff)") from None
     return d
 
 
@@ -90,25 +97,42 @@ def files(where):
     return out
 
 
+def home(x):
+    """~/ in the text of a definition. A value that begins with ~ is only a text."""
+    return str(Path.home() / x[2:]) if x[:2] in ("~/", "~\\") else x
+
+
 def outside(d):
     """Files elsewhere on this computer that a step names. They belong to what the user says yes to."""
     out = set()
     for s in d.get("steps") or []:
         for x in s.get("run") or [] if isinstance(s, dict) and isinstance(s.get("run"), list) else []:
             if isinstance(x, str) and x.startswith(("~", "/")) or isinstance(x, str) and re.match(r"[A-Za-z]:[\\/]", x):
-                p = Path(x).expanduser()
-                if not HOLE.search(x) and p.is_file() and p.stat().st_size <= MAX_BYTES:
+                p = Path(home(x))
+                if not HOLE.search(x) and p.is_file():
                     out.add(p)
     return sorted(out)
 
 
+PRINTS = {}
+
+
+def _print(f):
+    """The hash of one file. A large one, such as a program, is read again only when it changed."""
+    st = f.stat()
+    mark = (st.st_size, st.st_mtime_ns, st.st_ctime_ns, st.st_ino)
+    if st.st_size < 1_000_000:
+        return hashlib.sha256(f.read_bytes()).hexdigest()
+    if PRINTS.get(f, ("",))[0] != mark:
+        with f.open("rb") as x:
+            PRINTS[f] = (mark, hashlib.file_digest(x, "sha256").hexdigest() if hasattr(hashlib, "file_digest") else hashlib.sha256(x.read()).hexdigest())
+    return PRINTS[f][1]
+
+
 def digest(where):
     """The hash of everything that this workflow would run. The user's yes is for exactly this."""
-    h = hashlib.sha256()
-    for name, f in [*((f.relative_to(where).as_posix(), f) for f in files(where)), *((p.as_posix(), p) for p in outside(read(where)))]:
-        data = f.read_bytes()
-        h.update(f"{name}\0{len(data)}\0".encode() + data)
-    return h.hexdigest()[:32]
+    rows = [*((f.relative_to(where).as_posix(), f) for f in files(where)), *((p.as_posix(), p) for p in outside(read(where)))]
+    return hashlib.sha256("".join(f"{name}\0{_print(f)}\0" for name, f in rows).encode()).hexdigest()[:32]
 
 
 # ---- is it right?
@@ -148,7 +172,7 @@ def _when(d, bad, warn):
     for n, (kind, w) in enumerate(triggers(d), 1):
         name, was = f"when {n}: ", len(bad)
         if not kind:
-            bad.append(name + 'needs one of at, news, file or after, such as {"at": "last workday 14:00"}')
+            bad.append(name + 'needs one of at, news or file, such as {"at": "last workday 14:00"}')
             continue
         if odd := set(w) - WHEN[kind]:
             bad.append(f"{name}unknown {', '.join(sorted(odd))}{near(sorted(odd)[0], WHEN[kind])}")
@@ -173,30 +197,10 @@ def _when(d, bad, warn):
                     bad.append(f"{name}{k} is not a valid pattern: {e}")
         elif kind == "file" and (not isinstance(w["file"], str) or not w["file"].startswith(("~", "/")) and not re.match(r"[A-Za-z]:[\\/]", w["file"])):
             bad.append(name + 'file is a full path, such as "~/Inbox/*.csv"')
-        elif kind == "after" and (not isinstance(w["after"], str) or not ID.fullmatch(w["after"])):
-            bad.append(name + "after is the name of another workflow")
         if kind == "at" and len(bad) == was and not coming({"when": [w]}, days=800):
             bad.append(f"{name}{w['at']} never comes. Is the day in the past, or not in any month?")
         elif kind == "at" and (m := re.search(r"\bday (29|30|31)\b", w["at"])):
             warn.append(f'{name}not every month has a day {m[1]}. "last workday" fits every month')
-
-
-def _circle(id_, d):
-    """`after` that leads back to itself would start for ever. An unknown name would never start."""
-    known, now, met = ids(), [w["after"] for k, w in triggers(d) if k == "after"], set()
-    if lost := [x for x in now if x not in known and x != id_]:
-        return f"after names the workflow {lost[0]}, which is not there{near(lost[0], known)}"
-    while now:
-        x = now.pop()
-        if x == id_:
-            return "it would start itself again and again: after leads back to this workflow"
-        if x not in met:
-            met.add(x)
-            try:
-                now += [w["after"] for k, w in triggers(read(DIR / x)) if k == "after"]
-            except ValueError:
-                pass
-    return ""
 
 
 def _condition(c, ready, bad, name, choices):
@@ -208,6 +212,26 @@ def _condition(c, ready, bad, name, choices):
         bad.append(f"{name}if compares with {c[tests[0]]!r}, which is no answer there{near(c[tests[0]], choices[c['value']])}")
     if tests[0] in ("over", "under") and (isinstance(c[tests[0]], bool) or not isinstance(c[tests[0]], (int, float))):
         bad.append(f"{name}{tests[0]} needs a number")
+
+
+def _coded(run, where):
+    """A value is the word of somebody else. It may be an argument of a script, never a part of what a program reads as code."""
+    name = lambda x: x.replace("\\", "/").rpartition("/")[2]
+    at = 0 if not CARRY.fullmatch(name(run[0])) else next((n for n, x in enumerate(run) if CODE.fullmatch(name(x)) or LINES.fullmatch(name(x))), len(run))
+    if at == len(run) or (where / run[at]).is_file() or not (CODE.fullmatch(name(run[at])) or LINES.fullmatch(name(run[at]))):
+        return ""
+    rest = run[at + 1:]
+    if CODE.fullmatch(name(run[at])):
+        script = next((n for n, x in enumerate(rest) if not holes(x) and not x.startswith("-") and ((where / x).is_file() or os.path.isabs(home(x)) and os.path.isfile(home(x)))), len(rest))
+        first = next((x for x in rest if not x.startswith("-")), "")
+        if first and not holes(first) and (os.path.isabs(home(first)) and os.path.isdir(home(first)) or (where / first).is_dir()):
+            return f"{first} is a folder. Name the file in it, so that the yes of the user covers it"
+        if rest[:1] == ["-m"] and len(rest) > 1 and not holes(rest[1]):
+            return ""
+        code = any(re.fullmatch(r"-(?!-|file$|no|exec)\w*[cenpr].*|--(eval|print|execute|command)\b.*", x, re.I) for x in rest[:script])
+        if not code and not holes(rest[:script]):
+            return ""
+    return 'here a value would be read as code. A value may only come after a script of the workflow, such as ["python3", "collect.py", "{month}"]' if holes(rest) else ""
 
 
 def _run(s, where, bad, warn, name):
@@ -222,10 +246,13 @@ def _run(s, where, bad, warn, name):
         bad.append(name + "no shell reads this, so |, > and && do nothing. Put such things in a script")
     elif not command(s, where, where)[1]:
         bad.append(f"{name}the program {run[0]} is not on this computer, and not in the folder of the workflow")
-    if any(holes(x) and re.fullmatch(r"-\w*c|-e|/c|-command|--eval", run[n], re.I) for n, x in enumerate(run[1:])):
-        bad.append(name + "a value inside code would be read as code. Put the code in a script, and give it the value as an argument of its own")
+    if x := _coded(run, where):
+        bad.append(name + x)
+    for x in run:
+        if ".." in Path(x).parts and not holes(x) and (where / x).exists():
+            bad.append(f"{name}{x} lies outside the folder of the workflow. Put the file there, or name its full path")
     for x in run[1:]:
-        if re.search(r"\.(py|sh|js|mjs|ts|rb|ps1)$", x) and not holes(x) and not (where / x).is_file() and not Path(x).expanduser().is_file():
+        if re.search(r"\.(py|sh|js|mjs|ts|rb|ps1)$", x) and not holes(x) and not (where / x).is_file() and not Path(home(x)).is_file():
             bad.append(f"{name}there is no file {x} in the folder of the workflow")
     if "sends" in s:
         x = s["sends"]
@@ -235,6 +262,8 @@ def _run(s, where, bad, warn, name):
             bad.append(name + "shows is a list of files of this run that the user reads before the yes")
         if s.get("retry") and not s.get("safe"):
             bad.append(name + 'it sends something, so a second try could send it twice. Leave out retry, or say "safe": true when a repeat does no harm')
+        if s.get("fails") == "assistant" and not s.get("safe"):
+            bad.append(name + 'it sends something, and your assistant could send it a second time. Leave out fails, so that the user decides')
     for f in [] if "sends" in s else [f for x in run if not holes(x) and (f := where / x).is_file() and not f.is_symlink()]:
         if m := OUT.search(f.read_text(errors="replace")):
             warn.append(f'{name}{f.name} has "{m[0][:40]}", which looks as if it sends something. Then the step needs sends, so that the user is asked first')
@@ -247,6 +276,8 @@ def _run(s, where, bad, warn, name):
 def _scripts(d, where, bad, warn):
     """What a look at the scripts finds without running them."""
     named = {x for s in d.get("steps") or [] if isinstance(s, dict) for x in s.get("secrets") or [] if isinstance(x, str)}
+    if hidden := [f.name for f in where.rglob(".*") if f.name != ".DS_Store"]:
+        warn.append(f"{hidden[0]} begins with a dot, so it does not belong to the workflow and no run has it")
     for f in files(where):
         name, text = f.relative_to(where).as_posix(), f.read_text(errors="replace") if f.suffix in (".py", ".sh", ".js", ".mjs", ".rb", ".ps1") else ""
         if f.suffix == ".py":
@@ -316,15 +347,17 @@ def _step(s, n, d, where, ready, bad, warn, choices):
             bad.append(name + 'shows is a list of files of this run that the page shows, such as ["summary.md"]')
         if "text" in s and not _line(s["text"]):
             bad.append(name + "text is the question above the field, one line")
-    elif kind == "wait":
-        if ("until" in s) == ("minutes" in s):
-            bad.append(name + 'needs until, such as "09:00", or minutes')
-        elif "until" in s and not re.fullmatch(r"([01]?\d|2[0-3]):[0-5]\d", str(s["until"])):
-            bad.append(name + "until is a time such as 09:00")
 
 
 def problems(d, where):
     """(what must be corrected before it can run, what looks wrong). Everything at once, so one correction is enough."""
+    try:
+        return _problems(d, where)
+    except Exception as e:  # a shape that nobody thought of. One odd file must never stop the page
+        return [f"flncli cannot read this definition ({type(e).__name__}: {str(e)[:120]}). Compare it with docs/WORKFLOWS.md"], []
+
+
+def _problems(d, where):
     bad, warn = [], []
     if odd := set(d) - TOP:
         bad.append(f"unknown {', '.join(sorted(odd))}{near(sorted(odd)[0], TOP)}")
@@ -343,8 +376,6 @@ def problems(d, where):
         bad.append('inputs is a list such as [{"id": "place", "label": "Which place?", "default": "north"}]')
         inputs = []
     _when({**d, "inputs": inputs}, bad, warn)
-    if where.parent == DIR and not bad and (x := _circle(where.name, d)):
-        bad.append(x)
     steps = d.get("steps")
     if not isinstance(steps, list) or not steps or len(steps) > MAX_STEPS or not all(isinstance(s, dict) for s in steps):
         bad.append(f"steps is a list of 1 to {MAX_STEPS} objects")
@@ -403,13 +434,14 @@ def command(s, where, run, values=None):
         y = fill(x, values) if values is not None else x
         if n and values is not None and holes(x) and y.startswith("-") and not x.startswith("-"):
             raise ValueError(f"the value {y[:40]!r} begins with - and would be read as an option")
-        there = where / y
-        out.append(str(there) if y and not os.path.isabs(y) and ".." not in Path(y).parts and there.is_file() else str(Path(y).expanduser()) if y.startswith("~") else y)
+        out.append(y if holes(x) and not x.startswith("~") else str(where / y) if not os.path.isabs(y) and ".." not in Path(y).parts and (where / y).is_file() else home(y) if x.startswith("~") else y)
     if out[0].endswith(".py") and Path(out[0]).is_file():
         out.insert(0, sys.executable)
     elif out[0] in ("python", "python3"):  # the one that runs flncli: Windows has no python3
         out[0] = sys.executable
     path = shutil.which(out[0])
+    if system.WINDOWS and values is not None and (path or out[0]).lower().endswith((".cmd", ".bat")) and any(map(services.CMD.search, out[1:])):
+        raise ValueError("Windows would read signs in this command as another command")
     return [path or out[0], *out[1:]], bool(path)
 
 
@@ -423,7 +455,7 @@ def said(w):
     kind = next((k for k in WHEN if k in w), "")
     if kind == "news":
         return "New: " + ", ".join(f"{k} {v}" for k, v in w["news"].items())
-    return {"at": w.get("at"), "file": f"New file: {w.get('file')}", "after": f"After {w.get('after')}"}.get(kind, "?")
+    return {"at": w.get("at"), "file": f"New file: {w.get('file')}"}.get(kind, "?")
 
 
 def coming(d, now=None, days=400, most=1):
@@ -450,7 +482,7 @@ def coming(d, now=None, days=400, most=1):
 def _key():
     try:
         return bytes.fromhex(KEY.read_text())
-    except (OSError, ValueError):
+    except (FileNotFoundError, ValueError):  # any other error may pass. A new key would end every yes
         KEY.parent.mkdir(parents=True, exist_ok=True)
         KEY.unlink(missing_ok=True)
         with open(os.open(KEY, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as f:
@@ -553,7 +585,7 @@ def describe(id_, text=False):
     try:
         where = folder(id_)
         marks = (datetime.datetime.now().strftime("%Y-%m-%d %H:%M"), *map(_stamp, [*sorted(DIR.glob(f"*/{FILE}")), GRANTS, *files(where), *outside(read(where))]))
-    except (ValueError, OSError):
+    except Exception:
         return _describe(id_, text)
     if text or CACHE.get(id_, ("",))[0] != marks:
         out = _describe(id_, text)
@@ -565,14 +597,20 @@ def describe(id_, text=False):
 
 def _describe(id_, text=False):
     """One workflow as the page shows it. `text`: also what is in its files, because the user must be able to read it before the yes."""
-    where, g = folder(id_), grants().get(id_, {})
     out = {"id": id_, "name": id_, "about": "", "when": [], "next": "", "steps": [], "bad": [], "warn": [], "hash": "", "on": "broken", "inputs": []}
     try:
-        d = read(where)
-        out["bad"], out["warn"] = problems(d, where)
-        out["hash"] = digest(where)
+        return _drawn(id_, text, out)
     except (ValueError, OSError) as e:
         return {**out, "bad": [str(e)]}
+    except Exception as e:  # one odd file must never stop the page
+        return {**out, "bad": [f"flncli cannot show it ({type(e).__name__}: {str(e)[:120]})"]}
+
+
+def _drawn(id_, text, out):
+    where, g = folder(id_), grants().get(id_, {})
+    d = read(where)
+    out["bad"], out["warn"] = problems(d, where)
+    out["hash"] = digest(where)
     out.update(name=str(d.get("name") or id_), about=str(d.get("about") or ""), on="broken" if out["bad"] else "on" if out["hash"] in g.get("on", []) else "changed" if g.get("on") else "off" if g.get("off") else "new")
     if out["bad"]:
         return out
@@ -581,7 +619,7 @@ def _describe(id_, text=False):
                leaves=[{"step": s["id"], "do": s["sends"]["do"], "to": s["sends"]["to"]} for s in d["steps"] if s.get("sends")], asks=[s["name"] for s in d["steps"] if s["do"] == "you"], inputs=[{**x, "default": fill(x.get("default", ""), times())} for x in asked(d)],
                runs=any(s["do"] == "run" for s in d["steps"]))
     for s in d["steps"]:
-        row = {k: s[k] for k in ("id", "name", "do", "if", "fails", "retry", "minutes", "how", "choices", "size", "safe", "gives", "until", "reads", "to") if k in s}
+        row = {k: s[k] for k in ("id", "name", "do", "if", "fails", "retry", "minutes", "how", "choices", "size", "safe", "gives", "reads", "to") if k in s}
         row.update(text=s.get("job") or s.get("ask") or "", always=g.get("always", {}).get(s["id"]) == out["hash"])
         if s["do"] == "run":
             line, _ = command(s, where, where)
@@ -589,11 +627,9 @@ def _describe(id_, text=False):
             row["sends"] = {k: s["sends"].get(k, "") for k in ("do", "to", "why")} if s.get("sends") else None
         out["steps"].append(row)
     if text:
-        show = lambda f: f.read_text(errors="replace")[:60_000]
+        def show(f):
+            with f.open("rb") as x:
+                return x.read(60_000).decode(errors="replace")
         out["files"] = [{"name": f.relative_to(where).as_posix(), "text": show(f)} for f in files(where)] + [{"name": p.as_posix(), "text": show(p)} for p in outside(d)]
         out["changed"] = since(id_, where) if out["on"] == "changed" else ""
     return out
-
-
-def template(name):
-    return json.dumps({"name": name, "about": "What it is for, in one line", "when": [], "steps": [{"id": "check", "name": "You check it", "do": "you", "how": ["What to look at"]}]}, ensure_ascii=False, indent=2) + "\n"

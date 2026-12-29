@@ -23,7 +23,9 @@ def _find():
         return Path(os.environ["FLNCLI_HOME"]).expanduser()
     try:
         return Path(json.loads(USER.read_text())["home"])
-    except (OSError, ValueError, KeyError):
+    except (ValueError, TypeError):  # it is there, so this is no new user
+        raise LookupError(f"{USER} is damaged. Run: flncli use <your flncli folder>") from None
+    except (OSError, KeyError):
         raise LookupError("No flncli folder yet. Run: flncli setup") from None
 
 
@@ -45,11 +47,42 @@ def create(folder):
     use(root)
 
 
+# the parts of flncli.json that everything needs in this form. A part in another form is left out and named, so it stops nothing else
+FORMS = {**dict.fromkeys(("settings", "modules", "agents", "flows", "commands", "models", "limits"), (dict, "an object")), **dict.fromkeys(("state_dir", "work_dir", "sources", "lessons", "reminder", "follow_up"), (str, "text")),
+         "routines": (list, "a list")}
+WRONG = {"file": "", "parts": []}  # what is wrong with flncli.json now, for the page and `flncli check`
+
+
+def fit(cfg):
+    """flncli.json without the parts that nothing can use. The file itself is not changed."""
+    bad = [f"{k} must be {word}" for k, (form, word) in FORMS.items() if k in cfg and not isinstance(cfg[k], form)]
+    out = {k: v for k, v in cfg.items() if k not in FORMS or isinstance(v, FORMS[k][0])}
+    if "flows" in out:
+        good = {k: v for k, v in out["flows"].items() if isinstance(v, dict) and all(isinstance(v.get(x, ""), str) for x in ("name", "file", "skill"))}
+        bad += [f"flow {k} must be an object with file or skill" for k in out["flows"] if k not in good]
+        out["flows"] = good
+    WRONG.update(file="", parts=bad)
+    return out
+
+
+def read(path):
+    """flncli.json as an object. ValueError says what is wrong and in which line."""
+    try:
+        cfg = json.loads(path.read_text(encoding="utf-8-sig"))
+    except json.JSONDecodeError as e:
+        raise ValueError(f"line {e.lineno}, column {e.colno}: {e.msg}" if e.doc.strip() else "it is empty") from None
+    if not isinstance(cfg, dict):
+        raise ValueError("it must be one object: { ... }")
+    return cfg
+
+
 ROOT = _find().resolve()  # your folder
 try:
-    CFG = json.loads((ROOT / NAME).read_text())
+    CFG = fit(read(ROOT / NAME))
+except FileNotFoundError:
+    sys.exit(f"{ROOT / NAME} is not there. To use another folder: flncli use <folder>. To make a new one: flncli setup <folder>")
 except (OSError, ValueError) as e:
-    sys.exit(f"Cannot read {ROOT / NAME}: {e}")
+    sys.exit(f"Cannot read {ROOT / NAME}: {e}\nCorrect the file, or take it from the newest zip in the backup folder of your state folder")
 WORK = (ROOT / Path(CFG.get("work_dir", ".")).expanduser()).resolve()  # where the agent works, such as your code folder
 STATE = ROOT / CFG.get("state_dir", "state")
 LEARNED, LEARNED_MAX = ROOT / "learned.md", 6000  # lasting wishes of the user, part of every chat
@@ -131,7 +164,23 @@ def setting(name):
         if at[1] != "on":
             return loader.setting(".".join(at))
         return loader.on(at[0]) and not (m["own"] and "read" in m["hooks"])  # a module of yours that reads GitHub or Slack itself replaces the built-in reader
-    return CFG.get("settings", {}).get(name, DEFAULTS[name])
+    v = CFG.get("settings", {}).get(name, DEFAULTS[name])
+    return v if fits(name, v) else DEFAULTS[name]
+
+
+def fits(name, v):
+    """Is it at least of the right kind? An edit by hand may be outside the limits of the page, but text instead of a number stops what counts with it."""
+    if isinstance(DEFAULTS[name], bool):
+        return True  # everything is a yes or a no
+    if not isinstance(DEFAULTS[name], int):
+        return type(v) is type(DEFAULTS[name]) and (name != "languages" or bool(v) and all(isinstance(x, str) for x in v))
+    return type(v) in (int, float) and 0 <= v < 1e6 and (v >= 1 or name != "check_seconds")
+
+
+def odd():
+    """What is wrong with flncli.json, although it can be read: the default counts there."""
+    given = CFG.get("settings", {})
+    return WRONG["parts"] + [f"settings.{k} has a value that cannot be used: {json.dumps(given[k])[:60]}" for k in DEFAULTS if k in given and not _moved(k) and not fits(k, given[k])]
 
 
 def given(key, default):
@@ -142,17 +191,61 @@ def given(key, default):
     return CFG.get(key, default)
 
 
+RESTART = ("work_dir", "state_dir", "sources", "agents", "models", "limits", "interface")  # read once, when the program starts
+
+
+def adopt(cfg):
+    """Take over what works without a restart. Of `sources` only that it is gone: new code runs after a click or a restart, never because a file changed."""
+    global _mod
+    for k in [k for k in {*CFG, *cfg} if k not in RESTART]:
+        if k not in cfg:
+            CFG.pop(k, None)
+        elif k not in ("settings", "modules") or isinstance(cfg[k], dict):
+            CFG[k] = cfg[k]
+    if not cfg.get("sources") and CFG.pop("sources", None):
+        _mod = None
+
+
+def renew(cfg):
+    """Load your sources again, after the user agreed to them on the page. Also what they import from your folder, or its old text would go on working."""
+    global _mod
+    CFG.pop("sources", None)
+    if cfg.get("sources"):
+        CFG["sources"] = cfg["sources"]
+    for name, m in list(sys.modules.items()):
+        path = Path(getattr(m, "__file__", None) or HOME)
+        if ROOT in path.parents and HOME not in path.parents:
+            del sys.modules[name]
+    _mod = None
+
+
+_at = None  # when the files below were changed the last time
+
+
+def fresh():
+    """Did another process change your setup? Then use it now, not at the next round."""
+    global _at
+    at = [p.stat().st_mtime_ns if p.exists() else 0 for p in (ROOT / NAME, STATE / ".changed")]  # the second is touched by a command that changed your setup
+    if at == _at:
+        return False
+    _at = at
+    reread()
+    import loader
+    loader.refresh()
+    return True
+
+
 def reread():
-    """The settings as they are in the file now, so an edit by hand needs no restart. A file that cannot be read changes nothing."""
+    """The setup as it is in the file now, so an edit by hand needs no restart. A file that cannot be read changes nothing."""
     STATE.mkdir(parents=True, exist_ok=True)
     with system.lock(STATE / ".settings.lock"):
         try:
-            cfg = json.loads((ROOT / NAME).read_text(encoding="utf-8"))
-        except (OSError, ValueError):
+            cfg = read(ROOT / NAME)
+        except (OSError, ValueError) as e:
+            WRONG["file"] = str(e)
             return
-        for k in ("settings", "modules"):
-            if isinstance(cfg, dict) and isinstance(cfg.get(k, {}), dict):
-                CFG[k] = cfg.get(k, {})
+        good = fit(cfg)
+        adopt({**{k: CFG[k] for k in cfg if k not in good and k in CFG}, **good})  # a part that cannot be used stays as it was
 
 
 def save(new):
@@ -171,11 +264,23 @@ def save(new):
     path = ROOT / NAME
     STATE.mkdir(parents=True, exist_ok=True)
     with system.lock(STATE / ".settings.lock"):  # two changes at the same moment must both survive
-        cfg = json.loads(path.read_text())
+        cfg = to_change(path)
         cfg.setdefault("settings", {}).update(good)
         system.save(path, "{\n" + ",\n".join(f"  {json.dumps(k)}: {json.dumps(v, ensure_ascii=False)}" for k, v in cfg.items()) + "\n}\n")
+    cfg = fit(cfg)
     CFG.clear()
     CFG.update(cfg)
+
+
+def to_change(path):
+    """flncli.json for a change of the page. One that is damaged is never written over."""
+    try:
+        cfg = read(path)
+    except ValueError as e:
+        raise ValueError(f"not saved. {NAME} cannot be read: {e}") from None
+    if odd_ := [k for k in ("settings", "modules") if not isinstance(cfg.get(k, {}), dict)]:
+        raise ValueError(f"not saved. {odd_[0]} in {NAME} must be an object")
+    return cfg
 
 
 def flows():
@@ -213,7 +318,7 @@ def reader():
     """Your optional read(url): the text of a ticket, for recaps and translations."""
     try:
         return getattr(_project(), "read", None)
-    except Exception:  # `sources` reports it. The page must stay up
+    except (Exception, SystemExit):  # `sources` reports it. The page must stay up
         return None
 
 

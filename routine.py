@@ -98,10 +98,7 @@ def read():
 
 
 def done():
-    try:
-        return json.loads(FILE.read_text())
-    except (OSError, ValueError):
-        return {}
+    return system.stored(FILE)
 
 
 def given(r):
@@ -118,7 +115,7 @@ def due(now=None):
             day = now.date() - ONE * i
             late = (now - datetime.datetime.combine(day, time)).total_seconds() / 3600
             if not r.get("show") and test(day) and 0 <= late <= r.get("within", 24):
-                if had.get(key(r), "") < day.isoformat():
+                if not day.isoformat() <= str(had.get(key(r), "")) <= now.date().isoformat():  # a later day was written while the clock was wrong
                     out.append({**r, "day": day.isoformat()})
                 break
     return out, bad

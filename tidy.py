@@ -31,6 +31,7 @@ NEWS, MOST = 3, 6
 # days without a change before an item is worth a look, by whose turn it is
 QUIET = {"claude": 1, "you": 5, "others": 5}
 CANDIDATE = 14
+WRONG = {}  # {rule: error} of the last run
 JAPANESE = re.compile("[\u3040-\u30ff\u4e00-\u9fff]")
 
 
@@ -54,8 +55,7 @@ def _archive():
 
 def _log(entry):
     """What was changed in an item, with the old value, so it can be put back."""
-    with open(_archive() / "tidy.jsonl", "a", encoding="utf-8") as f:
-        f.write(json.dumps({"at": _now().isoformat(timespec="seconds"), **entry}, ensure_ascii=False) + "\n")
+    system.append(_archive() / "tidy.jsonl", json.dumps({"at": _now().isoformat(timespec="seconds"), **entry}, ensure_ascii=False) + "\n")
 
 
 def _items():
@@ -206,8 +206,8 @@ def _doubles():
             folder.mkdir(exist_ok=True)
             mark = f"{d['key']}-{_now():%Y%m%d%H%M%S}"
             if (old := history.path(d["key"])).exists():
-                lines = [x for p in (history.path(c["key"]), old) if p.exists() for x in p.read_text(encoding="utf-8").splitlines(keepends=True)]
-                system.save(history.path(c["key"]), "".join(sorted(lines, key=lambda x: json.loads(x).get("at", ""))))
+                lines = [*system.lines(history.path(c["key"])), *system.lines(old)]
+                system.save(history.path(c["key"]), "".join(x + "\n" for x in sorted(lines, key=lambda x: history.line(x).get("at", ""))))  # one that was cut off stays too, at the top
                 os.replace(old, folder / f"{mark}.history.jsonl")
             os.replace(path, folder / f"{mark}.json")
             _log({"key": c["key"], "merged": d["key"], "file": f"items/{mark}.json"})
@@ -216,15 +216,13 @@ def _doubles():
 
 
 def _histories():
-    out = []
-    with system.lock(config.STATE / ".lock"):
-        for path in (config.STATE / "history").glob("*.jsonl"):
-            lines = path.read_text(encoding="utf-8").splitlines(keepends=True)
-            if len(lines) > HISTORY:
-                with open(_archive() / f"history-{path.name}", "a", encoding="utf-8") as f:
-                    f.writelines(lines[:-HISTORY])
-                system.save(path, "".join(lines[-HISTORY:]))
-                out.append(f"history of {path.stem}: {len(lines) - HISTORY} old lines archived")
+    out, count = [], lambda path: path.read_bytes().count(b"\n")
+    for path in [p for p in (config.STATE / "history").glob("*.jsonl") if count(p) > HISTORY]:  # only these need the lock, and a click waits for it
+        with system.lock(config.STATE / ".lock"):
+            lines = system.lines(path)
+            system.append(_archive() / f"history-{path.name}", "".join(x + "\n" for x in lines[:-HISTORY]))
+            system.save(path, "".join(x + "\n" for x in lines[-HISTORY:]))
+        out.append(f"history of {path.stem}: {len(lines) - HISTORY} old lines archived")
     return out
 
 
@@ -240,8 +238,15 @@ def _files():
 
 
 def run():
-    """Every rule once. Cheap, and safe to run every minute."""
-    return [*_sent(), *_empty(), *_practice(), *_closed(), *_news(), *_doubles(), *_histories(), *_files()]
+    """Every rule once. Cheap, and safe to run every minute. One that fails is named, and the others still run."""
+    out = []
+    WRONG.clear()
+    for rule in (_sent, _empty, _practice, _closed, _news, _doubles, _histories, _files):
+        try:
+            out += rule()
+        except Exception as e:
+            WRONG[rule.__name__[1:]] = f"{type(e).__name__}: {e}"[:200]
+    return out + [f"the rule {k} failed: {v}" for k, v in WRONG.items()]
 
 
 def check():
@@ -270,10 +275,7 @@ def start():
     if not loader.on("tidy"):
         return False
     path = config.STATE / "tidy.json"
-    try:
-        asked = json.loads(path.read_text()).get("asked")
-    except (OSError, ValueError):
-        asked = None
+    asked = system.stored(path).get("asked")
     if asked and _age(asked) < 20 / 24 or not check():
         return False
     path.parent.mkdir(parents=True, exist_ok=True)

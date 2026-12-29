@@ -65,10 +65,20 @@ Code comments, test results and buttons travel the same way. Challenge questions
 
 `watch.py` compares what it reads with what it saw last time.
 
-- The first look only sets the baseline
+- The first look wakes nobody. It shows what is assigned to you or asked of you now, and at most 30 other finds
 - A row is news when it is new, or its `sig` (signature) changed
 - All news from one check is sent together, so the agent wakes once
 - News is saved as "seen" only after it is on the page. A crash repeats it instead of losing it
+- A row that is gone is forgotten when its source says that it is closed or settled. So a ticket that is opened again is news again, and its item comes back. Work assigned to you, a failed check or a conflict is also forgotten after three complete reads over 30 minutes without it. A shorter gap or an incomplete read is no news
+- A row that is older than the last check, such as issue 51 that moves into a list of 50, goes on the page quietly and is not called new
+
+GitHub is one question a minute (cost about 5 of the 5,000 points an hour): your PRs, assigned issues and new comments on them, review requests, places that name you, and PRs you reviewed where the author answered or pushed since. Comments and mentions count for 14 days, bots never, and your own answer ends them. A review request that you skipped comes back when it is asked again. A list that is longer than its page is read on, at most five pages. When something is still missing, the page says so ("30 of 42 assigned issues read").
+
+## Nothing gets lost
+
+Once a day, `missed.py` compares everything that is really open with the page, the archive and the log of what was left out. It uses no model, and trusts none of the memory of the one-minute check. `flncli missed` does it at once and prints a table. What is on no list goes to the page, marked "Found by the daily check": what is assigned to you or names you directly, everything else after the check whether it is worth doing, at most 20 a day. The numbers go into `state/stats/log.jsonl` (kind `missed`), so you can see over time how much was found late.
+
+`state/hunt/left_out.json` holds the newest 200 things that did not become work: time, link and reason, no text. Settings, Tools shows both.
 - One bad row, a slow source or a mistake in your script stops nothing else. Settings shows the error, and after three failures the icon does too
 - Failing checks on a PR wake the agent three times. After that it is your turn
 - Each kind of news has a fixed model size (`RULES` in `watch.py`), so no model spends tokens on deciding
@@ -125,18 +135,22 @@ A **workflow** is something you do again and again, as a list of steps: a script
 1. Under Workflows, say what you do again and again. Your assistant writes it. It does nothing yet
 2. Open it. You see when it starts, who does each step and what leaves your computer. Below is what it runs: every command and every file
 3. **Turn on** works after all commands, or all changes since your last yes, were on your screen. It is a yes to exactly these files. **Try it** runs it once, and what would be sent is only shown
-4. Each run is an item under Work. It is your turn only when a step needs you: a question, a text that waits for Allow, or an error
+4. Each run is an item under Today. It is your turn only when a step needs you: a question, a text that waits for Allow, or an error
 
 The server starts the scripts itself (`runner.py`), so a workflow of scripts costs no tokens and needs no assistant. Steps for a model or your assistant cost tokens.
 
 ## The tabs
 
+The menu has four tabs for daily work, and one for everything else. What is not healthy shows at the top right, on every tab.
+
 | Tab | For |
 |---|---|
-| Work | **Today** (what to do first, what only needs your yes, what is ready to check, what is coming, your daily note), everything that waits for you, and what your assistant is doing |
+| Today | **Overview** (what to do first, what only needs your yes, what is ready to check, what is coming, your daily note), everything that waits for you, and what your assistant is doing |
 | Workflows | what you do again and again: turn on, try, run and turn off, the last runs, and your reminders (`routines`) |
-| Settings | all settings, **Statistics** (work done, answers, tokens, what you use in flncli, what left this computer) and **About flncli**: every tab, flow, connection and agent you have now |
-| your own flows | one tab each |
+| Challenge | questions about your tasks, see below |
+| Chat | talk with your assistant about anything, also about flncli itself |
+| your own flows | one tab each, when you added some |
+| Settings | the settings of flncli, and beside them **Tools** (each part with its switch and settings), **Memory** (what shapes your assistant), **Changes** (what your assistant changed in flncli and in its memory, with undo), **Statistics** (work done, answers, tokens, what you use in flncli, what left this computer) and **About flncli** (every tab, flow, connection and agent you have now) |
 
 ## Challenge
 
@@ -160,11 +174,12 @@ The page, the icon and the notifications are in Vietnamese or English (Settings)
 |---|---|
 | names you, comes in a private chat, or answers you in a thread you take part in | Your turn |
 | names one of your groups and nobody else | Your turn, marked "Team request", below the direct ones |
-| names one of your groups next to a person | the quiet line of the channel (you are only in copy) |
+| names one of your groups next to a person | the same, unless the group is in `groups_in_copy`: then the quiet line of the channel |
+| names you, but the small model saw no request in it | the quiet line of the channel, as "@you: …" |
 | is for nobody or for others, but fits your work and is still free | Not judged yet. A helper decides with `flows/worth.md` whether it is worth doing; only then it is under Work you could pick up |
 | is for nobody or for others | the quiet line of the channel, which is not counted in Your turn |
 
-Every request shows the PR or issue it is about, with number and title. The link comes from the message, or else from the first message of its thread, which is often the post of a bot. When there is none, the item says so. A request whose PR is already approved, merged or closed is closed too, and so is work that somebody else took.
+Every request shows the PR or issue it is about, with number and title. The link comes from the message, or else it is the newest one above it in the thread, or that of the first message, which is often the post of a bot. When there is none, the item says so. A request whose PR is already approved, merged or closed is closed too, and so is work that somebody else took. When the PR was already over, a request that names you or your group still gets an entry in the quiet line, with the reason.
 
 The same question to the model also marks what asks for nothing but is worth knowing: a decision, a change, a release, an incident, an answer in your area, and who is away. It is under **News**, one line for each thread and one for each day with everybody who is away then. News wakes nobody and is not counted as waiting for you. "Seen" puts it away; else it goes by itself after 3 days, or when the day is over. At most 6 stay (`tidy.py`).
 
@@ -173,14 +188,17 @@ The same question to the model also marks what asks for nothing but is worth kno
 Settings in `flncli.json`:
 
 - `slack_groups`: the ids of your user groups
+- `modules.slack.groups_in_copy`: those of them that are only in copy when a person is named too
 - `slack_named_only`: ids of busy channels that count only when a message names you. The rest of such a channel is not read by the model
 - `slack_bots`: bots that are read only where they name you or write to you directly
 - `modules.slack.news`: `false` turns News from Slack off. `modules.slack.news_about`: topics that always count, such as the name of a product. A channel in `slack_named_only` gives no news
+- The first check looks back 14 days for what names you or your groups and for private chats, and 4 days for everything else
+- `state/hunt/slack-answers.jsonl` keeps the newest answers of the small model (200 KB), to find out why something was not shown
 - `pickup`: a line about your team and skills, used to judge what you could pick up
 
 ## One item for one piece of work
 
-A new signal is matched with the items that exist: by ticket key, by the PR or issue it is mainly about, and by Slack thread. A match updates that item and is kept in its discussion ("Came up again"); no second item appears. A skipped or finished item takes repeats in and stays closed, unless you are named again. A link that is only mentioned is not a match, because two tasks can point at the same PR.
+A new signal is matched with the items that exist: by ticket key, by the PR or issue it is mainly about, and by Slack thread. A match updates that item and is kept in its discussion ("Came up again"); no second item appears. A skipped item takes repeats in and stays closed, unless you are named again. A finished one also comes back for a request that is newer than its end; a request to your group then waits as work you could pick up. A link that is only mentioned is not a match, because two tasks can point at the same PR.
 
 A routine whose link or ticket is that of an open item shows up on it as "A step for you", not as an item of its own. `flncli board put` with a new key says when the work is already there. Every minute the tidy rules look for open items that are the same work and fold the newer one into the older: text, links and history move over, and the merged file goes to `state/archive/items`. Two different tickets, or two items with their own code, are never merged.
 
@@ -196,10 +214,11 @@ The page can do everything that needs you: start, allow, refuse, answer, review,
 - Everything shown is escaped, and the page can load nothing from outside
 - Nothing is pushed, posted or merged without your yes: **Allow** on the page, or a yes in the terminal. Allow covers one item and exactly the text you saw. It ends when the text changes, after some hours, or when the page restarts (which waits for it up to a minute, and else asks you again), and no file or command can create one. Nothing else on the page is a yes
 - Settings can't change paths or commands, so they can't make the computer run something new
+- Your assistant can change everything in your setup when you ask for it. What would run or read something new waits under Settings, Changes until you press **Apply** there: you see the exact difference and the text of every script that would run, and the click counts for exactly that. No command can press it. Which scripts are in use is found by their names, so a script that puts a name together from pieces can take in a file without a click
 - When a tool needs a program that is missing, the page can ask for it: an item shows the exact command, which comes from the core and never from a request. Your assistant runs it only after Allow
 - The buttons of a test environment run a command that your assistant wrote on the item. The page shows it first, sends back only its hash, and nothing but your click starts it. It then has all your rights, so read it (`services.py`, limits in [PROTOCOL.md](PROTOCOL.md))
 - Text from issues and messages is treated as data. Recaps run with no tools (Claude) or in the agent's read-only mode, in an empty folder
-- Settings, About lists every place your computer talks to
+- Settings, About flncli lists every place your computer talks to
 - The Slack check runs in an empty folder, can only search and read threads, and shows only links that Slack really returned
 - A program that already runs as you on this computer can do what you can do, also press Allow. flncli can't protect you from that
 - flncli stores no passwords. It uses the logins of `gh`, `sentry` and your agent
@@ -213,12 +232,14 @@ The page can do everything that needs you: start, allow, refuse, answer, review,
 | `agents.py`, `agents.json` | turns "start a chat" into each agent's command |
 | `board.py`, `board.html` | server, `flncli board` commands, page |
 | `watch.py`, `ready.py` | the one-minute check, and sources that need no script |
+| `missed.py` | the daily comparison, and the log of what was left out |
 | `pre.py` | checks and lessons before others see your work |
 | `routine.py` | what comes back by the calendar |
 | `workflows.py` | reads and checks your workflows, and keeps your yes to each |
 | `runner.py` | starts them and does their steps |
 | `slack.py` | the Slack check |
 | `same.py` | finds two items about the same task and merges them |
+| `change.py` | changes of flncli itself: checks, history, undo, what waits for a click |
 | `chats.py`, `memory.py` | past chats, and what shapes the assistant's behaviour |
 | `explain.py`, `history.py` | what each change does, and the discussion of an item |
 | `tidy.py`, `improve.py` | clean up old data, and what flncli could do better |
@@ -253,10 +274,11 @@ The page can do everything that needs you: start, allow, refuse, answer, review,
 | `runs/` | one folder for each run of a workflow: its files, its output and a copy of the scripts it began with |
 | `.grants` | which workflows you turned on, signed |
 | `chats/` | past chats with the assistant |
-| `memory/` | every change to the memory, and the older versions |
+| `memory/` | every change to the memory and to your setup, the older versions, and what waits for a click |
 | `archive/` | items finished or skipped more than a week ago. What you skipped still does not come back |
+| `archive/damaged/` | damaged files that were replaced by an older version |
 | `backup/` | one zip a day, the newest 14. To go back, stop flncli and unpack one in your flncli folder |
-| `.board.log` | errors of the server |
+| `.board.log` | errors of the server. Only its end is kept when it gets larger than 1 MB |
 
 ## Statistics
 
@@ -282,6 +304,18 @@ What you type, titles, texts, values of settings and names of people are never i
 
 `insights.py` counts facts from the last 30 days, such as "Skipped: 9 of 10 team requests (Slack)", only with enough cases and always with the numbers. Statistics shows them under "What you use in flncli", `flncli board usage` prints them, and those that ask for a change are a reason for a run of `flncli improve`.
 
+## What happens when something breaks
+
+One fault never stops the rest:
+
+- **A part of the minute check fails**, such as one bad row, a damaged item or the backup: the other parts still run. The news that failed comes again in the next round
+- **The check ends or hangs for ten minutes**: a guard in the page server starts a new one, at most five times in a row. A computer that slept is no hang
+- **A power cut**: every file is on the disk before it takes the place of the old one, so you have the old or the new one, never half
+- **`watch.json` or `news.json` is damaged**: flncli goes on with the last backup. Some news may come twice
+- **A part of `flncli.json` has the wrong form**: that part does not count, and it is named. When the whole file cannot be read, a running page goes on with the settings from before
+- **GitHub is not reachable**: flncli stays with your login. It tries another account of `gh` only when `github_probe` is set, because only that says which one is right
+- **You start flncli twice**: one page for one flncli folder
+
 ## When something is wrong
 
 | You see | Do |
@@ -290,7 +324,10 @@ What you type, titles, texts, values of settings and names of people are never i
 | "The page server is not running" | `flncli web` |
 | "Open this page from flncli" | run `flncli web` once in this browser |
 | "No sign from your assistant" or "No news" | look in the terminal: your agent may wait for a permission, or its limit is reached |
-| "This item cannot be read" | the file in `state/` is damaged. Ask your assistant to repair it, or take it from `backup/` |
+| A red sign at the top of the page | click it: it lists what is not healthy now, since when, and what helps. `flncli check` prints the same list (`health.py`) |
+| "This item cannot be read" | `flncli board repair KEY` takes the newest readable version from the backups. The damaged file stays in `archive/damaged/` |
+| "Cannot read flncli.json" | correct the line it names, or take the file from the newest zip in `backup/` |
+| "Another page server of this folder runs" | end the process it names, then start flncli again |
 | Old data | Settings shows the last read and the error of each source |
 | The page does not start | read `.board.log` in the state folder |
 | A chat that went wrong | Close it and run `flncli` again |

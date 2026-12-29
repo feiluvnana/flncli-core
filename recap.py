@@ -51,10 +51,7 @@ def _path(key):
 
 
 def _kept(key):
-    try:
-        return json.loads(_path(key).read_text())
-    except (OSError, ValueError):
-        return {}
+    return system.stored(_path(key))
 
 
 def get(key):
@@ -268,10 +265,7 @@ def _due(item, lang):
 def _left(take=0):
     """How many automatic recaps are left for today, after taking `take`."""
     path, today = DIR / "auto.json", str(datetime.date.today())
-    try:
-        d = json.loads(path.read_text())
-    except (OSError, ValueError):
-        d = {}
+    d = system.stored(path)
     used = (d.get("used", 0) if d.get("day") == today else 0) + take
     if take:
         system.save(path, json.dumps({"day": today, "used": used}))

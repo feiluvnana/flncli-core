@@ -149,6 +149,27 @@ class Pages(unittest.TestCase):
         for part in ('id="addtask"', 'data-scan="mail">Look at my mail<'):
             self.assertIn(part, gone)
 
+    def test_the_menu_is_small_and_every_old_link_still_opens_its_page(self):
+        flows = [{"id": "work", "name": "Work", "modes": {}}, {"id": "mail", "name": "Mail", "modes": {}}]
+        self.assertEqual(run("return mods().map(m=>m.name)", ALL), ["Today", "Workflows", "Challenge", "Chat", "Settings"])
+        self.assertEqual(run("return mods().map(m=>m.name)", ALL, flows=flows), ["Today", "Workflows", "Challenge", "Chat", "Mail", "Settings"])
+        parts = ["settings", "overview", "modules", "memory", "mem:x", "changes", "stats", "about"]  # also what a browser remembered from the time when Memory was a tab
+        got = run(f"return {json.dumps(parts)}.map(k=>{{sel=k;const h=detail();return [mod().id,h,mod().list()]}})", ALL)
+        self.assertEqual([g[0] for g in got], ["settings"] * len(parts))
+        for g, title in zip(got, ("Settings", "Settings", "Tools", "Memory", "", "Changes", "Statistics", "About flncli")):
+            self.assertIn(f"<h2>{title}</h2>" if title else "Loading", g[1])
+            self.assertEqual(len(re.findall(r"<b>([^<]*)</b>", g[2])), 6)
+        self.assertEqual(run("sel='today';return mod().id", ALL), "work")
+
+    def test_the_texts_of_the_memory_are_listed_only_while_it_is_open(self):
+        code = "MEM={groups:[{id:'a',name:'Lessons',entries:[{id:'x',title:'Mine',about:''}]}],history:[]};return ['memory','mem:x','stats'].map(k=>{sel=k;return mod().list().includes('Mine')})"
+        self.assertEqual(run(code, ALL), [True, True, False])
+        self.assertNotIn('data-k="memory"', run("sel='overview';return mod().list()", off("memory")))
+
+    def test_what_is_not_healthy_shows_on_every_tab(self):
+        code = "return ['today','workflows','challenge','chat:new','overview','memory'].map(k=>{sel=k;last='';$('stamp').innerHTML='';draw();return $('stamp').innerHTML.includes('The disk is full')})"
+        self.assertEqual(run(code, ALL, health=[{"what": "The disk is full", "do": "Free some space", "since": ""}]), [True] * 6)
+
     def test_a_module_that_is_off_has_no_tab_and_only_its_switch(self):
         self.assertEqual(run("return mods().map(m=>m.id)", off("chat", "challenge", "memory")), ["work", "workflows", "settings"])
         self.assertEqual(run("return mods().map(m=>m.id)", [*off("memory", "challenge", "chat")[:-1], module("memory", "needs", why="needs chat")]), ["work", "workflows", "settings"])

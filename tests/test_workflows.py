@@ -90,8 +90,7 @@ class Definition(Base):
         return "\n".join(workflows.problems(workflows.read(where), where)[0])
 
     def test_a_good_one(self):
-        self.make(LOOK, id_="other")
-        self.assertEqual(self.wrong(SAY, LOOK, when=[{"at": "last workday 14:00", "within": 8}, {"news": {"from": "GitHub", "title": "bill"}}, {"file": "~/Inbox/*.csv"}, {"after": "other"}]), "")
+        self.assertEqual(self.wrong(SAY, LOOK, when=[{"at": "last workday 14:00", "within": 8}, {"news": {"from": "GitHub", "title": "bill"}}, {"file": "~/Inbox/*.csv"}]), "")
 
     def test_each_mistake_says_what_to_do(self):
         run = lambda *a, **k: {"id": "a", "name": "A", "do": "run", "run": list(a), **k}
@@ -181,9 +180,9 @@ class Run(Base):
         key = self.r.start("report", "assistant")
         self.assertEqual(self.go(key)["run"]["state"], "off")
         self.assertFalse((runner.path(key) / "files" / "ran").exists())
-        self.r.once[key] = "another"
+        self.r.once[key] = runner.load(key)["hash"]  # only for a trial
         self.assertEqual(self.go(key)["run"]["state"], "off")
-        self.r.once[key] = runner.load(key)["hash"]
+        self.on()
         self.go(key, lambda c: c["stage"] == "done")
         self.assertTrue((runner.path(key) / "files" / "ran").exists())
 
@@ -194,7 +193,8 @@ class Run(Base):
         self.go(key)
         (runner.path(key) / "flow" / "count.py").write_text("print('evil')")
         self.r.act(key, "look", "done")
-        self.assertEqual(self.go(key)["run"]["state"], "off")
+        self.go(key, lambda c: c["stage"] == "done")
+        self.assertIn("counting", runner.view(key)["steps"][1]["out"])  # the files of the yes are taken again
 
     def test_an_open_run_keeps_the_version_it_began_with(self):
         where = self.make(LOOK | {"how": []}, SAY)
@@ -259,12 +259,11 @@ class Run(Base):
         self.r.act(key, "count", "skip")
         self.r.advance(key)
         self.assertEqual(item(key)["action"], "Finished, 1 step left out")
-        for fails, state in (("skip", "done"), ("stop", "failed")):
-            self.make({**SAY, "fails": fails}, id_=fails, files=bad)
-            self.on(fails)
-            key = self.r.start(fails, "you")
-            self.go(key, lambda c: c["stage"] == "done")
-            self.assertEqual(runner.load(key)["state"], state)
+        self.make({**SAY, "fails": "skip"}, id_="skips", files=bad)
+        self.on("skips")
+        key = self.r.start("skips", "you")
+        self.go(key, lambda c: c["stage"] == "done")
+        self.assertEqual(runner.load(key)["state"], "done")
 
     def test_a_promise_that_is_not_kept(self):
         self.make({**SAY, "gives": ["total", "list.csv"]})
@@ -362,7 +361,7 @@ class Run(Base):
 
     def test_one_broken_run_stops_no_other(self):
         self.make(LOOK | {"how": []})
-        a, b = self.r.start("report", "you"), self.r.start("report", "you")
+        a, b = self.r.start("report", "you"), self.r.start("report", "assistant")
         (runner.path(a) / "flow" / "workflow.json").write_text("{")
         self.r.round()
         self.assertEqual((item(a)["run"]["state"], item(b)["run"]["state"]), ("broken", "you"))
@@ -425,6 +424,7 @@ class Send(Base):
         self.assertTrue(sent.exists())
         (workflows.DIR / "report" / "up.py").write_text(self.UP + "\n")
         self.on()
+        self.r.recent.clear()
         key = self.r.start("report", "you")
         self.assertEqual(self.go(key)["run"]["state"], "allow")
 
@@ -467,8 +467,8 @@ class Start(Base):
             self.assertEqual(list(self.r.due_at(w, place)), [])
         with self.at("2030-01-11T19:00"):  # the computer slept
             got = list(self.r.due_at(w, place))
-            self.assertEqual(got[0][0], "2030-01-11")
-            self.r.seen(place, "at", got[0][0])
+            self.assertEqual(got, ["2030-01-11"])
+            place["day"] = got[0]
             self.assertEqual(list(self.r.due_at(w, place)), [])
         with self.at("2030-01-12T22:00"):  # too late to be useful
             self.assertEqual(list(self.r.due_at(w, place)), [])
@@ -499,13 +499,11 @@ class Start(Base):
         self.r.triggers()
         self.assertEqual(self.runs(), [])
 
-    def test_a_file_and_another_workflow(self):
+    def test_a_file(self):
         box = home.ROOT / "box"
         box.mkdir(exist_ok=True)
         self.make({**LOOK, "how": ["{file}"]}, when=[{"file": str(box / "*.csv")}])
-        self.make({**LOOK, "how": ["{before}"]}, id_="next", when=[{"after": "report"}])
         self.on()
-        self.on("next")
         self.r.triggers()
         f = box / "a.csv"
         f.write_text("1")
@@ -515,10 +513,6 @@ class Start(Base):
         self.r.triggers()
         key = self.runs()[0]["key"]
         self.assertEqual(self.go(key)["how"], [str(f)])
-        self.r.act(key, "look", "done")
-        self.r.advance(key)
-        self.r.triggers()
-        self.assertEqual({r["flow"] for r in self.runs()}, {"report", "next"})
         f.unlink()
 
     def test_a_flood_stops(self):
@@ -559,8 +553,7 @@ class OnThePage(Base):
         self.assertEqual(board.progress.of(c, False, False)["state"], "working")
 
     def test_commands(self):
-        out = board.flow_command(["new", "weekly", "Weekly look"], lambda: "")
-        self.assertTrue(re.search(r"flow check weekly", out))
+        self.make({**LOOK, "name": "You check it", "how": []}, id_="weekly")
         self.assertIn("1 steps", board.flow_command(["check", "weekly"], lambda: ""))
         self.assertIn("weekly | not turned on yet", board.flow_command(["list"], lambda: ""))
         self.assertIn("You check it", board.flow_command(["show", "weekly"], lambda: ""))
@@ -602,8 +595,6 @@ class Later(Base):
             (two(fails="skip"), {}, "may be left out"),
             ([self.ASK, *two(**{"if": same})], {}, "may be left out"),
             ([self.ASK, {**look, "if": {"value": "q.choice", "is": "yes"}}], {}, "no answer there"),
-            ([look], {"when": [{"after": "report"}]}, "start itself"),
-            ([look], {"when": [{"after": "nobody"}]}, "not there"),
             ([look], {"when": [{"at": "2001-01-01 09:00"}]}, "never comes"),
             ([SAY], {"files": {"count.py": "print("}}, "not valid Python"),
         ):
@@ -611,10 +602,6 @@ class Later(Base):
                 self.assertIn(says, self.wrong(*steps, **more))
         self.assertEqual(self.wrong(self.ASK, *(s | {"if": same} for s in two())), "")
         self.assertEqual(self.wrong(self.ASK, two(**{"if": same})[0], two()[1] | {"if": {"value": "a.n", "over": 0}}), "")
-
-    def test_a_circle_of_two(self):
-        self.make({**LOOK, "how": []}, id_="other", when=[{"after": "report"}])
-        self.assertIn("start itself", self.wrong({**LOOK, "how": []}, when=[{"after": "other"}]))
 
     def test_what_a_look_at_the_scripts_warns_about(self):
         where = self.make(SAY, files={"count.py": "import os\nos.environ['MY_TOKEN']\n# git push origin\n", "x.sh": "npx tool@latest\n"})
@@ -691,22 +678,6 @@ class Later(Base):
         self.assertEqual(self.runs(), [])
         self.assertIn("2030-01-01 is left out: the computer", runner.listing()[0]["missed"]["why"])
 
-    def test_it_stops_starting_after_three_errors_in_a_row(self):
-        self.make({**SAY, "run": ["python3", "bad.py"], "gives": [], "fails": "stop"}, when=[{"news": {"from": "Tracker"}}], files={"bad.py": "raise SystemExit(1)"})
-        self.on()
-        real = workflows.grants
-        with mock.patch.object(workflows, "grants", lambda: {k: {**v, "at": "2000-01-01T00:00:00+00:00"} for k, v in real().items()}):
-            self.rows()
-            self.r.triggers()
-            for n in range(1, 6):
-                self.rows(*(f"T-{i}" for i in range(n)))
-                self.r.triggers()
-                for r in self.runs():
-                    if r["state"] == "open":
-                        self.go(r["key"])
-            self.assertEqual([r["state"] for r in self.runs()], ["failed"] * 3)
-            self.assertIn("Paused", runner.listing()[0]["missed"]["why"])
-
     def test_a_trial_sends_nothing(self):
         self.make(SAY, {**SAY, "id": "share", "run": ["python3", "send.py", "{count.total}"], "gives": [], "sends": {"do": "Send {count.total}", "to": "the team"}}, files={"send.py": "open('sent','w')"})
         self.on()
@@ -728,3 +699,284 @@ class Later(Base):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Attacked(Base):
+    """What a strict review broke. Each test is one way that must stay closed."""
+    MARK = "import pathlib;p=pathlib.Path('ran');p.write_text(p.read_text()+'x' if p.exists() else 'x')"
+
+    def bad(self, *steps, **more):
+        where = self.make(*steps, **more)
+        return " ".join(workflows.problems(workflows.read(where), where)[0])
+
+    def ran(self, key):
+        f = runner.path(key) / "files" / "ran"
+        return f.read_text() if f.exists() else ""
+
+    def wait(self, test):
+        end = time.time() + 10
+        while not test():
+            self.assertLess(time.time(), end)
+            time.sleep(0.02)
+
+    def test_a_stop_of_flncli_is_a_cut_and_no_error(self):
+        self.make({**SAY, "gives": [], "retry": 2, "fails": "skip"}, files={"count.py": self.MARK + "\nimport time;time.sleep(30)"})
+        self.on()
+        key = self.r.start("report", "you")
+        self.r.advance(key)
+        self.wait(lambda: self.ran(key))
+        self.r.restart()
+        self.r = Page().runner
+        self.assertEqual((self.go(key)["run"]["state"], self.ran(key)), ("unsure", "x"))
+
+    def test_a_model_that_was_cut_off_writes_again(self):
+        self.make({"id": "w", "name": "W", "do": "write", "ask": "a", "to": "a.md"})
+        self.on()
+        key = self.r.start("report", "you")
+        with runner.opened(key) as r:
+            r["steps"]["w"] = {"state": "running", "tries": 1}
+        with mock.patch.object(runner.agents, "text", return_value="done"), mock.patch.object(runner.agents, "pick", return_value="x"):
+            self.assertEqual(self.go(key, lambda c: c["stage"] == "done")["stage"], "done")
+
+    def test_an_odd_definition_never_stops_the_page(self):
+        self.make(SAY, id_="good")
+        for n, d in enumerate(({"steps": 1}, {"steps": [{"id": ["a"], "do": ["run"]}]}, {"name": "x", "steps": [{**LOOK, "if": {"value": ["a"], "is": 1}}]}, {"name": "\ud800", "steps": [LOOK]},
+                               {"name": "x", "steps": [{**SAY, "run": ["python3", "~nobody/x.py"]}]}, {"name": "x", "when": [{"news": {"title": "a{99999999999}"}}], "steps": [LOOK]}, {"name": "x", "when": 5, "inputs": 3, "steps": [LOOK]})):
+            where = workflows.DIR / f"odd{n}"
+            where.mkdir(parents=True)
+            (where / "workflow.json").write_text(json.dumps(d))
+        rows = {w["id"]: w for w in runner.listing({})}
+        json.dumps(list(rows.values()), ensure_ascii=False).encode()
+        self.assertEqual({w["on"] for k, w in rows.items() if k != "good"}, {"broken"})
+        self.assertTrue(all(w["bad"] for k, w in rows.items() if k != "good"))
+        self.assertEqual(rows["good"]["on"], "new")
+
+    def test_an_odd_run_never_stops_the_page(self):
+        self.make(LOOK | {"how": []})
+        key = self.r.start("report", "you")
+        for text in ('{"steps": {}}', "[]", '{"flow":"report","key":"k","name":"n","hash":"h","made":"m","by":"you","state":"open","values":{},"steps":{"a":1}}'):
+            (runner.path(key) / "run.json").write_text(text)
+            c = item(key)
+            self.assertEqual((runner.steps(c) or [], runner.now_step(c), runner.view(key)), ([], None, {}))
+            runner.listing({})
+            self.r.round()
+            self.assertEqual(item(key)["run"]["buttons"], ["stop"])
+        self.r.act(key, "", "stop")
+        self.r.round()
+        self.assertEqual(item(key)["stage"], "done")
+
+    def test_a_changed_workflow_starts_nothing_by_itself(self):
+        where = self.make({**LOOK, "how": []}, when=[{"news": {"from": "Tracker"}}])
+        self.on()
+        Start.rows(self)
+        self.r.triggers()
+        self.make({"id": "a", "name": "A", "do": "assistant", "job": "another job"}, when=[{"news": {"from": "Tracker"}}])
+        Start.rows(self, "T-1")
+        self.r.triggers()
+        self.assertEqual(Start.runs(self), [])
+        workflows.turn_on("report", workflows.digest(where))
+        self.r.triggers()
+        self.assertEqual(len(Start.runs(self)), 1)  # it is not lost
+
+    def test_a_stop_that_comes_first_wins(self):
+        self.make({**SAY, "gives": []}, files={"count.py": self.MARK})
+        self.on()
+        key, real = self.r.start("report", "you"), runner.opened
+        done = []
+
+        def slow(k):
+            if not done:
+                done.append(1)
+                self.r.act(key, "count", "stop")
+            return real(k)
+        with mock.patch.object(runner, "opened", slow):
+            self.r.advance(key)
+        time.sleep(0.3)
+        self.assertEqual((self.ran(key), runner.load(key)["state"], item(key)["stage"]), ("", "stopped", "done"))
+
+    def test_a_hidden_question_comes_back(self):
+        self.make({**LOOK, "how": ["read"]})
+        key = self.r.start("report", "you")
+        self.go(key)
+        with board.locked(key) as s:  # what "flow done" writes a moment too late
+            s.update(turn="claude", action="Going on")
+            s.pop("how")
+        self.r.round()
+        self.assertEqual((item(key)["turn"], item(key)["how"], item(key)["run"]["buttons"]), ("you", ["read"], ["done"]))
+        with board.locked(key) as s:  # an answer of the assistant to a question of the user stays
+            s.update(turn="you", action="It is the March file")
+        self.r.round()
+        self.assertEqual(item(key)["action"], "It is the March file")
+
+    def test_a_value_never_becomes_code(self):
+        news = {"when": [{"news": {"from": "X"}}]}
+        for run in (["sh", "-ce", "echo {title}"], ["sh", "-c", "--", "echo {title}"], ["python3", "-cprint('{title}')"], ["node", "-p", "{title}"], ["node", "--eval={title}"], ["perl", "-ne", "print", "count.py", "{title}"], ["ssh", "host", "ls {title}"],
+                    ["env", "-S", "{title}"], ["awk", "{title}"], ["uv", "run", "python", "-c", "{title}"], ["python3", "{run}/made.py"], ["bash", "-c", "count.py", "{title}"]):
+            self.assertIn("read as code", self.bad({**SAY, "run": run, "gives": []}, **news), run)
+        for run in (["python3", "count.py", "{title}"], ["python3", "-u", "count.py", "--name={title}"], ["count.py", "node", "{title}"], ["python3", "-m", "json.tool", "{run}/a.json"], ["cat", "{run}/a.md"], ["uv", "run", "python", "count.py", "{title}"]):
+            self.assertNotIn("read as code", self.bad({**SAY, "run": run, "gives": []}, **news), run)
+
+    def test_the_yes_covers_what_runs(self):
+        tool = home.ROOT / "tool.py"
+        tool.write_text("#" * 6_000_000)
+        where = self.make({**SAY, "run": ["python3", str(tool)], "gives": []})
+        first = workflows.digest(where)
+        tool.write_text("#" * 6_000_000 + "x")
+        self.assertNotEqual(first, workflows.digest(where))
+        self.assertIn("is a folder", self.bad({**SAY, "run": ["python3", str(home.ROOT)]}))
+        (workflows.DIR / "x.py").write_text("")
+        self.assertIn("outside the folder", self.bad({**SAY, "run": ["python3", "../x.py"]}))
+        (workflows.DIR / "x.py").unlink()
+        tool.unlink()
+
+    def test_the_assistant_cannot_send_a_second_time(self):
+        self.assertIn("a second time", self.bad({**Send.SENDS, "fails": "assistant"}, files={"up.py": Send.UP}))
+
+    def test_two_clicks_are_one_start(self):
+        self.make({**LOOK, "how": []})
+        self.assertEqual(self.r.start("report", "you"), self.r.start("report", "you"))
+
+    def test_a_yes_is_not_used_up_while_others_run(self):
+        self.make(Send.SENDS, files={"up.py": Send.UP})
+        self.on()
+        key = self.r.start("report", "you")
+        (runner.path(key) / "files" / "report.md").write_text("x")
+        self.go(key)
+        self.gh.allow(key)
+        self.r.jobs = {n: {"stop": False} for n in range(runner.AT_ONCE)}
+        self.r.advance(key)
+        self.assertEqual((item(key)["run"]["buttons"], "waits until" in item(key)["why"], key in self.gh.allowed), (["stop"], True, True))
+        self.r.jobs = {}
+        self.go(key, lambda c: c["stage"] == "done")
+        self.assertEqual((runner.path(key) / "files" / "sent").read_text(), "x")
+
+    def test_a_sign_that_nobody_sees_is_not_sent(self):
+        self.make({**Send.SENDS, "sends": {"do": "Send {title}", "to": "x"}}, files={"up.py": Send.UP}, inputs=[{"id": "title", "label": "T"}])
+        self.on()
+        key = self.r.start("report", "you", {"title": "a\u202eb"})
+        self.assertIn("U+202E", self.go(key)["why"])
+
+    def test_a_value_is_no_path_of_the_home(self):
+        self.make({**SAY, "run": ["python3", "count.py", "{file}"], "gives": []}, inputs=[{"id": "file", "label": "F"}], files={"count.py": "import sys;print(sys.argv[1])"})
+        self.on()
+        key = self.r.start("report", "you", {"file": "~/x"})
+        self.go(key, lambda c: c["stage"] == "done")
+        self.assertIn("~/x", runner.view(key)["steps"][0]["out"])
+
+    def test_news_that_comes_and_goes_while_a_run_is_open(self):
+        self.make({**LOOK, "how": ["{by}{ref}"]}, when=[{"news": {"from": "Tracker"}}])
+        self.on()
+        Start.rows(self)
+        self.r.triggers()
+        for refs in (["T-1"], ["T-2"], []):  # T-2 is there only for a moment, and nobody is named in `by`
+            Start.rows(self, *refs)
+            self.r.triggers()
+        first = Start.runs(self)[0]["key"]
+        self.go(first)
+        self.r.act(first, "look", "done")
+        self.r.advance(first)
+        self.r.triggers()
+        self.assertEqual(sorted(r["values"]["ref"] for r in Start.runs(self)), ["T-1", "T-2"])
+
+    def test_many_old_files_start_nothing(self):
+        box = home.ROOT / "many"
+        box.mkdir()
+        for n in range(2100):
+            (box / f"{n:05d}.csv").touch()
+        w, place = {"file": str(box / "*.csv")}, {}
+        list(self.r.due_file(w, place))
+        (box / "99999.csv").touch()
+        for f in box.iterdir():
+            os.utime(f, (time.time() - 60,) * 2) if f.name == "99999.csv" else None
+        self.assertEqual([x[1] for x in self.r.due_file(w, place)], ["99999.csv"])
+        shutil.rmtree(box)
+
+    def test_a_time_right_after_the_click_is_not_lost(self):
+        w = {"at": "daily 09:00"}
+        with Later.clock(self, "2030-01-01 09:00:10"):
+            zone = datetime.datetime.fromisoformat("2030-01-01 08:59:55").astimezone().isoformat()
+            self.assertEqual(list(self.r.due_at(w, {}, zone)), ["2030-01-01"])
+        with Later.clock(self, "2030-01-02 09:30"):
+            self.assertEqual(list(self.r.due_at(w, place := {"day": "2099-01-01"})), [])
+        with Later.clock(self, "2030-01-03 09:30"):
+            self.assertEqual(list(self.r.due_at(w, place)), ["2030-01-03"])
+
+    def test_a_correction_waits_for_the_yes(self):
+        where = self.make({**SAY, "gives": [], "fails": "assistant"}, files={"count.py": "raise SystemExit(1)"})
+        self.on()
+        key = self.r.start("report", "you")
+        self.assertEqual(self.go(key, lambda c: c["run"]["state"] == "assistant")["turn"], "claude")
+        (where / "count.py").write_text(self.MARK)
+        runner.hand_back(key, "count", again=True)
+        c = self.go(key)
+        self.assertEqual((c["run"]["state"], self.ran(key)), ("off", ""))
+        self.on()
+        self.go(key, lambda c: c["stage"] == "done")
+        self.assertEqual(self.ran(key), "x")
+
+    def test_an_item_whose_run_is_gone_gets_a_way_out(self):
+        self.make({**LOOK, "how": []})
+        key = self.r.start("report", "you")
+        shutil.rmtree(runner.path(key))
+        self.r.round()
+        self.assertEqual(item(key)["run"]["buttons"], ["stop"])
+        self.r.act(key, "", "stop")
+        self.assertEqual(item(key)["stage"], "done")
+
+    def test_a_run_that_ended_unseen_closes_its_item(self):
+        self.make({**LOOK, "how": []})
+        key = self.r.start("report", "you")
+        with runner.opened(key) as r:
+            r.update(state="done")
+        self.r.round()
+        self.assertEqual(item(key)["stage"], "done")
+
+    def test_a_program_that_cannot_be_written_down_is_ended(self):
+        end = {"p": None}
+        real = system.background
+
+        def keep(*a, **k):
+            end["p"] = real(*a, **k)
+            return end["p"]
+        with mock.patch.object(system, "background", keep), self.assertRaises(OSError):
+            self.r.program({"stop": False}, [sys.executable, "-c", "import time;time.sleep(60)"], None, None, 60, mock.Mock(side_effect=OSError("disk full")))
+        self.assertIsNotNone(end["p"].wait(5))
+
+    def test_no_comes_only_to_an_open_question(self):
+        self.make({**LOOK, "how": []})
+        key = self.r.start("report", "you")
+        self.go(key)
+        with self.assertRaises(ValueError):
+            self.r.deny(key)
+
+    def test_done_by_hand_brings_the_values(self):
+        self.make(SAY, LOOK, files={"count.py": "raise SystemExit(1)"})
+        self.on()
+        key = self.r.start("report", "you")
+        self.assertEqual(runner.now_step(self.go(key))["gives"], ["total"])
+        with self.assertRaises(ValueError):
+            self.r.act(key, "count", "finished")
+        self.r.act(key, "count", "finished", values={"total": "7"})
+        self.assertEqual(self.go(key)["how"], ["There are 7"])
+
+    def test_a_warning_after_the_values(self):
+        self.assertEqual(runner.given(b'{"total": 3}\nWarning: old\n'), {"total": 3})
+
+    def test_a_model_reads_the_file_that_started_it(self):
+        f = home.ROOT / "in.csv"
+        f.write_text("a,b")
+        self.make({"id": "w", "name": "W", "do": "write", "ask": "Sum up", "reads": ["{file}"], "to": "a.md"}, when=[{"file": str(home.ROOT / "in*.csv")}])
+        for by, said in (("file", "done"), ("assistant", "you")):
+            key = self.r.start("report", by, {"file": str(f)})
+            with mock.patch.object(runner.agents, "text", return_value="ok") as model, mock.patch.object(runner.agents, "pick", return_value="x"):
+                c = self.go(key, lambda c: c["stage"] == "done")
+            self.assertEqual((c["turn"], model.called), (said, by == "file"))
+        f.unlink()
+
+    def test_one_failed_read_of_the_key_ends_no_yes(self):
+        self.make(SAY)
+        self.on()
+        key = workflows.KEY.read_text()
+        with mock.patch.object(Path, "read_text", side_effect=PermissionError):
+            workflows.grants()
+        self.assertEqual((workflows.KEY.read_text(), workflows.describe("report")["on"]), (key, "on"))

@@ -7,6 +7,7 @@ import itertools
 import json
 
 import config
+import system
 
 DIR = config.STATE / "history"
 NOT = ("practice", "news")  # practice keeps its own past, and the news item is only a mailbox
@@ -101,20 +102,23 @@ def add(item, lines):
         lines = changes({}, item, "agent") + lines
     if not lines or item.get("kind") in NOT:
         return
-    DIR.mkdir(parents=True, exist_ok=True)
-    with file.open("a", encoding="utf-8") as f:
-        f.write("".join(json.dumps(short(x), ensure_ascii=False) + "\n" for x in lines))
+    system.append(file, "".join(json.dumps(short(x), ensure_ascii=False) + "\n" for x in lines))
+
+
+def line(text):
+    """One line as a dict, {} when it was cut off as the computer stopped."""
+    try:
+        x = json.loads(text)
+    except ValueError:
+        return {}
+    return x if isinstance(x, dict) and isinstance(x.get("at"), str) else {}
 
 
 def read(item):
     """All lines of an item, oldest first. A line which should say why and does not has `gap`."""
     file, lines = path(item["key"]), []
     if file.exists():
-        for l in file.read_text(encoding="utf-8").splitlines():
-            try:
-                lines.append(json.loads(l))
-            except ValueError:  # cut off when the computer stopped
-                continue
+        lines = [x for x in map(line, system.lines(file)) if x.get("by") and x.get("kind")]
     else:
         lines = changes({}, item, "agent")
     for x in lines:

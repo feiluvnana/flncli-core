@@ -2,7 +2,7 @@
 
 Design. Not built yet: the code still works as `HOW-IT-WORKS.md` says.
 
-flncli is a frame for anyone's own way of working. The core runs modules and keeps the gate. A way of working is a module too, also the one behind the Work tab.
+flncli is a frame for anyone's own way of working. The core runs modules and keeps the gate. A way of working is a module too, also the one behind the tab Today.
 
 ## The rule
 
@@ -186,12 +186,12 @@ The settings area has four subpages:
 
 | Subpage | Content |
 |---|---|
-| **Overview** ("Tổng quan") | The main settings page of today, renamed. Forms of modules with `"page": "overview"`, and what the assistant learned |
+| **Settings**, first page (`overview`) | The main settings page. Forms of modules with `"page": "overview"`, and what the assistant learned |
 | **Module** (new) | One row per module: icon, name, one line, state, switch. Opening a row shows its settings, missing secrets or programs, what it talks to, last check and tokens in the last 7 days |
 | Statistics | As now |
 | About | As now. Its lists of flows, sources and connections come from the manifests |
 
-- Each setting is shown in one place only. Overview modules are in the Module list too, with a link to Overview
+- Each setting is shown in one place only. Overview modules are in the Module list too, with a link to it
 - Groups in the list: On, Off, Needs something. No other buttons
 - Icons are names from the icon set the page already has. A module cannot bring its own drawing
 
@@ -211,7 +211,7 @@ The settings area has four subpages:
 
 ## First-class modules
 
-Shown in Overview:
+Shown on the first page of Settings:
 
 | Module | From | Settings |
 |---|---|---|
@@ -229,7 +229,7 @@ Shown in Module:
 | `slack` | `slack.py` | Groups, bots |
 | `sentry` | new | Projects, smallest number of users. Reads through the official `sentry` program |
 | `feeds` | `ready.py` | Folders and feeds (`file_only`) |
-| `work` | The Work tab: part of `board.py`, `flows/work.md`, `pre.py` | Review limit, checklists, text rules, lessons; steps, modes, work folder (`file_only`) |
+| `work` | The tab Today: part of `board.py`, `flows/work.md`, `pre.py` | Review limit, checklists, text rules, lessons; steps, modes, work folder (`file_only`) |
 | `challenge` | `challenge.py`, `flows/challenge.md` | None. Optional questions on a task; never blocks it |
 | `chat` | `chats.py`, part of `board.py` | None. The chat with the assistant and its past sessions, about anything, not only work |
 | `memory` | `memory.py` | Folders of lessons, flows, memory files and skills (`file_only`) |
@@ -242,7 +242,7 @@ Why some are where they are:
 
 - **Core rules, not modules**: one task only once (`same.py`), Skip for good, closing what is no longer true, and no code handed over without an explanation. Every module gets them, and none can switch them off
 - **Progress** is core too (`progress.py`). A module reports what it is doing, and the page shows it in the same way for all
-- **Working hours**: a module by the rule, but in Overview, because slack, daily, reminders and tasks at a set time all use it. Today slack has its own hours and one count ignores the days off. After this there is one answer for all
+- **Working hours**: a module by the rule, but on the first page of Settings, because slack, daily, reminders and tasks at a set time all use it. Today slack has its own hours and one count ignores the days off. After this there is one answer for all
 - **Language and assistant**: they differ per person, so they are modules. The part that must be the same stays core: running an agent and the list of what it may do without a question
 - **Hunt** is not a module. It is the scan modes of `work` plus the sources of the enabled modules
 - **Ticket systems** are modules in the user's folder today (a script, and a scan mode), and so are error trackers other than Sentry. One becomes first-class when it is general enough for others. Then it needs no change in the core
@@ -306,7 +306,7 @@ Each owns only these files. `board.py`, `config.py`, `loader.py`, `flncli.py` an
 | C | challenge | `challenge.py`, `flows/challenge.md` |
 | D | work, daily, recap, chat, memory | `pre.py`, `recap.py`, `chats.py`, `memory.py`, `flows/work.md` |
 | E | tidy, improve, usage | `tidy.py`, `improve.py`, `flows/improve.md`, `stats.py` (only its page parts) |
-| F | language, assistant, notify | `board.html` and `lang/` (Overview, Module page, forms), `agents.json` |
+| F | language, assistant, notify | `board.html` and `lang/` (first page of Settings, Module page, forms), `agents.json` |
 
 **Step 4, one agent: finish**
 Remove the old files and make the changes written down in step 3. Child process for users' modules. Write the new `flncli.json` form. Update `EXTEND.md`, `HOW-IT-WORKS.md`, `PROTOCOL.md` and the test workflow.

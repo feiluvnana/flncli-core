@@ -24,7 +24,7 @@ CORE, OWN = config.HOME / "modules", config.ROOT / "modules"
 FILE = config.ROOT / config.NAME
 # hook: seconds it may take. `command` runs in the terminal, where the user can stop it
 HOOKS = {"read": 120, "read_url": 60, "settle": 120, "page": 10, "changed": 10, "clicked": 10, "before": 60, "tick": 60, "tidy": 120,
-         "signals": 30, "check": 60, "command": None, "working": 5, "quiet": 5}
+         "signals": 30, "missed": 120, "check": 60, "command": None, "working": 5, "quiet": 5}
 VIEWS = ("text", "changes", "try", "findings", "questions", "send")
 NAME, WORD, FLOW = re.compile(r"[a-z][a-z0-9-]{0,39}"), re.compile(r"[A-Za-z][\w-]{0,59}"), re.compile(r"\w[\w-]*\.md")
 errors = {}  # {module: {"hook", "error", "at"}}, the last failure of each one
@@ -303,10 +303,10 @@ def save(name, values, page=True):
         good[k] = ("own" if _yes_no(v) and m["replaces"] else v) if k == "on" else value(m["settings"][k], v)
     config.STATE.mkdir(parents=True, exist_ok=True)
     with system.lock(config.STATE / ".settings.lock"):  # the same lock as config.save
-        cfg = json.loads(FILE.read_text(encoding="utf-8"))
+        cfg = config.to_change(FILE)
         cfg.setdefault("modules", {}).setdefault(name, {}).update(good)
         system.save(FILE, "{\n" + ",\n".join(f"  {json.dumps(k)}: {json.dumps(v, ensure_ascii=False)}" for k, v in cfg.items()) + "\n}\n")
-    config.CFG.update(cfg)
+    config.CFG.update(config.fit(cfg))
     if good.get("on") is False:
         _next.pop(name, None)  # it reads at once when it is on again
         _code.pop(name, None)
@@ -446,9 +446,9 @@ def sources(force=False):
     """{module: function} for the one-minute round, in the form of config.sources(). None = not its time yet. force: check everything now."""
     def source(name, m):
         def read():
-            if not force and time.time() < _next.get(name, 0):
-                return None
             every = setting(f"{name}.every")
+            if not force and 0 < _next.get(name, 0) - time.time() <= every:  # further away: the clock was wrong when it was written
+                return None
             _next[name] = time.time() + min(every, 300)  # after a failure it tries again soon
             rows = call(name, "read")
             _next[name] = time.time() + every - 5  # a round is never exactly on time
@@ -531,8 +531,8 @@ def listing():
     return out
 
 
-def check():
-    """[(ok, module, text)] for `flncli check`: what is wrong in the folders and in flncli.json, then what the modules say themselves."""
+def check(ask=True):
+    """[(ok, module, text)] for `flncli check`: what is wrong in the folders and in flncli.json, then what the modules say themselves. ask=False: only the folders and the file. It runs no code of a module and looks up no secret."""
     out = []
     for name, m in modules().items():
         now, why = state(name)
@@ -544,10 +544,12 @@ def check():
             out.append((False, name, 'your own tool replaces the built-in one and is off. To turn it on, write "on": "own"'))
         out += [(False, name, wrong) for k in m["settings"] if (wrong := _read(name, k)[1])]
         out += [(False, name, f"unknown setting: {k}") for k in _saved(name) if k != "on" and k not in m["settings"] and not m.get("error")]
-        out += [(False, name, f"the secret {s} is missing") for s in m["secrets"] if now == "on" and not _secret(s)]
+        out += [(False, name, f"the secret {s} is missing") for s in m["secrets"] if ask and now == "on" and not _secret(s)]
     given = config.CFG.get("modules", {})
     out += [(False, str(n), 'this must be an object, such as {"on": false}. It is ignored') for n, v in (given.items() if isinstance(given, dict) else ()) if not isinstance(v, dict)]
     out += [(False, str(n), "there is no such tool") for n in (given if isinstance(given, dict) else {}) if n not in modules()]
+    if not ask:
+        return out
     for name, lines in each("check").items():
         good = isinstance(lines or [], list) and all(isinstance(x, list) and len(x) == 2 for x in lines or [])
         out += [(bool(x[0]), name, str(x[1])) for x in lines or []] if good else [(False, name, "check() must return a list of (ok, text)")]
