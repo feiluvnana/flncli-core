@@ -1683,6 +1683,8 @@ def main():
                     raise ValueError("nothing saved. " + "; ".join(bad))
                 if merged.get("stage") == "done":
                     merged["turn"] = "done"
+                if merged.get("stage") == "code" and merged.get("turn") == "you" and {"stage", "turn", "repos", "review"} & set(patch) and (bare := explain.unsaid(merged)):
+                    raise ValueError("nothing saved. The user reads the code with your explanation beside each change. Not explained yet: " + "; ".join(bare)[:1500] + ". Keep turn claude, run `flncli board explain`, then hand it over")
                 s.clear()
                 s.update(merged)
                 if s.get("turn") != "claude":
@@ -1692,7 +1694,7 @@ def main():
         elif a.cmd == "explain":
             new = json.loads(given() or "[]", strict=False)
             if not isinstance(new, list) or not all(isinstance(x, dict) for x in new):
-                raise ValueError('send a JSON list such as [{"file": "a.py", "lines": "10-24", "text": "..."}]')
+                raise ValueError('send a JSON list such as [{"file": "a.py", "lines": "10-24", "what": "...", "why": "..."}]')
             repos = read(a.args[0]).get("repos") or []
             if not repos:
                 raise ValueError("the item has no repos, so there is no change to explain")

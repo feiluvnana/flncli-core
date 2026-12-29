@@ -18,7 +18,7 @@ An agent needs one skill: running shell commands. All text is UTF-8, all data is
 | `flncli board reply KEY < answer.txt` | answer the user in the discussion of the item |
 | `flncli board said KEY "their words" ["your answer"]` | keep what was said in the terminal in that discussion |
 | `flncli board history KEY` | print the discussion |
-| `flncli board explain KEY < notes.json` | explain changed lines: `[{"file", "lines": "10-24", "text"}]`. Prints what is still unexplained |
+| `flncli board explain KEY < notes.json` | explain each change: `[{"file", "lines": "10-24", "what", "why", "for"}]`. `what` the change does, `why` it is there and done this way, `for` (optional) the review comment, finding or bug it answers. Markdown. `"side": "old"` for removed lines. The page shows it right at the change. Prints what is still unexplained |
 | `flncli board tokens` | what each job used in the last seven days |
 | `flncli board sent KEY "what"` | write down what left this computer. Removes `send` |
 | `flncli board learn "line"` | a lasting wish of the user, given to every new chat |
@@ -61,7 +61,7 @@ After each event give the turn back: set `turn` to `you` or `others` and `action
   "checks": [{"id": "unit", "name": "Unit tests", "ok": true, "note": "120 passed"}],
   "env": {"urls": ["http://localhost:3000"], "notes": ["Log in as test"]},
   "tests": [{"id": "t1", "do": "Wait 5 minutes", "expect": "Still logged in"}],
-  "review": [{"id": "r1", "severity": "HIGH", "text": "…", "status": "Fixed"}],
+  "review": [{"id": "r1", "severity": "HIGH", "text": "…", "why": "Why it matters", "fix": "What you did about it, and why so", "status": "Fixed"}],
   "notes": ["What you decided, and what you rejected"], "summary": "One paragraph at the end",
   "challenge": {"total": 5, "current": "q1", "must_know": ["…"], "rules": ["Shown above the questions"],
     "items": [{"id": "q1", "area": "subject for the weak points", "aspect": "Why", "question": "What does line 13 return for `[]`?",

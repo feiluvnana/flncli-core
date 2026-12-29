@@ -653,5 +653,10 @@
 "No challenge waits for you.": "Không có thử thách nào đang chờ bạn.",
 "Past questions": "Câu hỏi đã qua",
 "Questions about one change, to check that you understand it. Separate from practice.": "Câu hỏi về một thay đổi, để kiểm tra bạn có hiểu nó không. Tách riêng với luyện tập.",
-"{0} of {1} right the first time": "{0}/{1} đúng ngay lần đầu"
+"{0} of {1} right the first time": "{0}/{1} đúng ngay lần đầu",
+"What it is for": "Để làm gì",
+"Answers": "Trả lời cho",
+"Why it matters": "Vì sao quan trọng",
+"What was done": "Đã làm gì",
+"Why each review finding matters, and what was done about it": "Vì sao mỗi điểm review quan trọng, và đã làm gì"
 }

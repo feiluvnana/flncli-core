@@ -281,7 +281,7 @@ class Page(unittest.TestCase):
         git("commit", "-am", "b")
         (ROOT / "repo" / "new.txt").write_text("new\n")
         (ROOT / "repo" / "báo cáo.txt").write_text("x\n")
-        flncli("board", "put", "T-8", given=json.dumps({"title": "x", "stage": "code", "turn": "you", "repos": [{"name": "r", "dir": str(ROOT / "repo"), "base": "main"}]}))
+        flncli("board", "put", "T-8", given=json.dumps({"title": "x", "stage": "code", "turn": "claude", "repos": [{"name": "r", "dir": str(ROOT / "repo"), "base": "main"}]}))
         text = self.call("/diff?key=T-8&repo=0")["text"]
         for part in ("-one", "+two", "+new", "b/báo cáo.txt"):
             self.assertIn(part, text)
@@ -290,6 +290,37 @@ class Page(unittest.TestCase):
         self.assertIn("Lesson: Names (because of báo cáo.txt)", out)
         self.assertNotIn("Money", out)
         self.assertEqual([x["title"] for x in self.call("/diff?key=T-8&repo=0")["lessons"]], ["Names"])
+
+    def test_code_is_shown_with_what_each_change_is_for(self):
+        repo = ROOT / "sums"
+        repo.mkdir()
+        run = lambda *a: subprocess.run(["git", "-C", str(repo), "-c", "user.name=a", "-c", "user.email=a@example.com", *a], check=True, capture_output=True)
+        run("init", "-b", "main")
+        (repo / "sum.py").write_text("total = 1\nprint(total)\n")
+        run("add", ".")
+        run("commit", "-m", "a")
+        run("checkout", "-b", "work")
+        (repo / "sum.py").write_text("total = 2\nprint(total)\nprint('end')\n")
+        put = lambda **x: flncli("board", "put", "X-1", given=json.dumps(x))
+        put(title="Sum", stage="code", turn="claude", repos=[{"name": "r", "dir": str(repo), "base": "main"}])
+        with self.assertRaisesRegex(AssertionError, "Not explained yet: sums: sum.py: 1, 3"):
+            put(turn="you")
+        tell = lambda **x: flncli("board", "explain", "X-1", given=json.dumps([{"file": "sum.py", **x}]))
+        for bad in ({"text": "Adds one"}, {"what": "Adds one"}, {"what": "Adds one", "why": "Adds one"}):
+            with self.assertRaisesRegex(AssertionError, "what it is for"):
+                tell(lines="1", **bad)
+        tell(lines="1", what="Counts the **last** row too", why="The total was one too low", **{"for": "Finding r1"})
+        self.assertIn("ok", tell(lines="3", what="Prints an end line", why="So a cut output is seen"))
+        with self.assertRaisesRegex(AssertionError, "the finding 'r1' needs why"):
+            put(turn="you", review=[{"id": "r1", "severity": "HIGH", "text": "Last row missing", "status": "Fixed"}])
+        put(turn="you", review=[{"id": "r1", "severity": "HIGH", "text": "Last row missing", "why": "Bills were too low", "fix": "Counted it", "status": "Fixed"}])
+        note = self.call("/diff?key=X-1&repo=0")["explained"]["sum.py"]["notes"][0]
+        self.assertEqual((note["text"], note["why"], note["for"], note["rows"]), ("Counts the **last** row too", "The total was one too low", "Finding r1", ["o1", "n1"]))
+        self.assertNotIn("explain-r", flncli("board", "pre", "X-1"))
+        (repo / "sum.py").write_text("total = 3\nprint(total)\nprint('end')\n")  # the note was for other code
+        put(now="Still open")  # a small update of an item that is already shown is never refused
+        with self.assertRaises(AssertionError):
+            put(turn="you")
 
     def test_draft_without_code(self):
         flncli("board", "put", "T-5", given=json.dumps({"title": "Essay", "stage": "code", "turn": "you", "draft": "Dear all"}))

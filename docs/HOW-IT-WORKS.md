@@ -136,7 +136,7 @@ Every question has choices. The page mixes them, marks your click at once and sh
 
 ## Explanations
 
-Each item says what the assistant did and why (`did`), why it is your turn (`why`), and what each changed line does (`flncli board explain`, `explain.py`). Notes belong to the text of the lines, not to their numbers. When the code changes, an old note is marked and the new lines count as unexplained. The page shows what is missing.
+Each item says what the assistant did and why (`did`), why it is your turn (`why`), and what each code change does and what it is for, right at the change (`flncli board explain`, `explain.py`). Code with an unexplained change or review finding is not handed to the user. Notes belong to the text of the lines, not to their numbers. When the code changes, an old note is marked and the new lines count as unexplained. The page shows what is missing.
 
 ## Language
 

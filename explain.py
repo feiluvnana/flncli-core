@@ -137,8 +137,8 @@ def spans(rows, at):
 
 def placed(text, notes):
     """What the page and the checks need, for each file of the change:
-    {"notes": [{"id", "text", "rows": ["n10", "o7"]}], "whole": text, "old": [notes whose code changed], "missing": ["n12"], "at": "12, removed 7"}"""
-    out = {}
+    {"notes": [{"id", "text", "why", "for", "rows": ["n10", "o7"]}], "whole": [notes], "old": [notes whose code changed], "missing": ["n12"], "at": "12, removed 7"}"""
+    out, say = {}, lambda x: {k: x[k] for k in ("text", "why", "for") if x.get(k)}
     for name, f in parse(text).items():
         rows, mine = f["rows"], [x for x in notes if x["file"] == name]
         mark = lambda n: ("n" if rows[n][0] == "+" else "o") + str(rows[n][1])
@@ -146,9 +146,9 @@ def placed(text, notes):
         whole = [x for x in mine if x.get("whole") and x["whole"] == f["whole"]]
         seen = {n for at in spot.values() for n in at}
         left_ = [] if whole else [n for n in changed(rows) if n not in seen]
-        out[name] = {"notes": [{"id": x["id"], "text": x["text"], "rows": [mark(n) for n in spot[x["id"]]]} for x in mine if x["id"] in spot],
-                     "whole": "\n".join(x["text"] for x in whole),
-                     "old": [{"text": x["text"], "code": x.get("code", [])[:6]} for x in mine if x["id"] not in spot and x not in whole],
+        out[name] = {"notes": [{"id": x["id"], **say(x), "rows": [mark(n) for n in spot[x["id"]]]} for x in mine if x["id"] in spot],
+                     "whole": [say(x) for x in whole],
+                     "old": [{**say(x), "code": x.get("code", [])[:6]} for x in mine if x["id"] not in spot and x not in whole],
                      "missing": [mark(n) for n in left_],
                      "at": "" if whole else "the whole file" if f["whole"] and (left_ or not rows) else spans(rows, left_)}
     return out
@@ -165,15 +165,16 @@ def add(text, repo, old, new):
     files, bad, fresh = parse(text), [], []
     ids = max([int(x["id"][1:]) for x in old] or [0])
     for x in new:
-        name, said, where = str(x.get("file") or ""), str(x.get("text") or "").strip(), str(x.get("lines") or "").strip()
+        name, where = str(x.get("file") or ""), str(x.get("lines") or "").strip()
+        said, why, answers = (str(x.get(k) or "").strip() for k in ("what", "why", "for"))
         f, label = files.get(name), f"{name}:{where}"
         if f is None:
             bad.append(f"{name or 'a note without file'}: not part of this change")
             continue
-        if not said:
-            bad.append(f"{label}: the text is empty")
+        if not said or not why or why == said:
+            bad.append(f"{label}: say what this change does (what) and what it is for (why), not the code in other words")
             continue
-        note, rows = {"file": name, "repo": repo, "text": said}, f["rows"]
+        note, rows = {"file": name, "repo": repo, "text": said, "why": why, **({"for": answers} if answers else {})}, f["rows"]
         if not where:
             if not f["whole"]:
                 bad.append(f"{name}: say which lines. One note for a whole file is only for a deleted, generated, binary or renamed file")
@@ -214,14 +215,35 @@ def add(text, repo, old, new):
     return [x for x in old if x["repo"] != repo] + keep
 
 
-WHERE = {"What your assistant did, and why": "did", "Why this is your turn": "why", "Why this text should be sent": "send.why", "What was done about your comments": "comments[].reply"}
+WHERE = {"What your assistant did, and why": "did", "Why this is your turn": "why", "Why this text should be sent": "send.why", "What was done about your comments": "comments[].reply",
+         "Why each review finding matters, and what was done about it": "review[].why, review[].fix"}
+
+
+def unsaid(c):
+    """What stops an item from going to the user as code to read: changed lines and review findings that nothing explains."""
+    out = [f"the finding {x.get('id') or x.get('text', '')[:40]!r} needs why (why it matters){' and fix (what you did about it, and why so)' if answered(x) else ''}" for x in c.get("review") or [] if not told(x)]
+    for e in c.get("repos") or []:
+        try:
+            out += [f"{Path(e['dir']).name}: {x}" for x in left(patch(e), [n for n in c.get("explain") or [] if n["repo"] == e["dir"]])]
+        except (KeyError, OSError, ValueError, subprocess.SubprocessError):
+            continue  # a change that cannot be read cannot be shown either, and the page says so
+    return out
+
+
+def answered(x):
+    return str(x.get("status") or "open").strip().lower() not in ("open", "new")
+
+
+def told(x):
+    """Does a review finding say why it matters, and once it is settled what was done about it?"""
+    return bool(x.get("why") and (x.get("fix") or not answered(x)))
 
 
 def gaps(c):
     """What an item does not explain yet: what the assistant did, why the user must act, why a text is worth sending."""
     if c.get("kind") in ("practice", "news") or c.get("auto") or c.get("skipped") or c.get("stage") == "candidate" or c["key"].startswith("routine-"):
         return []
-    did, why, send, reply = WHERE
+    did, why, send, reply, found = WHERE
     done, out = c.get("stage") == "done", []
     worked = any(c.get(k) for k in ("repos", "draft", "send", "review", "tests")) or bool(c.get("seen")) and not done
     if worked and not c.get("did") and not (c.get("turn") == "claude" and c.get("now")):
@@ -233,4 +255,6 @@ def gaps(c):
         out.append(send)
     if any(isinstance(x, dict) and x.get("status") == "done" and not x.get("reply") for x in c.get("comments") or []):
         out.append(reply)
+    if not done and not all(told(x) for x in c.get("review") or [] if isinstance(x, dict)):
+        out.append(found)
     return out
