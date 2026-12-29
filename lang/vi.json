@@ -1185,5 +1185,21 @@
 "A script is a small program on this computer, without AI.": "Script là một chương trình nhỏ trên máy này, không dùng AI.",
 "A model is an AI. It writes the text and uses tokens.": "Mô hình là AI. Nó viết nội dung và tốn token.",
 "Say what you do. Your assistant writes the steps, and they do nothing before you turn them on.": "Hãy nói bạn làm gì. Trợ lý viết ra các bước, và chưa có gì chạy trước khi bạn bật.",
-"Your assistant is off, so it starts to write when you open it.": "Trợ lý đang tắt, nên khi bạn mở nó mới bắt đầu viết."
+"Your assistant is off, so it starts to write when you open it.": "Trợ lý đang tắt, nên khi bạn mở nó mới bắt đầu viết.",
+"While you were away": "Trong lúc bạn nghỉ",
+"Still reading Slack, up to {0}": "Vẫn đang đọc Slack, đã đọc đến {0}",
+"Needs you now": "Cần bạn làm ngay",
+"Your own work": "Việc của bạn",
+"Worth knowing": "Nên biết",
+"Nothing new waits for you.": "Không có gì mới chờ bạn.",
+"{0} more": "Thêm {0} mục",
+"{0} other channels": "{0} kênh khác",
+"Commented": "Có bình luận",
+"{0} comments": "{0} bình luận",
+"Assigned to you": "Giao cho bạn",
+"Opened again": "Mở lại",
+"Moved to {0}": "Chuyển sang {0}",
+"what happened meanwhile": "việc xảy ra trong lúc bạn nghỉ",
+"your days off": "ngày nghỉ của bạn",
+"Put away what came in while you were away": "Cất tóm tắt những ngày bạn nghỉ"
 }

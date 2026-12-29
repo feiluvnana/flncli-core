@@ -6,7 +6,8 @@
   old practice          the files of the separate practice of before 1.0.1 go to state/archive/practice as they are
   daily note            a note of an earlier day that was never closed is closed
   finished items        stage done but still somebody's turn: closed. The `now` line and the unsent `send` of a finished item are removed
-  news                  put away after NEWS days, when its `day` is over, or when there are more than MOST. Not what a word of the user, a question or a send waits on
+  news                  put away after NEWS days, when its `day` is over, or when there are more than MOST. Not what a word of the user, a question or a send waits on,
+                        and not before the user could see it: on days off, and after them until they saw the summary (away.py)
   history               only the newest HISTORY lines of an item stay
   doubles               two open items about the same PR, ticket or Slack thread become one. The other goes to the archive,
                         and its text, links and history go to the one that stays
@@ -21,6 +22,7 @@ import json
 import os
 import re
 
+import away
 import config
 import groups
 import loader
@@ -177,7 +179,7 @@ def _news():
     """What the user has not marked as seen does not pile up. The newest stay, and who is away stays until that day is over."""
     import board
     today, out = datetime.date.today().isoformat(), {}
-    rows = [c for c in _items() if groups.group(c) == "fyi" and c.get("turn") != "claude" and not groups.todo(c) and not any(c.get(k) for k in ("kept", "back", "send", "question"))]
+    rows = [c for c in _items() if groups.group(c) == "fyi" and c.get("turn") != "claude" and not groups.todo(c) and not any(c.get(k) for k in ("kept", "back", "send", "question")) and (c.get("day") or not away.holds(c))]
     for c in rows:
         if c["day"] < today if c.get("day") else _age(c.get("updated")) > NEWS:
             out[c["key"]] = "The day is over" if c.get("day") else "Put away, it was not new any more"

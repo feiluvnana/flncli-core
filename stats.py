@@ -31,7 +31,7 @@ USES = {
     "draft": "Accept or change a draft", "guess": "Guess before looking", "c": "Comment on a line", "ex": "Hide or show explanations", "split": "Side by side view",
     "v": "Mark a file as viewed", "t": "Mark a test result", "tdone": "Send test results", "recap": "Recap or translate", "autorecap": "Automatic recaps", "reveal": "Show a file in its folder",
     "copy": "Copy a path", "copyof": "Copy a text", "pickq": "Answer a question", "idk": "Say I don't know", "next": "Next question", "quizmore": "Ask for questions about a project", "redo": "Take questions again",
-    "skipquiz": "Leave the questions for later", "scan": "Ask for a scan", "checknow": "Check all sources now", "seen": "Mark news as seen", "set": "Change a setting", "install": "Ask to install a program", "savelearned": "Edit what it learned",
+    "skipquiz": "Leave the questions for later", "scan": "Ask for a scan", "checknow": "Check all sources now", "seen": "Mark news as seen", "away": "Put away what came in while you were away", "set": "Change a setting", "install": "Ask to install a program", "savelearned": "Edit what it learned",
     "undo": "Undo a change", "apply": "Apply a change to flncli", "refuse": "Say no to a change of flncli", "dailynew": "Make the daily note again", "metric": "Change the chart", "period": "Change the period", "clearuse": "Clear this list",
     "fold:grp": "Fold a group", "fold:daily": "Open the daily note", "fold:coming": "Open Coming up", "fold:did": "Open older explanations", "fold:steps": "Open the steps",
     "fold:refs": "Open the references", "fold:plain": "Open In plain words", "fold:checks": "Open the checks", "fold:notes": "Open the notes", "fold:reading": "Open the reading order",

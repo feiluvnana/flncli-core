@@ -106,6 +106,15 @@ Closing works the same way: a merged PR and a closed issue leave the list by the
 
 "Skip" is for what you will not do. It is next to "I did this" and "Start this", and in the menu of work that has begun. What you skip goes to its own list, Skipped, and never counts as done. Your assistant stops work on it, and news about it wakes nobody. A review you skipped stays away for good, also when the PR changes. A skipped routine comes back at its next time. "Put back" undoes a skip.
 
+## While you were away
+
+After days off (`days_off` of the tool Work hours), or three days and more without a check, the first thing under Today is **While you were away**: what needs you now, what others did to your own PRs, issues and tickets, and the news of these days by channel, with what was asked of everybody or of your group. The channels you write in come first. A normal weekend is nothing special. You do nothing for it, and no model writes it (`away.py`).
+
+- It is there after the first minute and grows while Slack is still read, oldest first: "Still reading Slack, up to …". After days off the checks follow each other at once. 1,500 messages take 20 to 30 minutes
+- All news of these days is kept, not only the newest few, and it is not in the usual list a second time
+- **Seen** puts the summary and its news away. What Slack brings later from these days is shown again, alone. Without a click it goes after three workdays
+- A chat gets the same with `flncli board today`
+
 ## Before others see your work
 
 `flncli board pre KEY` looks at what a reviewer would notice first: no tests, too large, old base, failing CI, open comments, a description older than the last commit. It also picks the lessons from your own `lessons.md` that fit the changed files. A script does all of it, so it costs no tokens.
@@ -199,7 +208,7 @@ The page, the icon and the notifications are in Vietnamese or English (Settings)
 
 Every request shows the PR or issue it is about, with number and title. The link comes from the message, or else it is the newest one above it in the thread, or that of the first message, which is often the post of a bot. When there is none, the item says so. A request whose PR is already approved, merged or closed is closed too, and so is work that somebody else took. When the PR was already over, a request that names you or your group still gets an entry in the quiet line, with the reason.
 
-The same question to the model also marks what asks for nothing but is worth knowing: a decision, a change, a release, an incident, an answer in your area, and who is away. It is under **News**, one line for each thread and one for each day with everybody who is away then. News wakes nobody and is not counted as waiting for you. "Seen" puts it away; else it goes by itself after 3 days, or when the day is over. At most 6 stay (`tidy.py`).
+The same question to the model also marks what asks for nothing but is worth knowing: a decision, a change, a release, an incident, an answer in your area, and who is away. It is under **News**, one line for each thread and one for each day with everybody who is away then. News wakes nobody and is not counted as waiting for you. "Seen" puts it away; else it goes by itself after 3 days, or when the day is over. At most 6 stay (`tidy.py`), but nothing from your days off is put away before you saw it.
 
 "I read them" puts the quiet line away until something new is asked. "Mute this channel" keeps it away; undo it under Skipped. A skipped thread comes back only when a new message names you.
 
@@ -266,6 +275,7 @@ The page can do everything that needs you: start, allow, refuse, answer, review,
 | `change.py` | changes of flncli itself: checks, history, undo, what waits for a click |
 | `chats.py`, `memory.py` | past chats, and what shapes the assistant's behaviour |
 | `explain.py`, `history.py` | what each change does, and the discussion of an item |
+| `away.py` | what happened while you were away |
 | `tidy.py`, `improve.py` | clean up old data, and what flncli could do better |
 | `lang/` | the page in other languages |
 | `recap.py`, `challenge.py`, `stats.py` | what their names say |

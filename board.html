@@ -86,6 +86,7 @@ main h2+p,.top2+p{margin-top:0}.fold>div>:last-child{margin-bottom:0}.box>.allst
 .allsteps .stp{padding-block:4px!important}.steps{display:flex;align-items:center;padding-left:16px;background:var(--inset)}.steps .stp{padding-left:8px!important}
 .stp .r{margin-left:auto;font-weight:400}
 .news .one{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.news .one:first-of-type{flex:1}.news .sub{max-width:30%}.news button{flex:none}.news .bh button{margin-left:auto}
+.away>h3,.away>.sub{margin:0;padding:12px 16px 0}.away>.sub:last-child,.away>.bh+.sub{padding-bottom:12px}.away>.about{padding-top:8px}.away>.fold{padding:0 16px 8px;border:0}.away>.fold>div{margin:0 -16px;padding:0;border:0}.away>.sub{max-width:none}.away .sub.one{max-width:45%}.away .fold .about{margin:0;padding:12px 16px 4px;max-width:none}
 .g{color:var(--ok)}.y{color:var(--warn)}.x{color:var(--bad)}.m{color:var(--mute)}.p{color:var(--done)}.b{color:var(--accent)}
 .row{border:1px solid var(--line);border-radius:6px;padding:12px 16px;margin-bottom:8px}
 .row p{margin:0 0 4px}
@@ -635,10 +636,21 @@ const boxed=(icn,t,rows,n)=>`<div class="box"><div class="bh">${ic(icn)} <span>$
 const newer=(a,b)=>String(b.since||"").localeCompare(String(a.since||""));
 const newsBox=()=>{const X=D.items.filter(i=>group(i)==="fyi"&&i.turn!=="claude").sort(newer),S=X.slice(0,5);
  return X.length?`<div class="box news"><div class="bh">${ic("say")} <span>News</span> <span class="count">${X.length}</span>${S.length>1?`<button class="sm" data-seen="${esc(S.map(i=>i.key).join(" "))}">Seen all</button>`:""}</div>${S.map(i=>`<div class="stp">${ic("dot","m")}<span class="one" data-raw title="${esc(nameOf(i))}">${link(i.url,nameOf(i))}</span><span class="sub one" data-raw>${esc(plain(srcOf(i)))}</span><button class="sm" data-seen="${esc(i.key)}">Seen</button></div>`).join("")}</div>`:""};
+// what came in while the user was away. `did`: what others did to the user's own work
+const didOf=x=>dots(x.did.map(e=>`<span>${e.to?`Moved to ${esc(e.to)}`:e.n>1?e.what==="Commented"?`${e.n} comments`:esc(e.what):esc(e.what)}</span>`+(e.by.length?` <span data-raw>(${esc(e.by.join(", "))})</span>`:"")));
+const awayBox=()=>{const A=D.away;if(!A)return"";const day=d=>new Date(d+"T00:00").toLocaleDateString(LOC(),{day:"numeric",month:"numeric"}),keys=A.news.flatMap(g=>g.rows.map(r=>r.key).filter(Boolean)),part=(t,rows)=>rows.length?`<h3>${t}</h3>${rows.join("")}`:"";
+ const line=(r,sub)=>`<div class="stp">${ic("dot","m")}<span class="one" data-raw title="${esc(r.title)}">${link(r.url,r.title)}</span><span class="sub one">${sub}</span></div>`,some=(id,rows,n,t="more")=>rows.length>n+1?[...rows.slice(0,n),fold("away:"+id,`${rows.length-n} ${t}`,rows.slice(n).join(""))]:rows;
+ const need=A.new.map(k=>k.startsWith("ask:")?D.asked.filter(p=>"ask:"+p.ref===k).map(p=>askRow(p)).join(""):D.items.filter(i=>i.key===k).map(i=>itemRow(i)).join("")).filter(Boolean);
+ return `<div class="box news away"><div class="bh">${ic("past")} <span>While you were away</span> <span class="sub" data-raw>${A.from===A.to?day(A.to):day(A.from)+" – "+day(A.to)}</span><button class="sm" data-away="${esc(keys.join(" "))}">Seen</button></div>
+ ${A.reading?`<p class="sub">Still reading Slack, up to ${esc(new Date(A.reading).toLocaleString(LOC(),{day:"numeric",month:"numeric",hour:"2-digit",minute:"2-digit"}))}</p>`:""}
+ ${part("Needs you now",some("new",need,6))||(A.reading||!A.work.length&&!keys.length?"":`<p class="sub">Nothing new waits for you.</p>`)}
+ ${part("Your own work",some("work",A.work.map(x=>line(x,didOf(x))),8))}
+ ${part("Worth knowing",some("rest",A.news.map(g=>`<p class="sub about" data-raw>${esc(g.about)}</p>`+some(g.about,g.rows.map(r=>line(r,`<span data-raw>${esc(r.by)}</span>`)),3).join("")),6,"other channels"))}</div>`};
 const todayPage=()=>{const you=D.items.filter(i=>group(i)==="you"),first=you.find(i=>!i.auto)||you[0],others_=you.filter(i=>i!==first),yes=others_.filter(i=>i.send),check=others_.filter(i=>!i.send&&["code","test","review"].includes(i.stage)&&!i.nudge),rest=others_.filter(i=>!yes.includes(i)&&!check.includes(i)&&(i.urgent||i.nudge||i.due&&days(i.due)>=0)).slice(0,6),soon=you.filter(i=>i.due&&days(i.due)<0&&days(i.due)>=-21).map(i=>({day:i.due,time:"",title:nameOf(i),key:i.key,in:-days(i.due)}));
  const T=new Date(),asks=D.asked.filter(p=>!p.later),with_=D.items.filter(i=>group(i)==="claude"&&!alone(i)).length,wait=D.items.filter(i=>group(i)==="others").length,coming=[...D.coming,...soon].sort((a,b)=>a.day.localeCompare(b.day)).slice(0,8),pick=D.items.filter(i=>group(i)==="candidate").sort(better),leads=D.items.filter(i=>group(i)==="lead").length;
  return `<div class="top2"><h2 data-raw>${T.toLocaleDateString(LOC(),{weekday:"long",day:"numeric",month:"long"})}</h2></div><p class="sub">${dots([`<span>${you.length+asks.length} waiting for you</span>`,with_?`<span>${with_} with your assistant</span>`:"",wait?`<span>${wait} waiting for others</span>`:""])}</p>
  ${Object.entries(D.checks).filter(([,c])=>c.error).map(([k,c])=>`<div class="flash bad"><p>${ic("alert","x")} ${c.error.replace(/^\w+: /,"").startsWith(checkName(k)+": ")||c.error.startsWith(checkName(k)+": ")?"":`<b>${esc(checkName(k))}</b>: `}<span>${esc(c.error)}</span></p><div class="btns"><button class="sm" data-k="modules">Open the settings of this tool</button></div></div>`).join("")}
+ ${awayBox()}
  ${first?box("you",same(first)?first.title:first.action||first.title,`${same(first)?"":`<p data-raw>${esc(nameOf(first))}</p>`}${first.why?`<div class="md">${md(first.why)}</div>`:""}<p class="sub">${dots([...age(first),first.from?srcTag(first.from):""])}</p><div class="btns"><button class="primary" data-k="${esc(first.key)}">Open</button></div>`):asks.length?"":box("done","Nothing waits for you","<p class=\"sub\">Pick something on the left, or start something below.</p>")}
  ${newsBox()}
  ${startBox()}
@@ -936,6 +948,7 @@ document.addEventListener("click",async e=>{document.querySelectorAll("details.m
  else if(d.recap)post({type:"recap",key:own(),kind:d.recap,lang:D.languages[0]})
  else if(d.skipall!==undefined){const all=D.items.filter(i=>!i.kind&&group(i)==="candidate"&&hit(i.key,i.title,nameOf(i),i.action));if(!confirm(say1(`Skip ${all.length} things for good?`)))return;for(const i of all)await post({type:"close",key:i.key,how:"skipped"});say("Skipped for good. To undo it, open it under Skipped and press Put back.")}
  else if(d.svc){if(d.hash&&soon(own()))return say(CHANGED,true);b.disabled=true;await post({type:d.hash?"service_run":"service_stop",key:own(),service:d.svc,action:d.halt??d.sact,hash:d.hash});draw(true)}
+ else if(d.away!=null){b.disabled=true;await post({type:"away",keys:d.away.split(" ").filter(Boolean)})}
  else if(d.seen){b.disabled=true;for(const key of d.seen.split(" "))await post({type:"seen",key})}
  else if(d.close){if(await post({type:"close",key:own(),how:d.close})&&d.close==="skipped")say("Skipped for good. To undo it, open it under Skipped and press Put back.")}
  else if(b.id==="skipquiz")post({type:"skip_quiz",key:qkey()})
