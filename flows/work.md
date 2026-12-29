@@ -13,4 +13,5 @@ Show every step on the page with `flncli board put <KEY>`; the format is in `doc
 
 Must-do work (assigned to the user, or comments on their work) starts without asking, on this computer only. A comment starts work only when it comes from a person the user works with; otherwise show it and ask. Optional work waits as `candidate`.
 For comments on something already delivered, do the same in short, and send the new version and the reply last.
-When work waits for another PR or issue, set `"turn": "others"` and `"after": ["owner/repo#12"]`. You are told when it is finished.
+When work waits for another PR or issue, set `"turn": "others"` and `"after": ["owner/repo#12"]`. You are told when it is finished. When it waits for a person, set `waits_for` to who and what for. Put off by decision is `later` with a date, and something nobody has to answer is `"fyi": true` or done, never `others`.
+Before you hand over stage `test`, start everything the user needs to try it, check that it answers, and write the address in `action`. An item that the user still has to test never waits for others.

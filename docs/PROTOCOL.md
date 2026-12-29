@@ -35,7 +35,8 @@ start:   run "flncli board resume", then "flncli board wait" in the background
 event:   handle everything in the list, answer with put, then run wait again
 ```
 
-After each event give the turn back: set `turn` to `you` or `others` and `action` to the next step, or the page shows that you are still working.
+After each event give the turn back: set `turn` to `you` or `others` (with who, see below) and `action` to the next step, or the page shows that you are still working.
+When you answer a message of the user with `board reply` and put no other `turn`, the item goes back by itself to the turn and action it had before that message.
 `wait` prints each event once, and marks it as read only after printing. Events that came while no agent was running are kept and printed by the next `wait`. Only the newest `wait` listens; an older one ends with `[{"type": "replaced"}]`. An agent that can't run commands in the background uses `flncli board wait --seconds 50` when it expects an answer.
 
 ## An item
@@ -89,9 +90,27 @@ After each event give the turn back: set `turn` to `you` or `others` and `action
 | `daily`, `daily_group` | the item's line in the daily note, and its heading |
 | `skipped` | `true`: the user does not want this item, for example a review. It is under Skipped, apart from Done, and does not count as done. News about it is dropped before you see it, and it is never in the daily note. Set it only when the user says so; `null` brings it back |
 | `due` | a date, such as `2030-01-31`. After that day the item is urgent |
-| `turn: "others"` | comes back to the user by itself after the days in Settings |
+| `turn: "others"` | comes back to the user by itself after the days in Settings. Needs `waits_for`, `after` or `pr` |
+| `waits_for` | who or what must answer first, such as `"Mai, about the new texts"`. The list shows it. It goes away with the next `turn` |
+| `later` | a date, such as `2030-01-31`: put off by decision. The item comes back on that day |
+| `fyi` | `true`: good to know, nobody has to do or answer anything |
+| `sent` | when something of this item went out. `flncli board sent` writes it |
 | `draft` | shown in the `code` stage when there is no `repos`. The user approves it or writes what to change |
 | `hold` | `true` stops GitHub's state from replacing `turn` and `action` |
+
+### Which list it belongs to
+
+`groups.py` decides it from the fields, the same for the page, the menu bar, a new chat and the daily note.
+
+| List | Only when | How to say it |
+|---|---|---|
+| Your turn | the user must do something now. Something the user has to test is here, whatever else it waits for | `turn: "you"`, or an open `todo` |
+| Waiting for others | nothing can move before a named person or event answers | `turn: "others"` with `waits_for`, `after` or `pr` |
+| Later | it was decided to do it another time, also when it is held until somebody is back | `later` with the date |
+| FYI | nothing to do and nothing to answer | `fyi: true`, or `stage: "done"` when it need not be kept |
+| Work you could pick up | the user may take it. It is suggested only when nothing else is left | `stage: "candidate"` |
+
+An offer ("you could also set X") is not the user's turn: leave it out, or write it as a `todo` with `"optional": true`.
 
 ### Questions
 

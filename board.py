@@ -46,6 +46,7 @@ import agents  # noqa: E402
 import chats  # noqa: E402
 import config  # noqa: E402
 import explain  # noqa: E402
+import groups  # noqa: E402
 import history  # noqa: E402
 import improve  # noqa: E402
 import memory  # noqa: E402
@@ -109,6 +110,8 @@ def locked(key, by="flncli", act=""):
             state["since"] = now()  # how long this turn has waited
             if state.get("later") == later:  # something happened, so a snoozed item comes back
                 state.pop("later", None)
+        if by != "agent" and state.get("action") not in (before.get("action"), ASKED):
+            state.pop("back", None)  # another step began, so an answer to an old note must not undo it
         if state.get("stage") != was and state.get("kind") not in ("practice", "news", "chat"):
             stats.log("stage", key=key, was=was, to=state.get("stage"), title=state.get("title", "")[:80], **({"how": state.get("action")} if state.get("stage") == "done" else {}))
         state["updated"] = now()
@@ -152,7 +155,7 @@ def key_for(x):
     return f"{key}-{mark}" if old and old.get("url", "") != x["url"] and x["url"] not in [r.get("url") for r in old.get("refs", [])] else key
 
 
-TEXTS = ("title", "from", "url", "stage", "turn", "action", "short", "why", "due", "draft", "source", "summary", "now", "kind", "branch", "topic", "daily", "daily_group")
+TEXTS = ("title", "from", "url", "stage", "turn", "action", "short", "why", "due", "draft", "source", "summary", "now", "kind", "branch", "topic", "daily", "daily_group", "waits_for", "later", "sent")
 LISTS = ("refs", "todo", "how", "repos", "reading", "checks", "tests", "review", "comments", "notes", "did", "explain")
 STAGES = ("candidate", "action", "code", "test", "review", "quiz", "ready", "done")
 
@@ -169,8 +172,7 @@ def wrong(c):
             out.append(f"stage must be one of {', '.join(STAGES)}")
         if c.get("turn", "you") not in ("you", "claude", "others", "done"):
             out.append("turn must be you, claude or others")
-    if not isinstance(c.get("skipped", True), bool):
-        out.append("skipped must be true or false")
+    out += [f"{k} must be true or false" for k in ("skipped", "fyi", "hold") if not isinstance(c.get(k, True), bool)]
     if len(str(c.get("now", ""))) > 700:
         out.append("now must be short: at most 5 lines, 700 characters")
     return out
@@ -196,6 +198,11 @@ def unfit(c):
             datetime.datetime.strptime(str(c["due"]), "%Y-%m-%d")
         except ValueError:
             out["due"] = "due must be a date such as 2030-01-31"
+    if c.get("later"):
+        try:
+            datetime.datetime.fromisoformat(str(c["later"]))
+        except ValueError:
+            out["later"] = "later must be the day it comes back, such as 2030-01-31"
     if "after" in c and not (texts(c["after"]) and all(REF.fullmatch(x) for x in c["after"])):
         out["after"] = 'after must be a list such as ["owner/repo#1"]'
     if isinstance(c.get("env"), dict) and not all(texts(c["env"].get(k, [])) for k in ("urls", "notes")):
@@ -500,6 +507,12 @@ class Github:
             self.ready = True
             self.wake.wait(config.setting("check_seconds"))  # no model is used, so this costs nothing
             self.wake.clear()
+
+    def about(self, c):
+        """The PR of someone else that an item is about, such as one the user reviews. The user's own are in `prs`."""
+        ref = next(iter(m), "") if len(m := same.mains(c)) == 1 else ""
+        state = (self.data.get("after") or {}).get(ref)
+        return {"ref": ref, "state": state} if state and (self.data.get("mine") or {}).get(ref) is False else None
 
     def failed(self, name, e):
         self.fails[name] = self.fails.get(name, 0) + 1
@@ -861,13 +874,13 @@ def menu_loop(port, gh):
             tr = lambda x: say(x, words)
             row = lambda i: {"key": i["key"], **dict(zip(("title", "sub"), (tr(short(i)[0]), short(i)[1]))), "icon": icon(short(i)[0]), "urgent": bool(i.get("urgent")),
                              "what": tr(i.get("action")) or i["title"], "name": i["title"], "due": i.get("due", "")}
-            live = [i for i in snap["items"] if i.get("stage") not in ("done", "candidate") and not i["later"]]
-            you = [row(i) for i in sorted(live, key=lambda i: bool(i.get("auto"))) if i.get("turn") == "you"]  # like the Today page
+            live = [i for i in snap["items"] if i["group"] in ("you", "claude")]
+            you = [row(i) for i in sorted(live, key=lambda i: bool(i.get("auto"))) if i["group"] == "you"]  # like the Today page
             you += [{"key": f"ask:{p['ref']}", "title": tr("Review PR"), "icon": "eye", "sub": p["ref"].split("/")[-1].replace("#", " #"), "urgent": False, "what": tr(f"Review a PR by {p['author']}"), "name": p["title"], "due": ""} for p in snap["asked"] if not p["later"]]
             if snap["chat"]["turn"] == "you":
                 you.append({"key": CHAT, "title": tr("Your assistant answered"), "icon": "bubble.left", "sub": "", "urgent": False, "what": tr("Read the answer of your assistant"), "name": "", "due": ""})
-            text = json.dumps({"url": address(port), "words": {k: tr(k) for k in MENU}, "trouble": tr(f"Not read: {gh.trouble}") if gh.trouble else "", "quiet": quiet(), "you": you, "working": [row(i) for i in live if i.get("turn") == "claude"],
-                               "notify": config.setting("notify"), "candidates": sum(i.get("stage") == "candidate" for i in snap["items"]), "listening": snap["listening"]}, ensure_ascii=False)
+            text = json.dumps({"url": address(port), "words": {k: tr(k) for k in MENU}, "trouble": tr(f"Not read: {gh.trouble}") if gh.trouble else "", "quiet": quiet(), "you": you, "working": [row(i) for i in live if i["group"] == "claude"],
+                               "notify": config.setting("notify"), "candidates": sum(i["group"] == "candidate" for i in snap["items"]), "listening": snap["listening"]}, ensure_ascii=False)
             if text != last and gh.ready:  # before the first GitHub read, everything would look new
                 system.save(path, text)
                 last = text
@@ -881,6 +894,16 @@ def learned():
         return config.LEARNED.read_text()
     except OSError:
         return ""
+
+
+ASKED = "Doing what you asked"
+
+
+def give_back(s):
+    """The assistant answered a note and put no other turn: the item is again where it was before the note."""
+    back = s.pop("back", None)
+    if back and s.get("turn") == "claude":
+        s.update({"turn": "you", "action": "", **back})
 
 
 def ask_agent(gh, key, text, **more):
@@ -898,12 +921,14 @@ def ask_agent(gh, key, text, **more):
             mine = not row.get("author")
             s.update(title=row["title"], url=row["url"], stage="ready" if mine else "code", **({"pr": [ref], "hold": True} if mine else {"steps": False}), **{"from": "GitHub"})
     with locked(key, "you") as s:
+        if key != CHAT and "back" not in s:  # `board reply` gives the item back like this
+            s["back"] = {k: s.get(k) for k in ("stage", "turn", "action", "skipped") if s.get(k) is not None}
         if s.get("stage") in ("candidate", "action", "done") and key != CHAT:
             s["stage"] = "code"
         for k in ("later", "skipped"):
             s.pop(k, None)
         add_event(s, type="note", text=text, **more)
-        s.update(turn="claude", action="Reading your message" if key == CHAT else "Doing what you asked")
+        s.update(turn="claude", action="Reading your message" if key == CHAT else ASKED)
     return key
 
 
@@ -967,8 +992,8 @@ def daily(items, gh):
         return name({"title": x["title"], **{k: c[k] for k in ("daily", "daily_group") if c.get(k)}})
     ends = stats.summary()["record"] + gh.data.get("merged_on", [])
     before = [ended(x) for x in ends if last.isoformat() <= x["day"] < day.isoformat()]
-    live = [c for c in items if not c["later"] and c.get("stage") not in ("candidate", "done") and not c["key"].startswith("routine-")]
-    waits = lambda c: c.get("turn") == "others" or c.get("nudge")
+    live = [c for c in items if groups.group(c) in ("you", "claude", "others") and not c["key"].startswith("routine-")]
+    waits = lambda c: groups.group(c) == "others" or c.get("nudge")
     now_ = [ended(x) for x in ends if x["day"] == day.isoformat()] + [name(c) for c in live if not waits(c) and (c.get("daily") or c.get("from") != "You" and (c.get("turn") == "you" or c.get("now")))]
     wait_ = [name(c) for c in live if waits(c)]
     if only and not conf.get("waiting", "x"):  # no list of its own, so today's work that waits for others stays in the note
@@ -1045,7 +1070,10 @@ def snapshot(gh):
                      reminder=template.replace("{title}", p["title"]).replace("{url}", p["url"]).replace("{days}", str(n)))
         c["later"] = c.get("later") or away.get(c["key"], "")
         waited = min([workdays(c.get("since", "")), *([n] if p and p["ref"] in asked_at else [])])
-        if days and c.get("turn") == "others" and not c.get("hold") and waited >= days and c.get("stage") != "done":
+        c["turn"] = groups.turn(c)
+        if come := groups.returned(c, waited if days and waited >= days else 0):
+            c.update(turn="you", action=come, later="")
+        elif days and groups.group(c) == "others" and waited >= days:
             c["turn"], c["nudge"], c["action"] = "you", waited, f"No answer for {waited} working days. Remind them, or drop it"
             c["reminder"] = config.CFG.get("follow_up", "Is there any news on this? {title} {url}").replace("{title}", c.get("title", "")).replace("{url}", c.get("url", "")).strip()
         if c.get("due") and c["due"][:10] < today and c.get("turn") == "you":
@@ -1053,6 +1081,8 @@ def snapshot(gh):
     for c in items + asked:
         if c["later"] and c["later"] <= now():
             c["later"] = ""
+    for c in items:
+        c["group"], c["waits"], c["about"] = groups.group(c), groups.waits(c), gh.about(c)
     items.sort(key=lambda c: (not c.get("urgent"), bool(c.get("low")), str(c.get("due") or "9"), str(c.get("since") or "9")))
     chat = next((c for c in items if c["key"] == CHAT), {})
     items = [c for c in items if c["key"] != CHAT]
@@ -1303,7 +1333,7 @@ def handler(port, token, gh, owner):
                         step["done"] = now()
                     elif b["type"] == "nudge" and s.get("stage") != "done":
                         if b["how"] == "reminded":
-                            s.update(turn="others", since=now())
+                            s.update(turn="others", since=now(), sent=now())
                         elif b["how"] == "answered":
                             text = said(b.get("text"))
                             add_event(s, type="note", text="They answered." + (f" {text}" if text else " Look at the source and continue"))
@@ -1579,7 +1609,7 @@ def resume():
     """What a new chat needs to continue: unfinished work of the chat before it, with what the user last sent."""
     n = 0
     for c in map(load, sorted(SD.glob("*.json"))):
-        if c.get("turn") != "claude" or c.get("stage") == "done" or c.get("later"):
+        if c.get("turn") != "claude" or c.get("stage") == "done" or groups.group(c) in ("later", "fyi"):
             continue
         n += 1
         print(f"## {c['key']} | {c.get('stage')} | {c.get('action')} | last change {c.get('updated')}")
@@ -1686,7 +1716,14 @@ def main():
                     merged.update(stage="done", turn="done", action="Skipped")
                 elif merged.get("stage") != "done":
                     merged.pop("skipped", None)
-                if bad := wrong(merged) + [v for k, v in unfit(merged).items() if k in patch]:
+                if patch.get("turn"):
+                    merged.pop("back", None)  # the assistant decided whose turn it is
+                    if patch["turn"] != "others" and "waits_for" not in patch:
+                        merged.pop("waits_for", None)
+                if re.fullmatch(r"\d{4}-\d\d-\d\d", str(patch.get("later") or "")):
+                    with contextlib.suppress(ValueError):
+                        merged["later"] = until(patch["later"])
+                if bad := wrong(merged) + [v for k, v in unfit(merged).items() if k in patch] + list(filter(None, [groups.unclear(merged, patch)])):
                     raise ValueError("nothing saved. " + "; ".join(bad))
                 if merged.get("stage") == "done":
                     merged["turn"] = "done"
@@ -1768,9 +1805,9 @@ def main():
             key, what = a.args
             c = read(key)
             stats.log("sent", key=key, what=what[:300], title=c.get("title", "")[:80], url=c.get("url", ""))
-            if c.get("send"):
-                with locked(key, "agent", "sent") as s:
-                    s.pop("send", None)
+            with locked(key, "agent", "sent") as s:
+                s.pop("send", None)
+                s["sent"] = now()
             history.add(c, [{"at": now(), "by": "agent", "kind": "sent", "what": what, **{k: (c.get("send") or {}).get(k) for k in (*SEND, "why") if (c.get("send") or {}).get(k)}}])
             print("ok")
         elif a.cmd == "said":
@@ -1786,6 +1823,8 @@ def main():
             with locked(a.args[0]) as s:
                 if s["key"] == CHAT:
                     s.update(turn="you", action="Read the answer of your assistant")
+                else:
+                    give_back(s)
             history.add(read(a.args[0]), [{"at": now(), "by": "agent", "kind": "replied", "text": text}])
             print("ok")
         elif a.cmd == "history":

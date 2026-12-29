@@ -79,7 +79,7 @@ GitHub can be turned off in Settings. It is one query a minute. It costs about 1
 | What | When |
 |---|---|
 | Something you put off until a day | on that day, or when something new happens to it |
-| Work that waits for others | after the days in Settings, with a text to copy. "I reminded them" lets it wait again, "They answered" gives it to your assistant, "Skip this task" ends it. The last two are in the menu of the item |
+| Work that waits for a named person or event | after the days in Settings, with a text to copy. "I reminded them" lets it wait again, "They answered" gives it to your assistant, "Skip this task" ends it. The last two are in the menu of the item |
 | Your PR that nobody reviews | after the days in Settings, with a reminder to copy |
 | Work that waits for another PR (`after`) | when that one is merged or closed |
 | Routines | on their day and time |

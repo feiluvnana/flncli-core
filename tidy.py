@@ -20,6 +20,7 @@ import os
 import re
 
 import config
+import groups
 import system
 
 ASK = "Also, when what waits is handled: some of what flncli shows may be out of date. Start one small helper for it: it runs `flncli tidy`, checks each listed item at its source and corrects only what it verified."
@@ -74,6 +75,19 @@ def _full(q, cards):
         return None
     text = {k: c[k] for k in ("question", "code", "right", "why", "remember") if c.get(k)}  # the answer was written, so choices would tell a wrong story
     return {"aspect": c.get("topic", ""), **{k: v for k, v in q.items() if v is not None}, **text}
+
+
+def _sent():
+    """1.0.0 kept "it was sent" only in the history. The item says it now, so the page never calls it not sent."""
+    import board
+    import history
+    out = []
+    for c in [c for c in _items() if c.get("stage") not in ("done", "candidate") and not c.get("sent") and not c.get("prs")]:
+        if at := max((x["at"] for x in history.read(c) if x.get("kind") == "sent"), default=""):
+            with board.locked(c["key"], act="tidy") as s:
+                s["sent"] = at
+            out.append(f"{c['key']}: marked as sent")
+    return out
 
 
 def _empty():
@@ -197,7 +211,7 @@ def _files():
 
 def run():
     """Every rule once. Cheap, and safe to run every minute."""
-    return [*_empty(), *_practice(), *_closed(), *_doubles(), *_histories(), *_files()]
+    return [*_sent(), *_empty(), *_practice(), *_closed(), *_doubles(), *_histories(), *_files()]
 
 
 def check():
@@ -206,7 +220,7 @@ def check():
     out = []
     for c in _items():
         key, stage, age = c["key"], c.get("stage"), _age(c.get("updated"))
-        if stage == "done" or c.get("later"):
+        if stage == "done" or groups.put_off(c):
             continue
         if stage == "candidate":
             if age > CANDIDATE:

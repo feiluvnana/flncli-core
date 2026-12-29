@@ -204,7 +204,7 @@ class Page(unittest.TestCase):
             self.call("/act", {"type": "reveal", "key": key, "path": str(ROOT)})
 
     def test_waiting_too_long_comes_back(self):
-        flncli("board", "put", "W-1", given=json.dumps({"title": "x", "stage": "ready", "turn": "others", "action": "Waiting"}))
+        flncli("board", "put", "W-1", given=json.dumps({"title": "x", "stage": "ready", "turn": "others", "action": "Waiting", "waits_for": "Mai"}))
         path = ROOT / "state" / "W-1.json"
         c = json.loads(path.read_text())
         path.write_text(json.dumps({**c, "since": "2020-01-01T09:00:00+00:00"}))
@@ -214,9 +214,46 @@ class Page(unittest.TestCase):
         self.assertNotIn("nudge", self.item("W-1"))
         self.call("/act", {"type": "nudge", "key": "W-1", "how": "answered"})
         self.assertEqual(self.item("W-1")["turn"], "claude")
-        flncli("board", "put", "W-1", given='{"hold": true, "turn": "others"}')
-        path.write_text(json.dumps({**json.loads(path.read_text()), "since": "2020-01-01T09:00:00+00:00"}))
-        self.assertEqual(self.item("W-1")["turn"], "others")
+
+    def test_put_off_is_not_waiting_and_comes_back(self):
+        put = lambda **c: flncli("board", "put", "W-2", given=json.dumps(c))
+        with self.assertRaisesRegex(AssertionError, "waits_for"):  # nobody named, so nobody can tell what it waits for
+            put(title="x", stage="ready", turn="others", action="On hold", hold=True)
+        with self.assertRaisesRegex(AssertionError, "later must be the day"):
+            put(title="x", stage="ready", turn="others", action="On hold", later="soon")
+        day = (datetime.date.today() + datetime.timedelta(days=9)).isoformat()
+        put(title="x", stage="ready", turn="others", action="On hold until Mai is back", hold=True, later=day)
+        self.assertEqual((self.item("W-2")["group"], self.item("W-2")["later"][:10]), ("later", day))
+        path = ROOT / "state" / "W-2.json"
+        path.write_text(json.dumps({**json.loads(path.read_text()), "later": "2020-01-01T08:00:00+00:00"}))
+        self.assertEqual((self.item("W-2")["group"], self.item("W-2")["action"]), ("you", "The day it was put off to has come. Go on, or put it off again"))
+        path.write_text(json.dumps({**json.loads(path.read_text()), "later": "", "since": "2020-01-01T09:00:00+00:00"}))  # held without a date, from 1.0.0
+        self.assertEqual(self.item("W-2")["group"], "you")
+
+    def test_an_answered_note_gives_the_item_back(self):
+        put = lambda **c: flncli("board", "put", "W-3", given=json.dumps(c))
+        state = lambda: [self.item("W-3")[k] for k in ("stage", "turn", "action")]
+        put(title="x", stage="test", turn="you", action="Try the new form")
+        for text in ("Turn the mock off", "And restart the app"):
+            self.call("/act", {"type": "note", "key": "W-3", "text": text})
+        self.assertEqual(state(), ["test", "claude", "Doing what you asked"])
+        put(now="Turning it off")  # says nothing about whose turn it is
+        flncli("board", "reply", "W-3", given="Both done")
+        self.assertEqual(state(), ["test", "you", "Try the new form"])
+        self.call("/act", {"type": "note", "key": "W-3", "text": "One more"})
+        put(turn="others", waits_for="Mai", stage="ready", action="Mai answers first")
+        flncli("board", "reply", "W-3", given="Asked her")
+        self.assertEqual(state(), ["ready", "others", "Mai answers first"])
+        flncli("board", "put", "W-3", given='{"stage": "done"}')
+        self.call("/act", {"type": "note", "key": "W-3", "text": "What was this about?"})
+        flncli("board", "reply", "W-3", given="A form")
+        self.assertEqual(state()[:2], ["done", "done"])
+
+    def test_sent_is_remembered(self):
+        flncli("board", "put", "W-4", given=json.dumps({"title": "x", "stage": "ready", "turn": "others", "action": "Waiting", "waits_for": "Mai", "url": "https://github.com/example/shop/pull/7"}))
+        self.assertFalse(self.item("W-4").get("sent"))
+        flncli("board", "sent", "W-4", "A review")
+        self.assertTrue(self.item("W-4")["sent"])
 
     def test_the_newest_chat_listens(self):
         old = subprocess.Popen([*system.PYTHON, str(CORE / "board.py"), "wait", "--seconds", "30"], stdout=subprocess.PIPE, text=True)

@@ -113,6 +113,6 @@ def read(item):
     else:
         lines = changes({}, item, "agent")
     for x in lines:
-        if x["by"] == "agent" and not x.get("why") and (x["kind"] in WHY or x.get("turn") == "you"):
+        if x.get("by") == "agent" and not x.get("why") and (x.get("kind") in WHY or x.get("turn") == "you"):
             x["gap"] = True
     return sorted(lines, key=lambda x: x["at"])
