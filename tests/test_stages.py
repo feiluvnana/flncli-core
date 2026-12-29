@@ -42,6 +42,12 @@ class Stages(unittest.TestCase):
         self.assertEqual(self.step({"stage": "ready", "challenge": {"items": [q("q1")]}}, "quiz")["text"], "Optional")
         self.assertEqual(self.step({"stage": "quiz", "challenge": {"items": [q("q1")]}}, "quiz")["text"], "1 not answered")
 
+    def test_every_step_is_listed_and_the_open_one_says_how_far_it_is(self):
+        c = {"stage": "test", "turn": "you", "tests": [{"id": "1", "result": "pass"}, {"id": "2"}, {"id": "3"}]}
+        self.assertEqual([(s["id"], s["state"]) for s in stages.steps(c)], [("code", "past"), ("test", "now"), ("review", "next"), ("quiz", "next"), ("ready", "next")])
+        self.assertEqual(self.step(c, "test")["text"], "1 of 3 tried")
+        self.assertEqual(self.step({**c, "tests": [{"id": "1", "result": "pass"}, {"id": "2", "result": "fail"}]}, "test")["text"], "1 of 2 work")
+
     def test_not_sent_yet_only_when_something_waits_to_be_sent(self):
         look = lambda **c: (stages.label({**c, "group": groups.group(c)}) or ["", "", ""])[2]
         self.assertEqual(look(stage="action", turn="others", sent="2030-01-01"), "Waiting for reply")

@@ -40,6 +40,8 @@ def _tests(c, past):
     results = [t.get("result") for t in c.get("tests") or []]
     if not results or past and not all(results):
         return "", ""
+    if not all(results):  # still trying, so "0 of 5 work" would sound like five failures
+        return "", f"{sum(map(bool, results))} of {len(results)} tried"
     return "", f"{results.count('pass')} of {len(results)} work"
 
 
