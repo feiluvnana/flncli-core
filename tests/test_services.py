@@ -284,7 +284,7 @@ class Click(unittest.TestCase):
         second = pids(2)[1]
         test_core.flncli("board", "stop")  # and everything ends with flncli
         until(lambda: not alive(second))
-        until(lambda: json.loads(services.NOTE.read_text()) == [["E-9", "app", "on", "cut"]])  # so the next start can say what stopped it
+        until(lambda: [x for x in json.loads(services.NOTE.read_text()) if x[0] == "E-9"] == [["E-9", "app", "on", "cut"]])  # so the next start can say what stopped it
 
 
 if __name__ == "__main__":

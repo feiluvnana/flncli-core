@@ -171,12 +171,14 @@ class Reminder(unittest.TestCase):
     def setUp(self):
         self.claude = Claude(self)
         self.claude.chat("c-1")
+        self.mine = set()
 
     def put(self, key, **more):
         c = {"key": key, "title": key, "stage": "code", "turn": "claude", "action": "Working", "updated": at(30), "seen_at": at(30), "seq": 1, "seen": 1, "inbox": [{"seq": 1, "at": at(30), "type": "allow"}], **more}
         path = board.SD / f"{key}.json"
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(c), encoding="utf-8")
+        self.mine.add(key)
         self.addCleanup(path.unlink, missing_ok=True)
 
     def old(self, minutes):
@@ -184,7 +186,7 @@ class Reminder(unittest.TestCase):
         return {**{k: v for k, v in board.load(board.SD / "LB-1.json").items() if k != "key"}, "updated": at(minutes), "seen_at": at(minutes)}
 
     def wait(self):
-        new = board.wait([], 0.3)
+        new = [e for e in board.wait([], 0.3) if e.get("key") in self.mine]  # other tests of this process leave items
         board.taken(new)
         return [(e["type"], e["key"]) for e in new]
 
