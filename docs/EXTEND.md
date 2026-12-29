@@ -41,6 +41,7 @@ flncli board undo                       # the last one, or the ids from the list
 - turning on a tool of the user, and any change of its code while it is on
 - a script that something runs: named by a command or by `sources`, or named by such a script. Also a new file that Python would take instead of one of its own, such as `csv.py`
 - instructions or lessons outside the flncli folder, and other words for the buttons of a yes
+- turning off the guard (`assistant.guard`), and your own `helpers`, which can bring commands with them
 - undo, when it would start one of these again
 
 flncli looks for names. It does not see through a script that builds a file name out of pieces. A new script that nothing runs needs no click, and neither does a file under `workflows/`: a workflow is turned on by itself. When the content changes after the page showed it, Apply does nothing and shows it again. Commands get a script by its program, such as `["sh", "scripts/x.sh"]`: a new file is not executable.
