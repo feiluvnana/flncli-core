@@ -489,6 +489,31 @@ class Parts(unittest.TestCase):
         self.assertEqual((c["stage"], c.get("skipped"), c.get("was")), ("action", None, None))
         (board.SD / f"{key}.json").unlink()
 
+    def test_a_routine_about_an_open_item_is_a_step_of_it(self):
+        row = {"title": "Send the numbers", "day": "2030-01-08", "at": "daily 08:00", "url": "https://tracker.example.com/T-77"}
+        key, file = routine.key(row), board.SD / "T-77.json"
+        with board.locked("T-77") as s:
+            s.update(title="Monthly numbers", stage="action", turn="others", action="They check", url=row["url"])
+        with mock.patch.object(routine, "due", lambda: ([row], [])), mock.patch.object(routine, "given"):
+            board.Github().calendar(), board.Github().calendar()
+            c = board.load(file)
+            self.assertEqual([(t["id"], t["text"]) for t in c["todo"]], [(key, "Send the numbers")])
+            self.assertEqual((c["turn"], c["action"]), ("others", "They check"))
+            board.finish("T-77", "Done")
+            board.Github().calendar()
+        self.assertEqual(board.load(file)["stage"], "done")
+        self.assertFalse((board.SD / f"{key}.json").exists())
+        file.unlink()
+
+    def test_put_names_the_item_that_is_already_there_and_done_ends_the_turn(self):
+        put = lambda key, **c: flncli("board", "put", key, given=json.dumps(c))
+        self.assertNotIn("already", put("T-78", title="Fix", stage="action", turn="you", url="https://tracker.example.com/T-78"))
+        self.assertIn("LOOK  T-78 is already about this (open)", put("other-78", title="The same", stage="action", turn="you", url="https://tracker.example.com/T-78"))
+        put("T-78", stage="done")
+        self.assertEqual(board.load(board.SD / "T-78.json")["turn"], "done")
+        for k in ("T-78", "other-78"):
+            (board.SD / f"{k}.json").unlink()
+
     def test_a_routine_keeps_its_history_and_put_back_does_not(self):
         def end(key):
             with board.locked(key) as s:

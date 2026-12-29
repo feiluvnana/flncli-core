@@ -73,6 +73,23 @@ class Tidy(unittest.TestCase):
         self.assertTrue((self.dir / "archive" / "hunt" / "raw-x.md").exists())
         self.assertTrue((self.dir / "hunt" / "ledger.md").exists())
 
+    def test_two_items_about_the_same_work_become_one(self):
+        self.put("T-31", stage="action", turn="others", title="Export the list", url="https://tracker.example.com/T-31", since="2030-01-01T09:00:00+09:00")
+        self.put("ask-31", stage="action", turn="you", title="Please look at T-31", summary="The export fails", url="https://tracker.example.com/T-31", since="2030-01-02T09:00:00+09:00", **{"from": "Slack"})
+        self.put("said-31", stage="action", turn="you", title="Same", url="https://tracker.example.com/T-31", seq=1, inbox=[{"seq": 1, "type": "note", "text": "wait"}])
+        (self.dir / "history").mkdir()
+        (self.dir / "history" / "ask-31.jsonl").write_text('{"at": "2", "kind": "did", "what": "Read the thread"}\n')
+        (self.dir / "history" / "T-31.jsonl").write_text('{"at": "3", "kind": "said"}\n')
+        with mock.patch("history.DIR", self.dir / "history"):
+            self.assertEqual(tidy.run(), ["ask-31: merged into T-31, the same work"])
+            self.assertEqual(tidy.run(), [])
+        kept = self.read("T-31.json")
+        self.assertEqual((kept["turn"], kept["summary"], kept["signals"][0]["title"]), ("you", "The export fails", "Please look at T-31"))
+        self.assertFalse((self.dir / "ask-31.json").exists())
+        self.assertTrue((self.dir / "said-31.json").exists())  # the user just wrote there
+        self.assertEqual(json.loads(next((self.dir / "archive" / "items").glob("ask-31-*[0-9].json")).read_text())["summary"], "The export fails")
+        self.assertIn("Read the thread", (self.dir / "history" / "T-31.jsonl").read_text().splitlines()[0])
+
     def test_asks_once_a_day_and_only_with_a_reason(self):
         self.assertFalse(tidy.start())
         self.put("a", stage="code", turn="claude", title="English")

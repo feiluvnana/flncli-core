@@ -166,6 +166,8 @@ Settings in `flncli.json`:
 
 A new signal is matched with the items that exist: by ticket key, by the PR or issue it is mainly about, and by Slack thread. A match updates that item and is kept in its discussion ("Came up again"); no second item appears. A skipped or finished item takes repeats in and stays closed, unless you are named again. A link that is only mentioned is not a match, because two tasks can point at the same PR.
 
+A routine whose link or ticket is that of an open item shows up on it as "A step for you", not as an item of its own. `flncli board put` with a new key says when the work is already there. Every minute the tidy rules look for open items that are the same work and fold the newer one into the older: text, links and history move over, and the merged file goes to `state/archive/items`. Two different tickets, or two items with their own code, are never merged.
+
 ## Without a terminal
 
 The page can do everything that needs you: start, allow, refuse, answer, review, change settings, restart and stop. Two things stay in a terminal window: the chat of the agent itself, and the permission prompts of that agent. "Open the assistant" on the page opens that window. When flncli is stopped, a double-click on its start file brings the page back; the page shows where the file is.

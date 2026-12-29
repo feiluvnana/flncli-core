@@ -24,7 +24,7 @@ USES = {
     "view:past": "Past practice", "view:stats": "Statistics", "view:settings": "Settings", "view:about": "About flncli",
     "allow": "Allow a text to be sent", "deny": "Don't send a text", "reply": "Answer your assistant's question", "asknote": "Tell your assistant what to do",
     "skip": "Skip a review", "skipall": "Skip all suggested tasks", "give": "Give a review to the agent", "pick": "Start a suggested task", "close": "Close or skip a task", "reopen": "Put a task back",
-    "later": "Put a task off", "dueday": "Set a due day", "nudge": "Answer a reminder", "addtask": "Add a task", "rev": "Accept or refuse a code change",
+    "later": "Put a task off", "dueday": "Set a due day", "nudge": "Answer a reminder", "todo": "Tick a step that came up", "addtask": "Add a task", "rev": "Accept or refuse a code change",
     "draft": "Accept or change a draft", "guess": "Guess before looking", "c": "Comment on a line", "ex": "Hide or show explanations", "split": "Side by side view",
     "v": "Mark a file as viewed", "t": "Mark a test result", "tdone": "Send test results", "recap": "Recap or translate", "reveal": "Show a file in its folder",
     "copy": "Copy a path", "copyof": "Copy a text", "practice": "Start practice on a subject", "pgo": "Practise your own subject", "again": "Practise a past round again",

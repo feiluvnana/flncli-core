@@ -8,6 +8,8 @@
   daily note            a note of an earlier day that was never closed is closed
   finished items        stage done but still somebody's turn: closed. The `now` line of a finished item is removed
   history               only the newest HISTORY lines of an item stay
+  doubles               two open items about the same PR, ticket or Slack thread become one. The other goes to the archive,
+                        and its text, links and history go to the one that stays
   notes of the hunt     older than HUNT days; recaps older than RECAPS days
 
 What no rule can decide (is this text still true?) is only listed. The assistant is asked to look at it with one
@@ -116,6 +118,34 @@ def _closed():
     return out
 
 
+def _doubles():
+    """One item for one piece of work: fold the newer one into the one with the code, the ticket or the longer life."""
+    import board
+    import history
+    import same
+    out = []
+    for c, d in same.pairs([c for c in _items()]):
+        if board.unread(d):
+            continue  # the user just said something there, so the assistant reads that first
+        with board.locked(c["key"], act="tidy") as state:
+            path = config.STATE / f"{d['key']}.json"
+            d = board.load(path)
+            if not d or state.get("stage") in ("done", None):
+                continue
+            same.fold(state, d, board.now())
+            folder = _archive() / "items"
+            folder.mkdir(exist_ok=True)
+            mark = f"{d['key']}-{_now():%Y%m%d%H%M%S}"
+            if (old := history.path(d["key"])).exists():
+                lines = [x for p in (history.path(c["key"]), old) if p.exists() for x in p.read_text(encoding="utf-8").splitlines(keepends=True)]
+                system.save(history.path(c["key"]), "".join(sorted(lines, key=lambda x: json.loads(x).get("at", ""))))
+                os.replace(old, folder / f"{mark}.history.jsonl")
+            os.replace(path, folder / f"{mark}.json")
+            _log({"key": c["key"], "merged": d["key"], "file": f"items/{mark}.json"})
+        out.append(f"{d['key']}: merged into {c['key']}, the same work")
+    return out
+
+
 def _histories():
     out = []
     with system.lock(config.STATE / ".lock"):
@@ -142,7 +172,7 @@ def _files():
 
 def run():
     """Every rule once. Cheap, and safe to run every minute."""
-    return [*_past(), *_closed(), *_histories(), *_files()]
+    return [*_past(), *_closed(), *_doubles(), *_histories(), *_files()]
 
 
 def check():

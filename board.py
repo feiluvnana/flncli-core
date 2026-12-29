@@ -146,7 +146,7 @@ def key_for(x):
 
 
 TEXTS = ("title", "from", "url", "stage", "turn", "action", "short", "why", "due", "draft", "source", "summary", "now", "kind", "branch", "topic", "daily", "daily_group")
-LISTS = ("refs", "how", "repos", "reading", "checks", "tests", "review", "comments", "notes", "did", "explain")
+LISTS = ("refs", "todo", "how", "repos", "reading", "checks", "tests", "review", "comments", "notes", "did", "explain")
 STAGES = ("candidate", "action", "code", "test", "review", "quiz", "ready", "done")
 
 
@@ -677,6 +677,12 @@ class Github:
                     s["kind"] = "news"
                     add_event(s, type="scan", mode=x.get("mode") or x["title"], does=x["title"])
                 routine.given(x)
+                continue
+            if c := same.find({**x, "key": ""}, [load(p) for p in SD.glob("*.json")]):
+                if c.get("stage") != "done":  # a reminder about work that is already on the page is a step of that work
+                    with locked(c["key"], act="todo") as s:
+                        s["todo"] = [*(t for t in s.get("todo") or [] if t.get("id") != routine.key(x)), {"id": routine.key(x), "text": x["title"], "day": x["day"], **({"url": x["url"]} if x.get("url") else {})}]
+                routine.given(x)  # and the work is over, so is its reminder
                 continue
             with locked(routine.key(x)) as s:
                 for k in ("later", "skipped", "was"):  # yesterday's skip was for yesterday
@@ -1289,6 +1295,11 @@ def handler(port, token, gh, owner):
                             add_event(s, type="close", how=b["how"])
                         s["was"] = {k: s.get(k) for k in ("stage", "turn", "action")}
                         s.update(stage="done", turn="done", action="Skipped" if b["how"] == "skipped" else "You did this")
+                    elif b["type"] == "todo":
+                        step = next((t for t in s.get("todo") or [] if t.get("id") == b.get("id") and not t.get("done")), None)
+                        if not step:
+                            raise ValueError("no such step")
+                        step["done"] = now()
                     elif b["type"] == "nudge" and s.get("stage") != "done":
                         if b["how"] == "reminded":
                             s.update(turn="others", since=now())
@@ -1651,6 +1662,7 @@ def main():
                 raise ValueError("nothing saved. Explain changed lines with `flncli board explain`")
             if isinstance(patch.get("send"), dict) and set(patch["send"]) - {*SEND, "why"}:
                 raise ValueError("nothing saved. send has only do, to, text and why. Only the user can allow it")
+            twin = None if (SD / f"{a.args[0]}.json").exists() else same.find({**patch, "key": a.args[0]}, [load(p) for p in SD.glob("*.json")])
             with locked(a.args[0], "agent") as s:
                 if isinstance(ch := patch.get("challenge"), dict) and ch.get("items") and not unfit(patch).get("challenge"):
                     practice.complete(ch["items"], (s.get("challenge") or {}).get("items"))
@@ -1665,12 +1677,14 @@ def main():
                     merged.pop("skipped", None)
                 if bad := wrong(merged) + [v for k, v in unfit(merged).items() if k in patch]:
                     raise ValueError("nothing saved. " + "; ".join(bad))
+                if merged.get("stage") == "done":
+                    merged["turn"] = "done"
                 s.clear()
                 s.update(merged)
                 if s.get("turn") != "claude":
                     s.pop("open_from", None)
                 missing = explain.gaps(s) if s.get("turn") != "claude" else []
-            print("\n".join(["ok", *(f"LOOK  not explained: {g} ({explain.WHERE[g]})" for g in missing)]))
+            print("\n".join(["ok", *([f"LOOK  {twin['key']} is already about this ({'finished' if twin.get('stage') == 'done' else 'open'}). Put it there: one item for one piece of work"] if twin else []), *(f"LOOK  not explained: {g} ({explain.WHERE[g]})" for g in missing)]))
         elif a.cmd == "explain":
             new = json.loads(given() or "[]", strict=False)
             if not isinstance(new, list) or not all(isinstance(x, dict) for x in new):
