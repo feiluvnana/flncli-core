@@ -110,9 +110,9 @@ Closing works the same way: a merged PR and a closed issue leave the list by the
 
 ## While you were away
 
-After days off (`days_off` of the tool Work hours), or three days and more without a check, the first thing under Today is **While you were away**: what needs you now, what others did to your own PRs, issues and tickets, and the news of these days by channel, decisions first. A normal weekend is nothing special. You do nothing for it, and no model writes it (`away.py`).
+After days off (`days_off` of the tool Work hours), or three days and more without a check, the first thing under Today is **While you were away**: what needs you now, what others did to your own PRs, issues and tickets, and the news of these days by channel, with what was asked of everybody or of your group. The channels you write in come first. A normal weekend is nothing special. You do nothing for it, and no model writes it (`away.py`).
 
-- It is there after the first minute and grows while Slack is still read, oldest first: "Still reading Slack, up to …". After days off the checks follow each other at once. 1,500 messages take about an hour
+- It is there after the first minute and grows while Slack is still read, oldest first: "Still reading Slack, up to …". After days off the checks follow each other at once. 1,500 messages take 20 to 30 minutes
 - All news of these days is kept, not only the newest few, and it is not in the usual list a second time
 - **Seen** puts the summary and its news away. What Slack brings later from these days is shown again, alone. Without a click it goes after three workdays
 - A chat gets the same with `flncli board today`

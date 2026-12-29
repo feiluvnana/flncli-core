@@ -195,7 +195,10 @@ def _work(d, items):
 
 
 def _news(d, items):
-    """What was said in these days by subject, which is the channel or the source: [{about, rows}], what matters most first. Next to the news also what was asked of everybody or of a group."""
+    """What was said in these days by subject, which is the channel or the source: [{about, rows}], what matters most first. Next to the news also what was asked of everybody or of a group.
+    A channel with only requests comes last. Before that, the channels in which the user writes come first, and then those with the most that matters."""
+    import slack
+    writes = tuple(f"/{x.split(':')[0]}/" for x in system.stored(slack.FILE).get("threads") or [])
     rows, told = [], {c["key"] for c in items if c.get("fyi")}
     for c in items:
         who, _, where = (c.get("by") or "").rpartition(" · ")
@@ -203,18 +206,19 @@ def _news(d, items):
         row = {"title": c.get("title", ""), "url": c.get("url", ""), "by": who or (where if about != where else "")}
         if c.get("group") == "fyi" and not c.get("day") and c.get("turn") != "claude" and _came(c, d):
             rows.append((RANK.index(c["what"]) if c.get("what") in RANK else len(RANK) + 1, -_when(c.get("since")), about, {**row, "key": c["key"]}))
-        elif d.get("seen") or c.get("from") != "Slack" or c.get("group") not in ("candidate", "lead"):
+        elif d.get("seen") or c.get("from") != "Slack" or not (c.get("group") in ("candidate", "lead") or c.get("closed_by") == "flncli"):
             continue
         elif c["key"].endswith("-all"):  # the quiet line of a channel
             for x in [x for x in c.get("refs") or [] if during(float(x.get("ts") or 0), d) and not x.get("over") and f"slack-{x['thread'].replace(':', '-').replace('.', '')}-news" not in told]:
                 text, _, by = x["name"].rpartition(" · ")
                 rows.append((len(RANK), -float(x["ts"]), c.get("by") or about, {"title": text or by, "url": x["url"], "by": by if text else ""}))
-        elif c.get("low") and _came(c, d):  # a group of the user was asked
+        elif c.get("low") and _came(c, d) and f"{c['key']}-news" not in told:  # a group of the user was asked, also when its PR is over by now
             rows.append((len(RANK), -_when(c.get("since")), about, row))
-    out = {}
-    for _, _, about, row in sorted(rows, key=lambda x: x[:3]):
+    out, weight = {}, {}
+    for rank, _, about, row in sorted(rows, key=lambda x: x[:3]):
         out.setdefault(about, []).append(row)
-    return [{"about": k, "rows": v} for k, v in out.items()]
+        weight[about] = weight.get(about, 0) + (len(RANK) + 2 - rank if "key" in row else 0)
+    return sorted(({"about": k, "rows": v} for k, v in out.items()), key=lambda g: (not weight[g["about"]], not any(x in g["rows"][0]["url"] for x in writes), -weight[g["about"]]))
 
 
 def view(items, asked=()):

@@ -157,6 +157,25 @@ class Leave(Case):
         self.assertIsNone(self.round())
         self.assertEqual(self.items["slack-C4-all"]["group"], "candidate")  # it is where it always is
 
+    def test_a_request_to_a_group_stays_in_it_when_its_pr_is_over(self):
+        d = {"from": "2026-12-29T18:20:00+09:00", "to": BACK + ":00+09:00"}
+        c = {"key": "slack-C4-1", "title": "update the tools", "from": "Slack", "by": "Cy · #c4", "group": "done", "low": True, "since": "2026-12-31T10:00:00+09:00"}
+        self.assertEqual(away._news(d, [c]), [])  # the user closed it
+        c["closed_by"] = "flncli"
+        self.assertEqual([x["title"] for g in away._news(d, [c]) for x in g["rows"]], ["update the tools"])
+
+    def test_the_channels_in_which_the_user_writes_come_first(self):
+        self.round(LAST)
+        self.write("2026-12-29T18:10", "I am on it", "C5", "UME")
+        self.round("2026-12-29T18:20")
+        self.write("2026-12-30T10:00", "decision the red cart", "C2")
+        self.write("2026-12-30T10:00", "news fact", "C5")
+        self.write("2026-12-30T10:05", "ask everybody", "C3")
+        self.write("2026-12-30T10:10", "decision the blue cart", "C4")
+        self.write("2026-12-30T10:20", "decision the green cart", "C4")
+        self.round(BACK)
+        self.assertEqual([g["about"] for g in self.round()["news"]], ["#c5", "#c4", "#c2", "#c3"])
+
     def test_news_that_comes_after_seen_is_shown_alone(self):
         self.round(LAST)
         self.write("2026-12-30T10:00", "news early", "C2")
@@ -278,6 +297,9 @@ class Page(unittest.TestCase):
         places = [box.index(x) for x in ("30/12" if "30/12" in box else "12/30", "Needs you now", 'data-k="W-1"', "Your own work", "shop #1", "Worth knowing", "#general", "Fact 0", "3 more", "Fact 5", "#c2", "Fact 9")]
         self.assertEqual(places, sorted(places))
         self.assertEqual(re.findall(r'data-away="([^"]*)"', box), ["n-0 n-1 n-2 n-3 n-4 n-5 n-9"])
+        many = run("return awayBox()", ALL, items=[], away=self.away(news=[{"about": f"#c{n}", "rows": [self.ROW(n)]} for n in range(9)]))
+        self.assertLess(many.index("#c5"), many.index("3 other channels"))
+        self.assertLess(many.index("3 other channels"), many.index("#c6"))
         self.assertEqual([x for x in ("<b>", "<i>", "<u>", "<s>") if x in box], [])
         self.assertIn("<span>3 comments</span> <span data-raw>(cy, &lt;u&gt;)</span>", box)
         self.assertNotIn("Still reading", box)
