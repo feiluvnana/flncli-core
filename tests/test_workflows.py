@@ -301,7 +301,9 @@ class Run(Base):
         key = self.r.start("report", "you")
         self.go(key)
         self.assertEqual((self.state(key, "look"), self.state(key, "b")), ("skipped", "you"))
-        self.assertTrue(runner.holds({"value": "x", "is": "yes"}, {"x": True}) and runner.holds({"value": "x", "not": "yes"}, {}))
+        self.assertTrue(runner.holds({"value": "x", "is": "yes"}, {"x": True}) and runner.holds({"value": "x", "not": "yes"}, {"x": "no"}))
+        for test in ({"is": ""}, {"not": "yes"}, {"over": 0}, {"under": 5}):  # its step was left out
+            self.assertFalse(runner.holds({"value": "x", **test}, {}), test)
 
     def test_choices_and_text_of_the_user(self):
         self.make({**LOOK, "how": [], "choices": ["good", "bad"], "text": "Why?"}, {"id": "b", "name": "B", "do": "you", "how": ["{look.choice}: {look.text}"]})

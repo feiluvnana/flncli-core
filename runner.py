@@ -99,8 +99,10 @@ def given(out):
 
 
 def holds(c, values):
-    """The condition of a step. A value of true counts as yes, and a missing one is empty."""
-    v = values.get(c["value"], "")
+    """The condition of a step. A value of true counts as yes. Without the value, because its step was left out, nothing holds, also not `not`."""
+    if c["value"] not in values:
+        return False
+    v = values[c["value"]]
     v = {True: "yes", False: "no"}.get(v, v) if isinstance(v, bool) else v
     if "over" in c or "under" in c:
         try:
@@ -245,7 +247,7 @@ class Runner:
             return True, None
         try:
             if "if" in s and state == "" and not holds(s["if"], values):
-                x.update(state="skipped", why=f"{s['if']['value']} is {values.get(s['if']['value'], 'empty')}", ended=now())
+                x.update(state="skipped", why=f"{s['if']['value']} is {values.get(s['if']['value'], 'not there')}", ended=now())
                 return True, None
             if kind == "you":
                 x.update(state="you", at=now())

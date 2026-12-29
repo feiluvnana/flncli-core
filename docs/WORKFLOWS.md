@@ -65,7 +65,7 @@ Each step has `id` (small letters, digits, `_`), `name` (what the page shows) an
 
 These fit every step:
 
-- `if`: `{"value": "check.choice", "is": "Right"}`, or with `not`, `over`, `under`. When it does not hold, the step is left out
+- `if`: `{"value": "check.choice", "is": "Right"}`, or with `not`, `over`, `under`. When it does not hold, the step is left out. When the step that gives the value was left out itself, no condition on it holds, also not `not`
 
 And these fit `run` and `write`:
 
