@@ -50,6 +50,7 @@ from pathlib import Path
 
 sys.dont_write_bytecode = True
 import agents  # noqa: E402
+import away  # noqa: E402
 import chats  # noqa: E402
 import config  # noqa: E402
 import explain  # noqa: E402
@@ -124,7 +125,7 @@ CALLED = {"open": "your PRs", "assigned": "assigned issues", "asked": "review re
 
 def question(after=None, extra="", lists=SEARCHES):
     """What GitHub is asked: the first page of every list, or the next page of those in `after` ({name: where to go on})."""
-    since, out = datetime.date.today() - datetime.timedelta(days=watch.SPAN), []
+    since, out = datetime.date.today() - datetime.timedelta(days=watch.span()), []
     for name, (size, which, fields) in lists.items():
         if after is not None and name not in after:
             continue
@@ -758,7 +759,7 @@ class Github:
             self.since = {k: self.since.get(k) or now() for k in list(self.fails)}
             self.trouble = ", ".join(sorted(k for k, n in self.fails.items() if n >= 3))
             self.ready, self.idle = True, True
-            self.wake.wait(config.setting("check_seconds"))  # no model is used, so this costs nothing
+            self.wake.wait(5 if slack.due.get("more") else config.setting("check_seconds"))  # no model is used, so this costs nothing. When much was written, Slack is read on
             self.wake.clear()
 
     RESCUES = 5  # how often a check that does not work is started again
@@ -911,7 +912,8 @@ class Github:
                 self.running = None
 
     def look(self):
-        fresh, read, on, start, count = [], {}, config.setting("github_on"), now(), None
+        self.part("your days off", away.start)
+        fresh, came, read, on, start, count = [], {}, {}, config.setting("github_on"), now(), None
         if (SD / "news.json").exists() and not load(SD / "news.json"):  # flncli's own mailbox. Nobody else can repair it, and without it no news arrives
             self.part("news", lambda: self.mailbox())
         if on:
@@ -944,7 +946,9 @@ class Github:
         except (Exception, SystemExit) as e:  # a mistake in the user's own script
             self.failed("your sources", e)
         for name, read_source in self.sources.items():
-            fresh += self.changed(name, read_source, read)
+            came[name] = self.changed(name, read_source, read)
+            fresh += came[name]
+        self.part("what happened meanwhile", lambda: away.collect(self, {k: x for k, x in came.items() if k in read}))
         if on and not self.error:
             fresh, self.stuck, count = watch.tries(fresh, self.data["open"], save=False)
         self.left = fresh  # until they are on the page
@@ -972,7 +976,7 @@ class Github:
             old = system.stored(watch.ROWS)
             before, rows = old.get("read") or {}, old.get("rows") if isinstance(old.get("rows"), dict) else {}
             rows = {**{k: x for k, x in rows.items() if k in self.sources or on and k == "github"}, **self.rows}  # after a start without network, what was known stays known
-            system.save(watch.ROWS, json.dumps({"at": now(), "read": {**before, **dict.fromkeys(read, start)}, "rows": rows, "asked": reviews(self.data["asked"], [*map(load, SD.glob("*.json"))]), "open": self.data["open"]}, ensure_ascii=False))
+            system.save(watch.ROWS, json.dumps({"at": now(), "here": away.here(old), "read": {**before, **dict.fromkeys(read, start)}, "rows": rows, "asked": reviews(self.data["asked"], [*map(load, SD.glob("*.json"))]), "open": self.data["open"]}, ensure_ascii=False))
         self.part("recaps", recaps)
         self.part("the list of news", keep)
         self.part("the daily comparison", lambda: missed.daily(self))
@@ -1176,7 +1180,7 @@ class Github:
                 s.update(stage="action", turn="others", action="")
             for k in ("was", "closed_by", "kept", "later"):
                 s.pop(k, None)
-            s.update({k: x[k] for k in ("title", "url", "from", "by", "why", "day") if isinstance(x.get(k), str)}, fyi=True, since=now())
+            s.update({k: x[k] for k in ("title", "url", "from", "by", "why", "day", "what") if isinstance(x.get(k), str)}, fyi=True, since=now())
 
     def calendar(self):
         """Put routines on the page when their time comes."""
@@ -1398,7 +1402,7 @@ def menu_loop(port, gh, links):
             if snap["chat"]["turn"] == "you":
                 you.append({"key": CHAT, "title": tr("Your assistant answered"), "icon": "bubble.left", "sub": "", "urgent": False, "what": tr("Read the answer of your assistant"), "name": "", "due": ""})
             text = json.dumps({"url": f"http://127.0.0.1:{port}/?k={code}", "words": {k: tr(k) for k in MENU}, "trouble": tr(f"Not read: {gh.trouble}") if gh.trouble else tr(snap["health"][0]["what"]) if snap["health"] else "", "quiet": quiet(), "you": you, "working": [row(i) for i in live if i["group"] == "claude"],
-                               "notify": config.setting("notify"), "candidates": sum(i["group"] == "candidate" for i in snap["items"]), "news": [" ".join(x for x in (i["title"], i.get("url")) if x) for i in snap["items"] if i["group"] == "fyi"], "listening": snap["listening"]}, ensure_ascii=False)
+                               "notify": config.setting("notify"), "candidates": sum(i["group"] == "candidate" for i in snap["items"]), "news": [" ".join(x for x in (i["title"], i.get("url")) if x) for i in snap["items"] if i["group"] == "fyi"], "away": away.lines(snap["away"]), "listening": snap["listening"]}, ensure_ascii=False)
             if text != last and gh.ready:  # before the first GitHub read, everything would look new
                 system.save(path, text)
                 last = text
@@ -1738,8 +1742,8 @@ def _snapshot(gh, at, leave):
     asks = {p["url"] for p in gh.data["asked"]}
     items += [{"key": p["ref"], "title": p["title"], "url": p["url"], "stage": "ready", "turn": p["turn"],
                "action": p["action"], "why": p.get("why", ""), "prs": [p], "auto": True, "since": p["since"] if p["action"] == "Waiting for review" else p["at"], "recap": recap.get(p["ref"])} for r, p in prs.items() if r not in linked and r not in leave]
-    away, today, days = snoozed(), datetime.date.today().isoformat(), config.setting("nudge_days")
-    asked = [{**p, "recap": recap.get(f"ask:{p['ref']}"), "later": away.get(f"ask:{p['ref']}", "")} for p in reviews(gh.data["asked"], items)]
+    asleep, today, days = snoozed(), datetime.date.today().isoformat(), config.setting("nudge_days")
+    asked = [{**p, "recap": recap.get(f"ask:{p['ref']}"), "later": asleep.get(f"ask:{p['ref']}", "")} for p in reviews(gh.data["asked"], items)]
     for c in items + asked:
         at[0] = c.get("key", "")
         c["can_recap"] = recap.readable(c.get("url", ""))
@@ -1756,7 +1760,7 @@ def _snapshot(gh, at, leave):
             c.update(turn="you", nudge=n, since=p["since"], action=f"No review for {n} working day{'s' if n > 1 else ''}. Ask for one",
                      why=("A reviewer was asked on GitHub, but a reminder helps." if p["requested"] else "Nobody was asked on GitHub."),
                      reminder=template.replace("{title}", p["title"]).replace("{url}", p["url"]).replace("{days}", str(n)))
-        c["later"] = c.get("later") or away.get(c["key"], "")
+        c["later"] = c.get("later") or asleep.get(c["key"], "")
         waited = min([workdays(c.get("since", "")), *([n] if p and p["ref"] in asked_at else [])])
         c["turn"] = groups.turn(c)
         if come := groups.returned(c, waited if days and waited >= days else 0):
@@ -1782,13 +1786,19 @@ def _snapshot(gh, at, leave):
             c["run"] = {**c["run"], "now": runner.now_step(c)}
     at[0] = ""
     items.sort(key=lambda c: (not c.get("urgent"), bool(c.get("low")), str(c.get("due") or "9"), str(c.get("since") or "9")))
+    try:
+        gone = away.view(items, asked)
+    except Exception as e:  # the page is more than its summary
+        gone = crashed(e)
+    told = {x.get("key") for g in gone["news"] for x in g["rows"]} if gone else ()
+    items = [c for c in items if c["key"] not in told]  # they are in the summary, once
     chat = next((c for c in items if c["key"] == CHAT), {})
     items = [c for c in items if c["key"] != CHAT or not talk and (c.get("send") or c.get("question"))]  # what waits for the user's yes never disappears
     if talk and chat.get("turn") == "you" and "answers" not in chat and (first := chats.sessions()[:1]):  # from before one could go on with any chat
         chat["answers"] = [first[0]["id"]]
     if chat.get("send") or chat.get("question"):
         chat["talk"] = chat.get("ask_in") or chat.get("talk")
-    return {"items": items, "chat": {k: chat.get(k) if talk else None for k in ("turn", "action", "updated", "running", "send", "question", "talk", "pending", "answers")}, "check": gh.running, "scan": progress.scan(load(SD / "news.json"), progress.took(BUSY), listening, busy),
+    return {"items": items, "away": gone, "chat": {k: chat.get(k) if talk else None for k in ("turn", "action", "updated", "running", "send", "question", "talk", "pending", "answers")}, "check": gh.running, "scan": progress.scan(load(SD / "news.json"), progress.took(BUSY), listening, busy),
             "flows": [{"id": k, "name": f["name"], "steps": f.get("steps"), "modes": f.get("modes") or []} for k, f in config.flows().items()], "listening": listening or busy, "busy": busy and not listening, "trouble": gh.trouble, "languages": config.setting("languages"), "settings": {k: config.setting(k) for k in config.SETTINGS},
             "agents": agents.installed(), "checks": {**{k: {} for k in gh.sources}, **gh.seen, **({"github": {"at": gh.at, "error": gh.error, "note": ". ".join(gh.data.get("cut") or [])} if gh.error or gh.at else {}} if config.setting("github_on") else {})},
             "modules": loader.listing(), "checklists": config.given("checklists", {}), "coming": routine.coming(), "project": str(config.ROOT), "learned": learned(), "lang": phrases(), "interface": config.setting("interface"), "interfaces": config.interfaces(), "locale": config.setting("interface"), "uses": list(stats.USES) if config.setting("usage_on") else [],
@@ -1969,6 +1979,9 @@ def handler(port, links, gh, owner):
                             wrong += 1
                     if wrong or not 0 < len(rows) <= stats.BATCH:
                         raise ValueError("not a known part of the page")
+                    return self.send(200, "{}")
+                if b.get("type") == "away":
+                    away.seen([str(k) for k in b["keys"]])
                     return self.send(200, "{}")
                 if b.get("type") == "clear_usage":
                     stats.clear_used()
@@ -2667,7 +2680,7 @@ def today(most=0):
         d = json.loads((SD / ".menu-state").read_text())
         rows = [" | ".join([x["key"], x["what"], x["name"], *([f"due {x['due']}"] if x["due"] else []), *(["urgent"] if x["urgent"] else [])]) for x in d["you"]]
         more = [f"and {len(rows) - most} more: `flncli board today`"] if most and len(rows) > most else []
-        print("\n".join([f"## Waits for the user, first one first: {len(rows)}", *rows[:most or None], *more, f"Can be picked up: {d['candidates']}", *(f"News: {' '.join(x.split())[:200]}" for x in d.get("news", [])[:most or None])]))
+        print("\n".join([f"## Waits for the user, first one first: {len(rows)}", *rows[:most or None], *more, f"Can be picked up: {d['candidates']}", *(f"News: {' '.join(x.split())[:200]}" for x in d.get("news", [])[:most or None]), *d.get("away", [])]))
     except (OSError, ValueError, KeyError):
         print("The page has not read anything yet. Run this again in a few seconds")
 

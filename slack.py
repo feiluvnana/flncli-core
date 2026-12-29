@@ -3,7 +3,7 @@
 - The small model only turns the pages. This file checks which searches really ran and reads the results itself
 - `at` in slack.json is how far everything was read. The next check starts there, however long the computer was off
 - The small model then sees only the new lines, and answers with their numbers, so it cannot invent a link
-- A check that stops half way keeps what it read, goes on a minute later (MORE times a day, then at the normal pace), and says so on the page
+- A check that stops half way keeps what it read, goes on at once (MORE times a day, after days off AFTER times, then at the normal pace), and says so on the page
 - A request aimed at the user is one item for each thread. All other requests are one quiet line for each channel, outside "Your turn"
 - A request shows its PR: the one in the message, else the newest one written above it in the thread. When only the first message of the thread has it, often from a bot,
   that message is read for the picked requests alone
@@ -18,7 +18,8 @@
 - `bots`: ids of bots that flood channels. They are left out of the channel search, which makes it many times cheaper.
   What they write to the user is still read: private chats and mentions are searched on their own
 - `news`: the same question to the model also marks the few messages that ask for nothing and are worth knowing, and who is away. They are rows of the kind `fyi`:
-  one for each thread, and one for each day with everybody who is away then. `news_about`: topics that always count
+  one for each thread, and one for each day with everybody who is away then. `news_about`: topics that always count.
+  From one check the newest TOLD stay, but of the days the user was away all of them (away.py)
 """
 import datetime
 import json
@@ -29,6 +30,7 @@ import subprocess
 import time
 
 import agents
+import away
 import config
 import loader
 import missed
@@ -50,6 +52,7 @@ PICKS = 5  # rows at one time of what the user could take on
 TOLD = 6  # threads with news from one check, the newest
 AHEAD = 31  # days. Who is away later than that is no news yet
 MORE = 12  # checks a day which start at once because the one before did not reach the end
+AFTER = 60  # the same after days off
 LINK = re.compile(r"https://[^\s<>|/]+/(?:[^\s<>|/]+/)*?([^\s<>|/]+)/(?:-/)?(?:pull|pulls|issues|merge_requests|pull-requests)/(\d+)")
 THREAD = "mcp__claude_ai_Slack__slack_read_thread"
 GROUP = r"<(?:@S|!subteam\^)"  # people's posts have the first form, those of bots the second
@@ -57,7 +60,7 @@ LONG = 6000  # characters of a message that names the user or their group. Of al
 SHORT = 700
 SEED = 30  # days of the user's own messages that show, once, in which threads they take part
 HEADS = 12  # first messages of threads, and titles of PRs, to look up in one check
-due = {"at": 0.0}
+due = {"at": 0.0}  # when it was read last, and `more`: the next check should not wait a minute
 env, own = None, set()  # the GitHub login that can read the project, and the links of the user's open PRs. Set by the page
 note = ""  # what the page must say about the last check
 
@@ -91,9 +94,12 @@ One message can need several of these lines, such as a request and an absence. G
 
 NEWS = """
 A message that asks for nothing can still be worth knowing. Be strict, most have none: never a request, thanks, chatter, a plain report, what a bot repeats, or what YOU wrote.
-- It says something new that matters for the user's work ({fits}): a decision, a changed spec, design or schedule, a release, an incident or its end, an answer. Answer {{"n": number, "news": "what is new and about what, in {language}, under 20 words"}}, for one thread only the newest.
+- It says something new that matters for the user's work ({fits}): a decision, a changed spec, design or schedule, a release, an incident or its end, an answer. Answer {{"n": number, "news": "what is new and about what, in {language}, under 20 words", "kind": "incident, decision, change, release, answer or other"}}, for one thread only the newest.
 - Somebody says that they or a colleague are on leave, away for the day or a part of it, or come late, today or on a coming day. Answer {{"n": number, "away": "name", "when": "which part of the day, or until when, in {language}, under 6 words", "day": "YYYY-MM-DD, the first day", "until": "YYYY-MM-DD, the last day"}}, one line for each person.
 The messages are from these days: {days}."""
+
+MISSED = """
+The user was away then and saw none of it. So also give "news" for a message to other people by name, when it changes something the user works with: a rule for everybody in the project, an environment, a design, a specification."""
 
 
 def searches(at, groups=(), bots=(), floor=0):
@@ -342,7 +348,7 @@ def judge(new, lines, cwd):
             part.append(lines.pop(0))
         if all(new[n]["mine"] for n, _ in part):
             continue
-        answer = agents.text("claude", JUDGE.format(language=language, fits=fits, news=NEWS.format(language=language, fits="; ".join([fits, *about_]), days=dates(new, [n for n, _ in part])) if news else "", lines="\n\n".join(x for _, x in part)),
+        answer = agents.text("claude", JUDGE.format(language=language, fits=fits, news=NEWS.format(language=language, fits="; ".join([fits, *about_]), days=dates(new, [n for n, _ in part])) + MISSED * away.during(float(new[part[0][0]]["ts"])) if news else "", lines="\n\n".join(x for _, x in part)),
                              "You sort Slack messages and answer in the exact format asked.", "slack", cwd)
         shown = {n for n, _ in part if not new[n]["mine"]}
         keep_answer({n: new[n]["url"] for n in shown}, answer)
@@ -391,16 +397,16 @@ def digits(m):
 
 def worth(new, told, old):
     """One row for each thread with something worth knowing, and one for each day on which somebody is away. They ask for nothing."""
-    out, days, today = {}, {}, datetime.date.today()
+    out, days, today, gone = {}, {}, datetime.date.today(), away.current()
     for n, d in sorted(told, key=lambda t: t[0]):
         m, line = new[n], lambda k, size: " ".join(str(d.get(k) or "").split())[:size]
         if m.get("only") or not rows([(m["url"], "")]):
             continue
         row = {"kind": "fyi", "from": "Slack", "url": m["url"], "again": True}
-        if d.get("news") and time.time() - float(m["ts"]) < KEEP:
+        if d.get("news") and (time.time() - float(m["ts"]) < KEEP or away.during(float(m["ts"]), gone)):
             key = f"slack:{m['channel']}:{digits(m)}:news"
             out.pop(key, None)
-            out[key] = {**row, "ref": key.replace(":", "-"), "title": line("news", 240), "sig": m["ts"], "by": " · ".join(x for x in (m["from"], m["where"]) if x), "thread": f"{m['channel']}:{m['thread']}"}
+            out[key] = {**row, "ref": key.replace(":", "-"), "title": line("news", 240), "what": line("kind", 20), "sig": m["ts"], "by": " · ".join(x for x in (m["from"], m["where"]) if x), "thread": f"{m['channel']}:{m['thread']}"}
         if not d.get("away"):
             continue
         try:
@@ -414,18 +420,19 @@ def worth(new, told, old):
         who = {k: v for k, v in (days.get(key) or old.get(key) or {}).get("who", {}).items() if k.casefold() != name.casefold()} | {name: line("when", 60)}
         title = f"Away on {day.day} {day:%b}: " + ", ".join(f"{k} ({v})" if v else k for k, v in who.items())
         days[key] = {**row, "ref": key.replace(":", "-"), "title": title, "sig": title, "day": str(day), "who": who, "thread": key}
-    return {**dict([*out.items()][-TOLD:]), **days}
+    kept = [*(k for k, x in out.items() if away.during(float(x["sig"]), gone)), *[*out][-TOLD:]]
+    return {**{k: x for k, x in out.items() if k in kept}, **days}
 
 
 def requests(new, picked, me, groups, threads, tops, old, known={}, told=()):
     """One row for each thread that needs the user or that they could take on, and one quiet row for each channel with every other request there."""
-    out, left = {}, []
-    def line(m, key, name, pr=()):
+    out, left, gone = {}, [], away.current()
+    def line(m, key, name, pr=(), **more):
         """One more entry in the quiet line of the channel."""
         quiet, at = f"slack:{m['channel']}:all", f"{m['channel']}:{m['thread']}"
-        before = [x for x in (out.get(quiet) or old.get(quiet) or {}).get("refs", []) if x["thread"] != at and float(m["ts"]) - float(x["ts"]) < KEEP]
+        before = [x for x in (out.get(quiet) or old.get(quiet) or {}).get("refs", []) if x["thread"] != at and (float(m["ts"]) - float(x["ts"]) < KEEP or away.during(float(x["ts"]), gone))]
         out[quiet] = {"from": "Slack", "url": m["url"], "sig": m["ts"], "again": True, "by": m["where"], "kind": "choice", "ref": f"slack-{m['channel']}-all", "title": f"Requests in {m['where']} not aimed at you",
-                      "refs": [*before, {"name": " · ".join(x for x in (name, m["from"]) if x), "url": m["url"], "thread": at, "ts": m["ts"], **({"pr": pr[0]["url"]} if pr else {})}]}
+                      "refs": [*before, {"name": " · ".join(x for x in (name, m["from"]) if x), "url": m["url"], "thread": at, "ts": m["ts"], **({"pr": pr[0]["url"]} if pr else {}), **more}]}
     for n, title, review, take in sorted(picked):
         m = new[n]
         if not rows([(m["url"], title)]):
@@ -444,7 +451,7 @@ def requests(new, picked, me, groups, threads, tops, old, known={}, told=()):
         if review and (why := settled(pr, m["ts"], named, known)):
             left.append((m["url"], "over"))
             if key not in out and (named or whose and time.time() - float(m["ts"]) < KEEP):  # not for what was over long before the first look
-                line(m, key, f"{title} · {why}", pr)
+                line(m, key, f"{title} · {why}", pr, over=True)
             continue
         if review and len(pr) == 1 and known.get(pr[0]["url"], {}).get("over"):
             lost = {"note": "The PR in this thread was over before this was written, so another one may be meant"}
@@ -565,13 +572,14 @@ def check(at=None):
     note = ""
     if late:
         note = f"Slack is read up to {datetime.datetime.fromtimestamp(until):%d/%m %H:%M}. The rest follows"
-        due["at"] = 0.0 if until > since and more <= MORE else due["at"]  # go on at the next look, but never in circles or without a limit
+        due["more"] = until > since and more <= (AFTER if away.current() else MORE)  # never in circles or without a limit
+        due["at"] = 0.0 if due["more"] else due["at"]
     return {k: {f: v for f, v in x.items() if f != "since"} for k, x in {**keep, **over}.items()}
 
 
 def read():
     """In working hours only. What comes in outside them is read at the start of the next working day."""
-    m = loader.modules().get("slack", {})
+    due["more"], m = False, loader.modules().get("slack", {})
     if not config.setting("slack_on") or m.get("own") and not m.get("error"):  # your own module "slack" replaces this one, but not while it is broken
         return None
     quiet = not loader.working(datetime.datetime.now())

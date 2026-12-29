@@ -21,6 +21,7 @@ import re
 import shutil
 import time
 
+import away
 import config
 import loader
 import repair
@@ -36,7 +37,7 @@ RULES = {"review": "normal", "ci": "normal", "conflict": "normal", "issue": "nor
 STATES = ("issue", "ci", "conflict")  # rows that say how something is now. The others say that something happened, and that stays true
 AWAY, READS = 1800, 3  # seconds and complete reads without such a row, before it is really gone
 LAG = 7200  # seconds a search may be behind
-SPAN = 14  # days. An older mention or comment is no news
+SPAN = 14  # days. An older mention or comment is no news, unless the user was away for longer
 TALK = ("mention", "said", "again")  # the rows that end with an answer of the user
 
 
@@ -106,8 +107,12 @@ def github(data):
     return out
 
 
+def span():
+    return max(SPAN, away.days())
+
+
 def _lately(at):
-    return time.time() - when(at) < SPAN * 86400
+    return time.time() - when(at) < span() * 86400
 
 
 def _short(i):

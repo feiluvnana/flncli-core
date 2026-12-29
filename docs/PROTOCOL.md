@@ -11,7 +11,7 @@ An agent needs one skill: running shell commands. All text is UTF-8, all data is
 | `flncli board events` | what the finished `wait` of this chat returned, each time once, without a file to open. `wait` can already run again: run both in the same message. `--all` prints the last ones again |
 | `flncli board show KEY [field …]`, `flncli board list` | read the state. With names only those fields, with `--short` only where the item is: stage, turn, action, now, question, send and what the user sent |
 | `flncli board help [word]` | the part of this document about one command, field, event or heading. Without a word: what there is |
-| `flncli board today` | what waits for the user, in the order of the page. Lines with `News:` are only worth knowing |
+| `flncli board today` | what waits for the user, in the order of the page. Lines with `News:` are only worth knowing. After days off also what happened meanwhile |
 | `flncli board resume` | for the start of a chat: the same list, then what the chat before left unfinished, with what its last helper did and when. Go on from there and from `now`, never from the start. Also what was said only in the terminal, and which mode was done today. `--short`: only what is open now, for a chat that was just summarized |
 | `flncli board swept MODE` | this mode was done to its end. The next chat of today is told to look only at what came since, with 30 minutes of overlap. A mode that only began does not count |
 | `flncli board news` | everything the sources have now, also what was there before flncli |
