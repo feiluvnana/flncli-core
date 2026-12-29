@@ -141,7 +141,9 @@ The page, the icon and the notifications are in Vietnamese or English (Settings)
 
 ## Slack
 
-`slack.py` searches every channel, group and chat you are in for messages since the last check, page by page, and a small model sorts them. The mark moves only as far as everything was read, so nothing between two checks is lost, and the page says when it is behind. Add the ids of your user groups to `slack_groups` in `flncli.json` so that their mentions count. Bots in `slack_bots` are read only where they name you or write to you directly.
+`slack.py` searches every channel, group and chat you are in for messages since the last check, page by page, and a small model sorts them. The mark moves only as far as everything was read, so nothing between two checks is lost, and the page says when it is behind. A request that names you, one of your groups, or a thread you wrote in is one item for each thread, with the PR or issue it is about: the link comes from the message, or from the first message of its thread. A newer message in that thread updates the item, and brings it back when it was done. Requests to a whole channel wake nobody: they share one quiet line for each channel, with a link to every thread. "I read them" or "Skip" puts the line away until something new is asked there. A skipped thread stays away.
+
+Add the ids of your user groups to `slack_groups` in `flncli.json`. Without them, a mention of a group counts as a request to everyone. Bots in `slack_bots` are read only where they name you or write to you directly.
 
 ## Without a terminal
 

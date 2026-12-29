@@ -617,6 +617,56 @@ class Parts(unittest.TestCase):
         self.assertIn("-from:<@U9>", first[0]["filters"])
         self.assertFalse(any("U9" in json.dumps(x) for x in first[1:]))  # what a listed bot writes to the user is still read
 
+    def slack_check(self, texts, picked):
+        """One check with made-up results. `texts`: [(channel, thread, ts, from id, text)], `picked`: the numbers the model answers."""
+        def found(c, thread, ts, who, text):
+            url = f"https://team.slack.com/archives/{c}/p{ts.replace('.', '')}" + (f"?thread_ts={thread}&cid={c}" if thread != ts else "")
+            return f"### Result 1 of 9\nChannel: #{c.lower()} (ID: {c})\nFrom: {who}{' [BOT]' if who == 'UB' else ''} (ID: {who})\nMessage_ts: {ts}\nPermalink: [link]({url})\nText:\n" + "\n".join("> " + x for x in text.splitlines())
+        asked = []
+
+        def model(tool, prompt, *a):
+            asked.append(prompt)
+            return "\n".join(json.dumps({"n": n, "who": "x", "ask": ask}) for n, ask in picked.items())
+        with mock.patch.object(slack, "turn", lambda *a: []), mock.patch.object(slack, "pages", lambda *a: ([(["\n".join(found(*x) for x in texts)], True)], "UME")), mock.patch.object(slack.agents, "text", model):
+            return slack.check(), asked
+
+    def test_slack_requests_carry_their_pr_and_do_not_flood(self):
+        slack.FILE.unlink(missing_ok=True)
+        t = int(time.time()) - 5000
+        at = lambda n: f"{t + n}.000100"
+        rows, asked = self.slack_check([
+            ("C1", at(0), at(0), "UB", "New PR <https://git.example/team/shop/pull/12|Add a cart>"),
+            ("C1", at(0), at(1), "U2", "<@UME> please review"), ("C1", at(0), at(2), "U2", "<@UME> a review today?"),
+            ("C1", at(3), at(3), "U3", "<!here> review https://git.example/team/shop/-/merge_requests/7 please"),
+            ("C1", at(4), at(4), "U3", "PR <https://git.example/team/shop/pull/8>"), ("C1", at(4), at(5), "U3", "who can review?")],
+            {1: "asks for a review", 2: "asks for a review today", 3: "asks for a review", 5: "asks who can review"})
+        self.assertEqual(len(asked), 1)  # no further call for the parents
+        self.assertIn('(about: shop#12, "New PR Add a cart")', asked[0])
+        ask, quiet = rows[f"slack:C1:{at(0).replace('.', '')}"], rows["slack:C1:all"]
+        self.assertEqual(len(rows), 2)
+        self.assertEqual((ask["kind"], ask["title"], ask["refs"][0]["url"]), ("ask", "U2: asks for a review today (shop#12)", "https://git.example/team/shop/pull/12"))
+        self.assertEqual((quiet["kind"], [x["name"] for x in quiet["refs"]]), ("choice", ["U3: asks for a review (shop#7)", "U3: asks who can review (shop#8)"]))
+
+        b = object.__new__(board.Github)
+        give = lambda rows: b.tell([{**{k: v for k, v in x.items() if k != "sig"}, "size": "small"} for x in rows.values()])
+        read = lambda k: json.loads((board.SD / f"{k}.json").read_text())
+        inbox = lambda: [i["ref"] for e in board.load(board.SD / "news.json").get("inbox", []) for i in e.get("items", []) if i["ref"].startswith("slack-C1")]
+        give(rows)
+        self.assertEqual(inbox(), [ask["ref"]])  # the quiet line wakes nobody
+        self.assertEqual((read("slack-C1-all")["stage"], len(read("slack-C1-all")["refs"])), ("candidate", 2))
+        board.finish("slack-C1-all", "Done")
+        board.finish(ask["ref"], "Done")
+        rows, asked = self.slack_check([("C1", at(0), at(9), "U2", "<@UME> now?"), ("C1", at(4), at(10), "U3", "anyone?"), ("C1", at(11), at(11), "U4", "<!here> help")],
+                                       {0: "asks again", 1: "asks again", 2: "needs help"})
+        self.assertIn("shop#12", asked[0])  # the parent is remembered from the check before
+        give({k: rows[k] for k in ("slack:C1:all", f"slack:C1:{at(0).replace('.', '')}")})
+        self.assertEqual((read(ask["ref"])["stage"], read(ask["ref"])["title"]), ("action", "U2: asks again (shop#12)"))
+        self.assertEqual([x["name"] for x in read("slack-C1-all")["refs"]], ["U3: asks again (shop#8)", "U4: needs help (#c1)"])  # only what is new
+        with board.locked(ask["ref"]) as s:
+            s.update(stage="done", turn="done", skipped=True)
+        give(rows)
+        self.assertEqual(read(ask["ref"])["stage"], "done")
+
     def test_nothing_talks_to_an_unlisted_place(self):
         """A new network call in the core must also be written in board.talks()."""
         found = {f.name for f in CORE.glob("*.py") if any(w in f.read_text(encoding="utf-8") for w in ("urlopen", "http.client", "import requests", "socket.", "smtplib"))}

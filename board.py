@@ -135,6 +135,8 @@ def load(path):
 def key_for(x):
     """The page key of a row from a source. The same row always gets the same key, and two rows never share one."""
     key = re.sub(r"[^A-Za-z0-9_.-]", "-", x["ref"].split("/")[-1]).strip("-.")[:60]
+    if x.get("again"):  # the same thread or channel, with a newer message
+        return key
     mark = hashlib.sha1(f"{x['ref']}{x['url']}".encode()).hexdigest()[:6]
     if not KEY_RE.match(key) or not re.search(r"[A-Za-z0-9]{2}", key):
         return f"new-{mark}"
@@ -211,7 +213,27 @@ def unfit(c):
 
 
 def files(x):
-    return {"refs": [{"name": Path(x["path"]).name, "path": x["path"]}]} if x.get("path") else {}
+    refs = [*([{"name": Path(x["path"]).name, "path": x["path"]}] if x.get("path") else []), *x.get("refs", [])]
+    return {**({"refs": refs} if refs else {}), **({"digest": max((r["ts"] for r in x["refs"]), key=float)} if x.get("again") and x["kind"] == "choice" and x.get("refs") else {})}
+
+
+def again(c, x):
+    """A newer message for an item that is there: it shows the news, and comes back when it was finished."""
+    quiet, open_ = x["kind"] == "choice", c.get("stage") in ("action", "candidate")
+    seen = c.get("digest", "0") if quiet else "0"
+    new = [r for r in x.get("refs", []) if float(r.get("ts", 1)) > float(seen)]
+    if c.get("stage") == "done":
+        for k in ("skipped", "was", "closed_by", "later"):
+            c.pop(k, None)
+        c.update(files({**x, "refs": new}), stage="candidate" if quiet else "action", turn="you")
+        open_ = True
+    else:
+        taken = {r.get("thread") or r.get("url") for r in new}
+        c["refs"] = [*(r for r in c.get("refs", []) if (r.get("thread") or r.get("url")) not in taken), *new]
+    if quiet:
+        c["digest"] = max([seen, *(r["ts"] for r in new)], key=float)
+    if open_:
+        c.update(title=x["title"], url=x["url"], action=x["title"][:90])
 
 
 def merge(old, new):
@@ -558,7 +580,7 @@ class Github:
     def tell(self, new):
         """Pass only news to `wait`, one batch per check, so the agent is woken once. What the user skipped is no news."""
         gone = skipped()
-        new = [x for x in new if not {x["ref"], x.get("url"), key_for(x)} & gone]
+        new = [x for x in new if x.get("again") and x["kind"] == "choice" or not {x["ref"], x.get("url"), key_for(x)} & gone]
         waits = [i for e in load(SD / "news.json").get("inbox", []) if e["seq"] > load(SD / "news.json").get("seen", 0) for i in e.get("items", [])]
         waiting = sum(i.get("stage") in ("code", "test", "review") and i.get("turn") == "you" for i in map(load, SD.glob("*.json")))
         hold = f"{waiting} things already wait for the user's review" if waiting >= config.setting("review_limit") else ""
@@ -567,7 +589,10 @@ class Github:
             key = x["key"] = home.get(x["ref"]) or key_for(x)
             for k in {key, x["ref"]}:
                 snooze(k, None)
-            if x["kind"] in ("issue", "ask", "choice") and not (SD / f"{key}.json").exists():
+            if x.get("again") and (SD / f"{key}.json").exists():
+                with locked(key) as s:
+                    again(s, x)
+            elif x["kind"] in ("issue", "ask", "choice") and not (SD / f"{key}.json").exists():
                 with locked(key) as s:
                     s.update(title=x["title"], url=x["url"], **files(x), **(
                         {"from": x["from"], "stage": "action", "turn": "you", "action": x["title"][:90]} if x["kind"] == "ask" else

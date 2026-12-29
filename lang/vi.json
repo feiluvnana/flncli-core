@@ -621,5 +621,9 @@
 "Put it back": "Đã đưa trở lại",
 "Not counted as done": "Không tính là đã xong",
 "Close or skip a task": "Đóng hoặc bỏ qua một việc",
-"Skipped for good. To undo it, open it under Skipped and press Put back.": "Đã bỏ qua hẳn. Muốn hoàn tác, mở nó trong Đã bỏ qua rồi bấm Đưa trở lại."
+"Skipped for good. To undo it, open it under Skipped and press Put back.": "Đã bỏ qua hẳn. Muốn hoàn tác, mở nó trong Đã bỏ qua rồi bấm Đưa trở lại.",
+"I read them": "Tôi đã đọc",
+"What was asked, newest first": "Những gì được hỏi, mới nhất trước",
+"Nobody asked you by name. Take one if you want it": "Không ai gọi đích danh bạn. Muốn thì nhận một việc",
+"Requests to everyone in {0}": "Yêu cầu chung trong {0}"
 }

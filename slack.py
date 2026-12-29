@@ -4,6 +4,7 @@
 - `at` in slack.json is how far everything was read. The next check starts there, however long the computer was off
 - The small model then sees only the new lines, and answers with their numbers, so it cannot invent a link
 - A check that stops half way keeps what it read, goes on a minute later (MORE times a day, then at the normal pace), and says so on the page
+- A request aimed at the user is one item for each thread. Requests to a whole channel are one quiet line for each channel
 - `slack_bots` in flncli.json: ids of bots that flood channels. They are left out of the channel search, which makes it many times cheaper.
   What they write to the user is still read: private chats and mentions are searched on their own
 """
@@ -27,6 +28,8 @@ KEEP = 4 * 86400  # how long a request stays in the list, and how far back the f
 OVERLAP = 600  # Slack's search can be some minutes behind
 BATCH = 24000  # characters for one question to the model
 MORE = 12  # checks a day which start at once because the one before did not reach the end
+LINK = re.compile(r"https://[^\s<>|/]+/(?:[^\s<>|/]+/)*?([^\s<>|/]+)/(?:-/)?(?:pull|pulls|issues|merge_requests|pull-requests)/(\d+)")
+AIMED = {"direct", "to you", "your group", "your thread"}
 due = {"at": 0.0}
 note = ""  # what the page must say about the last check
 
@@ -43,7 +46,7 @@ Pick the messages where a person wants something from the user, or from everyone
 A message that is addressed to somebody else by name, or to "another group", is not for the user, unless the user is named too. That is also so in "your thread".
 Drop thanks, greetings, plain reports, daily notes, cc only, news for everyone that asks for nothing, and people who say that they come late, are away or are back. Drop what YOU answered later in the same thread or chat. For one thread keep only the newest request.
 Not sure and it is "to you" or "direct": keep it.
-Answer with JSON lines only: {{"n": number, "who": "name of the writer", "ask": "what they want and about what: name the PR, screen, file or topic, in {language}, under 25 words"}}. If there are none, answer NONE.
+Answer with JSON lines only: {{"n": number, "who": "name of the writer", "ask": "what they want and about what: name the PR, screen, file or topic (see \"about\"), in {language}, under 25 words"}}. If there are none, answer NONE.
 
 {lines}"""
 
@@ -131,12 +134,29 @@ def marks(m, me, groups, threads):
     return out
 
 
-def blocks(new, me, groups, threads):
+def links(text):
+    """The PRs and issues a message links to: [{name, url}]."""
+    return list({m[0]: {"name": f"{m[1]}#{m[2]}", "url": m[0]} for m in LINK.finditer(text)}.values())[:3]
+
+
+def heads(got, old):
+    """What each thread is about, from its first message. Also from bots, and kept for the replies of later checks."""
+    new = {f"{m['channel']}:{m['thread']}": {"text": " ".join(re.sub(r"<https?://[^\s|>]+\|?([^>]*)>|https?://\S+", r"\1", m["text"]).split())[:160], "links": links(m["text"])}
+           for m in got if m["ts"] == m["thread"] and not m["direct"]}
+    return dict([*{**old, **new}.items()][-400:])
+
+
+def about(m, tops):
+    """The first message of the thread, for a reply."""
+    return tops.get(f"{m['channel']}:{m['thread']}", {}) if m["ts"] != m["thread"] else {}
+
+
+def blocks(new, me, groups, threads, tops={}):
     """The new messages as numbered text for the model. What the user wrote is only shown next to messages of others."""
     talk = lambda m: m["channel"] if m["direct"] else f"{m['channel']}:{m['thread']}"
     named = lambda m, threads: set(marks(m, me, groups, threads)) - {"a group", "another group"}  # a bot naming some other group is not for the user
     open_ = {talk(m) for m in new if m["id"] != me and (not m["bot"] or named(m, []))}
-    out = []
+    out, told = [], {talk(m) for m in new if m["ts"] == m["thread"] and not m["bot"]}
     for n, m in enumerate(new):
         why = marks(m, me, groups, threads)
         if talk(m) not in open_ or m["bot"] and not named(m, threads):
@@ -144,11 +164,17 @@ def blocks(new, me, groups, threads):
         name = "YOU" if m["id"] == me else m["from"]
         text = re.sub(r"<([@#]|!subteam\^)\w+\|([^<>]*)>", r"@\2", m["text"])
         cut = text if len(text) <= 700 else f"{text[:500]} … {text[-180:]}"
+        names = [x["name"] for x in links(m["text"]) if x["url"] not in cut]
+        if (top := about(m, tops)) and talk(m) not in told:  # once for each thread, so a reply is never without its subject
+            told.add(talk(m))
+            names += [x["name"] for x in top["links"]] + [f'"{top["text"]}"']
+        cut += f" (about: {', '.join(names)})" if names else ""
         out.append((n, f"[{n}] {m['where'] or 'chat'} thread {m['thread']}{' (' + ', '.join(why) + ')' if why and name != 'YOU' else ''} {name}: {cut}"))
     return out
 
 
 def judge(new, lines, cwd):
+    """[(number of the message, "who: what they want")]"""
     found = []
     while lines:
         size, part = 0, []
@@ -166,7 +192,7 @@ def judge(new, lines, cwd):
             except ValueError:  # one badly quoted line must not hide the others
                 continue
             if d.get("n") in shown and d.get("ask"):
-                found.append((new[d["n"]]["url"], f"{new[d['n']]['from'] or d.get('who')}: {d['ask']}"))
+                found.append((d["n"], f"{new[d['n']]['from'] or d.get('who')}: {d['ask']}"))
     return found
 
 
@@ -177,6 +203,28 @@ def rows(pairs):
         if m:  # a link hidden in a message never gets on the page
             out[f"slack:{m[1]}:{m[2]}"] = {"kind": "ask", "from": "Slack", "ref": f"slack-{m[1]}-{m[2]}",
                                            "title": title[:200], "url": url, "sig": "new"}
+    return out
+
+
+def requests(new, picked, me, groups, threads, tops, old):
+    """One row for each thread that needs the user, and one quiet row for each channel with what was asked of everyone there."""
+    out = {}
+    for n, title in sorted(picked):
+        m = new[n]
+        if not rows([(m["url"], title)]):
+            continue
+        at, pr = f"{m['channel']}:{m['thread']}", links(m["text"]) or about(m, tops).get("links", [])
+        names = ", ".join(x["name"] for x in pr if not re.search(rf"#{x['name'].split('#')[1]}\b", title))
+        title = f"{title[:150]} ({names or m['where']})" if names or not pr and not m["direct"] else title[:200]
+        digits = (m["ts"] if m["direct"] and m["ts"] == m["thread"] else m["thread"]).replace(".", "")
+        key, quiet = f"slack:{m['channel']}:{digits}", f"slack:{m['channel']}:all"
+        row = {"from": "Slack", "url": m["url"], "sig": m["ts"], "again": True}
+        if AIMED & set(marks(m, me, groups, threads)) or key in out or key in old:
+            out[key] = {**row, "kind": "ask", "ref": f"slack-{m['channel']}-{digits}", "title": title, "refs": pr}
+        else:
+            before = [x for x in (out.get(quiet) or old.get(quiet) or {}).get("refs", []) if x["thread"] != at and float(m["ts"]) - float(x["ts"]) < KEEP]
+            out[quiet] = {**row, "kind": "choice", "ref": f"slack-{m['channel']}-all", "title": f"Requests to everyone in {m['where']}",
+                          "refs": [*before, {"name": title, "url": m["url"], "thread": at, "ts": m["ts"]}]}
     return out
 
 
@@ -230,14 +278,15 @@ def check(at=None):
     for m in new:
         m["mine"] = m["id"] == me
     threads = list(dict.fromkeys([*old.get("threads", []), *(f"{m['channel']}:{m['thread']}" for m in new if m["mine"])]))[-500:]
-    found = rows(judge(new, blocks(new, me, groups, threads), empty))
+    tops = heads(got.values(), old.get("heads", {}))
+    found = requests(new, judge(new, blocks(new, me, groups, threads, tops), empty), me, groups, threads, tops, old.get("rows", {}))
     found = {k: {**x, "since": start} for k, x in found.items()}
-    keep = {k: x for k, x in {**found, **old.get("rows", {})}.items() if start - x.get("since", start) < KEEP}
+    keep = {k: x for k, x in {**old.get("rows", {}), **found}.items() if start - x.get("since", start) < KEEP}
     until = max(until, since)
     recent = [k for k in {**dict.fromkeys(old.get("seen", [])), **got} if float(k.rsplit(":", 1)[1]) > until - 2 * OVERLAP]
     today, late = f"{datetime.date.today()}", until < start
     more = (old.get("more", [today, 0])[1] if old.get("more", [today])[0] == today else 0) + late
-    system.save(FILE, json.dumps({"at": until, "more": [today, more], "me": me, "seen": recent, "threads": threads, "rows": keep}, ensure_ascii=False))
+    system.save(FILE, json.dumps({"at": until, "more": [today, more], "me": me, "seen": recent, "threads": threads, "heads": tops, "rows": keep}, ensure_ascii=False))
     note = ""
     if late:
         note = f"Slack is read up to {datetime.datetime.fromtimestamp(until):%d/%m %H:%M}. The rest follows"
