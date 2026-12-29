@@ -149,7 +149,7 @@ The page, the icon and the notifications are in Vietnamese or English (Settings)
 | names you, comes in a private chat, or answers you in a thread you take part in | Your turn |
 | names one of your groups and nobody else | Your turn, marked "Team request", below the direct ones |
 | names one of your groups next to a person | the quiet line of the channel (you are only in copy) |
-| is for nobody or for others, but fits your work and is still free | Being checked. A helper decides with `flows/worth.md` whether it is worth doing; only then it is under Work you could pick up |
+| is for nobody or for others, but fits your work and is still free | Not judged yet. A helper decides with `flows/worth.md` whether it is worth doing; only then it is under Work you could pick up |
 | is for nobody or for others | the quiet line of the channel, which is not counted in Your turn |
 
 Every request shows the PR or issue it is about, with number and title. The link comes from the message, or else from the first message of its thread, which is often the post of a bot. When there is none, the item says so. A request whose PR is already approved, merged or closed is closed too, and so is work that somebody else took.

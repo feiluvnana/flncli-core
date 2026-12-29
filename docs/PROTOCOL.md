@@ -116,7 +116,7 @@ When you answer a message of the user with `board reply` and put no other `turn`
 | Later | it was decided to do it another time, also when it is held until somebody is back | `later` with the date |
 | News | worth knowing, nothing to do and nothing to answer. Never offered as work, never in the daily note | `fyi: true` with a `title` of one line and a `url`, or `stage: "done"` when it need not be kept |
 | Work you could pick up | it is worth doing and free, and the user may take it. At most five at once | `stage: "candidate"` with `worth` that says yes, at most 7 days old. Without a verdict only when people wait for an answer or it is the user's anyway (`mine: true`) |
-| Being checked | a find nobody has looked at, or that is not sure | `stage: "candidate"` without it. A `judge` event asks for it |
+| Not judged yet | a find nobody has looked at, or that is not sure | `stage: "candidate"` without it. A `judge` event asks for it |
 | Not worth doing | a helper looked, and the answer is no | `worth` with verdict `no` puts it there |
 
 An offer ("you could also set X") is not the user's turn: leave it out, or write it as a `todo` with `"optional": true`.
