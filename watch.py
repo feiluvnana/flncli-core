@@ -8,10 +8,12 @@ A row is {"kind", "from", "ref", "title", "url", "sig"}; it is news when its sig
 Kinds: issue (work for you), ask (a person asks you something), choice (offered, wakes nobody), note (an update), review, ci, conflict, or any
 word of your own. Only issue and ask put an item on the page by themselves.
 """
+import functools
 import json
 import shutil
 
 import config
+import loader
 import slack
 import system
 
@@ -39,9 +41,25 @@ def github(data):
 slack_rows = slack.rows  # for your own source: [(link, title), ...]
 
 
+def _by_id(read):
+    """A module gives a list of rows with an `id`, or the same {id: row} as your own source."""
+    @functools.wraps(read)
+    def rows():
+        got = read()
+        if not isinstance(got, list):
+            return got
+        ids = [x.get("id") if isinstance(x, dict) else None for x in got]
+        return {str(i or f"{n + 1} without id"): x if i else None for n, (i, x) in enumerate(zip(ids, got))}  # None is reported by `usable`
+    return rows
+
+
+def from_modules(force=False):
+    return {k: _by_id(f) for k, f in loader.sources(force).items()}
+
+
 def sources():
-    found = dict(config.sources())
-    if "slack" not in found and shutil.which("claude"):
+    found = {**from_modules(), **config.sources()}  # your own source wins over a module with its name
+    if "slack" not in found and shutil.which("claude") and loader.has("slack"):
         found["slack"] = slack.read
     return found
 

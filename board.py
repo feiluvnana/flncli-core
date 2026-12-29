@@ -484,14 +484,14 @@ class Github:
     def token_env(self):
         base = {k: v for k, v in os.environ.items() if k not in ("GH_TOKEN", "GITHUB_TOKEN")}
         run = lambda *a, **k: subprocess.run(["gh", *a], capture_output=True, text=True, timeout=30, **k)
-        ok = run("api", config.CFG.get("github_probe") or "user", "--jq", "length")
+        ok = run("api", config.given("github_probe", "") or "user", "--jq", "length")
         if ok.returncode == 0 and ok.stdout.strip() not in ("", "0"):
             return dict(os.environ)  # the normal login works, also one that comes from GH_TOKEN
         st = run("auth", "status", env=base)
         for name in dict.fromkeys(re.findall(r"account (\S+)", st.stdout + st.stderr)):
             t = run("auth", "token", "-u", name, env=base)
             env = {**base, "GH_TOKEN": t.stdout.strip()}
-            probe = config.CFG.get("github_probe")  # a path only the right account can read
+            probe = config.given("github_probe", "")  # a path only the right account can read
             ok = run("api", probe or "user", "--jq", "length", env=env)
             if ok.returncode == 0 and ok.stdout.strip() not in ("", "0"):
                 return env
@@ -500,6 +500,7 @@ class Github:
     def loop(self):
         while True:
             try:
+                config.reread()
                 loader.refresh()
                 self.round()
                 self.fails.pop("check", None)
@@ -586,6 +587,10 @@ class Github:
             self.sources = watch.sources()
             self.fails.pop("your sources", None)
             self.seen.pop("your sources", None)
+            keep = {*self.sources, "check", "your sources", "routines", *(["github", "GitHub"] if on else [])}
+            for old in (self.seen, self.fails, self.rows):  # what a source that is gone or off left behind
+                for name in [n for n in old if n not in keep]:
+                    old.pop(name, None)
         except Exception as e:  # a mistake in the user's own script
             self.failed("your sources", e)
         for name, read_source in self.sources.items():
@@ -597,6 +602,7 @@ class Github:
             watch.remember(name, rows)
         self.settle()
         self.calendar()
+        loader.each("tick", datetime.datetime.now())
         housekeeping()
         try:
             tidy.run()
@@ -1095,7 +1101,7 @@ def snapshot(gh):
     return {"items": items, "chat": {k: chat.get(k) for k in ("turn", "action", "updated", "running", "send", "question")}, "check": gh.running, "scan": progress.scan(load(SD / "news.json"), progress.took(BUSY), listening, busy),
             "flows": [{"id": k, "name": f["name"], "steps": f.get("steps"), "modes": f.get("modes") or []} for k, f in config.flows().items()], "listening": listening or busy, "busy": busy and not listening, "trouble": gh.trouble, "languages": config.setting("languages"), "settings": {k: config.setting(k) for k in config.SETTINGS},
             "agents": agents.installed(), "checks": {**{k: {} for k in gh.sources}, **gh.seen, **({"github": {"at": gh.at, "error": gh.error} if gh.error or gh.at else {}} if config.setting("github_on") else {})},
-            "modules": loader.listing(), "checklists": config.CFG.get("checklists", {}), "coming": routine.coming(), "project": str(config.ROOT), "learned": learned(), "lang": phrases(), "interface": config.setting("interface"), "interfaces": config.interfaces(), "locale": config.setting("interface"), "uses": list(stats.USES) if config.setting("usage_on") else [],
+            "modules": loader.listing(), "checklists": config.given("checklists", {}), "coming": routine.coming(), "project": str(config.ROOT), "learned": learned(), "lang": phrases(), "interface": config.setting("interface"), "interfaces": config.interfaces(), "locale": config.setting("interface"), "uses": list(stats.USES) if config.setting("usage_on") else [],
             "asked": asked, "github_at": gh.at, "github_error": gh.error}
 
 
@@ -1199,6 +1205,8 @@ def handler(port, token, gh, owner):
                 return self.send(400, json.dumps({"error": "too long"}))
             try:
                 b = json.loads(self.rfile.read(size))
+                if b.get("type") in ("restart", "stop", "assistant", "module") and not self.own_page():
+                    return self.send(403, json.dumps({"error": "only this page can do it"}))
                 if b.get("type") == "settings":
                     config.save(b["values"])
                     gh.wake.set()
@@ -1213,8 +1221,6 @@ def handler(port, token, gh, owner):
                 if b.get("type") == "clear_usage":
                     stats.clear_used()
                     return self.send(200, "{}")
-                if b.get("type") in ("restart", "stop", "assistant", "module") and not self.own_page():
-                    return self.send(403, json.dumps({"error": "only this page can do it"}))
                 if b.get("type") == "assistant":
                     system.terminal(system.launcher(config.ROOT))
                     return self.send(200, "{}")
@@ -1415,7 +1421,10 @@ def talks():
     out += [[n, "the AI service of this agent gets what the chat and its jobs contain"] for n, ok in agents.installed().items() if ok]
     if config.setting("slack_on") and shutil.which("claude"):
         out.append(["Slack", "through your claude.ai connection. Search only"])
-    out += [[urllib.parse.urlsplit(w["rss"]).netloc, "your feed. Read only"] for w in config.CFG.get("watch", []) if w.get("rss")]
+    out += [[urllib.parse.urlsplit(w["rss"]).netloc, "your feed. Read only"] for w in (config.given("watch", []) if loader.has("feeds") else []) if w.get("rss")]
+    for name, rows in loader.data("talks").items():
+        if name != "feeds" or loader.modules()[name]["own"]:  # the real addresses are above
+            out += [x for x in rows if x not in out]
     if config.CFG.get("sources") or config.CFG.get("commands"):
         out.append(["Your own scripts", "whatever you wrote in them. flncli cannot check this"])
     return out
@@ -1436,7 +1445,7 @@ def about():
     return {"version": f"{system.VERSION} ({git})" if git else system.VERSION, "core": str(HERE.parent), "home": str(config.ROOT), "work": str(config.WORK), "state": str(SD),
             "flows": [{"id": k, "name": f["name"], "about": first_line(f), "from": f.get("file") or f"skill {f['skill']}", "modes": modes(f)}
                       for k, f in config.flows().items()],
-            "sources": [{"name": k, "about": (f.__doc__ or "").strip().split("\n")[0]} for k, f in config.sources().items()],
+            "sources": [{"name": k, "about": (f.__doc__ or "").strip().split("\n")[0]} for k, f in {**watch.from_modules(), **config.sources()}.items()],
             "reader": bool(config.reader()), "talks": talks(), "commands": {k: " ".join(v) for k, v in config.CFG.get("commands", {}).items()},
             "agents": [{"name": n, "ok": ok, "models": agents.ALL[n]["models"]} for n, ok in agents.installed().items()],
             "routines": [{"at": x.get("at", ""), "title": x.get("title", "")} for x in config.CFG.get("routines", [])], "help": ast.get_docstring(ast.parse(HERE.with_name("flncli.py").read_text()))}
@@ -1471,8 +1480,8 @@ def say(text, words):
 
 def version():
     """Changes when the program or the setup changed, so an old page is replaced at the next start."""
-    h = hashlib.sha1(json.dumps({k: v for k, v in config.CFG.items() if k != "settings"}, sort_keys=True).encode())
-    for f in [*sorted(HERE.parent.glob("*.py")), HERE.with_name("agents.json"), config.ROOT / str(config.CFG.get("sources", "-"))]:
+    h = hashlib.sha1(json.dumps({k: v for k, v in config.CFG.items() if k not in ("settings", "modules")}, sort_keys=True).encode())  # a switch on the page must not replace it: what the user allowed is only in its memory
+    for f in [*sorted(HERE.parent.glob("*.py")), *(f for x in ("*.py", "module.json") for f in sorted((HERE.parent / "modules").rglob(x))), HERE.with_name("agents.json"), config.ROOT / str(config.CFG.get("sources", "-"))]:
         if f.is_file():
             h.update(f.read_bytes())
     return h.hexdigest()[:12]

@@ -51,6 +51,7 @@ Only `title` and `about` are required. An unknown key is an error, so a typing m
 | `settings` | See below |
 | `seconds` | Another time limit for a hook, such as `{"read": 300}`. 600 at most |
 | `sends`, `tab`, `steps`, `kinds`, `uses`, `flows` | Data for the core: see MODULES.md. `view` of a step is `text`, `changes`, `try`, `findings`, `questions` or `send` |
+| `always` | `true`: it cannot be turned off. Counts only for a module of this repository |
 | `on_was` | The old key that turned it on, such as `settings.github_on` |
 
 ## Settings
@@ -67,7 +68,7 @@ Each has `type`, `label` and `default`. It may have `help` (one line under the l
 | `dates` | `2030-01-31` or `2030-01-31..2030-02-02` | |
 | `json` | A list or an object, always `file_only` | |
 
-- Read one with `loader.setting("tracker.projects")`. Read it when you need it, not at import: it can change without a restart
+- Read one with `loader.setting("tracker.projects")`. Read it when you need it, not at import: it can change without a restart. An edit of `modules` in `flncli.json` by hand counts from the next round, about a minute later
 - The value comes from `modules.<name>` in `flncli.json`, else from the old key in `was`, else it is the default. A wrong value gives the default and a line in `flncli check`
 - A module with `read` gets the setting `every` by itself: seconds between two checks, 60 to 14400
 
@@ -77,7 +78,7 @@ A hook is a function at the top level of `module.py`: a plain `def` at the start
 
 | Hook | Returns | Seconds |
 |---|---|---|
-| `read()` | Rows for the list: `[{"id", "title", "url", …}]`, as in `sources.py`. `None` = did not look | 120 |
+| `read()` | Rows for the list: `[{"id", "kind", "from", "ref", "title", "url", "sig"}]`, all texts and all needed. `sig` changes when there is news; the kinds are in `watch.py`. `{id: row}` also works. `None` = did not look | 120 |
 | `read_url(url)` | One row for a link the user pasted, or `None` if it is not yours | 60 |
 | `settle(refs)` | `{ref: "merged" or "closed"}` for what is finished elsewhere | 120 |
 | `page()` | Data for its page | 10 |
@@ -88,7 +89,7 @@ A hook is a function at the top level of `module.py`: a plain `def` at the start
 | `tidy()` | What it cleaned of its own data | 120 |
 | `signals()` | Counts for `improve`. No texts of items | 30 |
 | `check()` | Lines for `flncli check`: `[(ok, text)]` | 60 |
-| `command(args)` | Runs `flncli <name> …` in the terminal and may print | none |
+| `command(args)` | Runs `flncli <name> …` in the terminal and may print. A command of the core or a flow with that name comes first | none |
 | `working(now)` | Only `hours`: is it working time? `now` can be a date, which asks about the whole day | 5 |
 | `quiet(now)` | Only `notify`: must notifications wait? | 5 |
 
@@ -101,6 +102,7 @@ A hook is a function at the top level of `module.py`: a plain `def` at the start
 
 `import loader` gives `setting(path)`, `secret(name)`, `working(when)` and `quiet(when)`. Also free to use: `config.ROOT`, `config.STATE`, `system.save`, `system.lock`, `system.program`. Keep data in `config.STATE / "<name>"`.
 
+- The words of `prompt.md` stand at the end of the part "Work" of the role, so write bullets without a heading
 - Never import `board` or another module. Ask the core, or use `needs`
 - `loader.secret` works in the thread that runs the hook. Read it first, then start your own threads
 - Send nothing by yourself. Anything that leaves the computer in the user's name is a draft in the `send` view and waits for the user's yes
@@ -110,6 +112,7 @@ A hook is a function at the top level of `module.py`: a plain `def` at the start
 
 - Off: `module.py` is not imported, and the module has no hook, prompt, button or command. Its settings and data stay
 - Your own module is off until you turn it on, whatever its `module.json` says
+- Your own `github` or `slack` with a `read` hook also stops the built-in reader. A source with the same name in `sources.py` wins over a module
 - With the name of a built-in one, yours replaces it completely. Then `"on": true` is not enough, because that was your yes to the other code: write `"on": "own"`
 - Your own module runs in its own process for every hook except `command`, so nothing stays in memory between two calls. Keep what you need in `config.STATE / "<name>"`
 - This separation protects the approvals and the page from mistakes. It is not a sandbox: the code runs with your rights. Read a module before you turn it on
@@ -123,6 +126,7 @@ A hook is a function at the top level of `module.py`: a plain `def` at the start
 | `sources()` | The `read` hooks, in the form of `config.sources()` |
 | `each(hook, *args)` | `{module: answer}` of all that are on. Failures are in `loader.errors` |
 | `call(name, hook, *args)` | One module. Raises `RuntimeError` |
+| `has(name)` | For code of a module that is still in the core: is it on? Yes when the folder is missing or broken |
 | `working(when)`, `quiet(when)` | One answer for everybody. Without the module, or when it fails, both are yes |
 | `data(key)`, `flows()`, `prompt()`, `words(language)` | What the modules add. Only those that are on, except `words` |
 | `listing()`, `save(name, values)` | The settings pages |

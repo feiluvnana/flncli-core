@@ -76,6 +76,22 @@ It runs every minute, so keep it fast and read only. After two minutes without a
 
 `at`: `daily`, `weekdays`, `mon,thu`, `first workday`, `last workday`, `day 25`, a date, or `thu every 2 weeks from 2030-01-10`, then an optional time. `within` is the number of hours after which it is no longer useful. `note: true` shows the daily note in the task. `show` only lists it under "Coming up". `to: "assistant"` starts that mode. `daily` is the form of the note on the Today page; an empty heading leaves that part out. `group` and `sub` are the forms of a heading (`daily_group`) and of the lines below it, and `"only_written": true` lists only items that have a `daily` line.
 
+## Settings of a module
+
+Each part is a module with a switch on the Modules page. Its settings are under `modules` in `flncli.json`. The old keys still work; when both are there, the new place wins:
+
+| Old key | New place |
+|---|---|
+| `"watch": […]` | `"modules": {"feeds": {"places": […]}}` |
+| `"daily": {…}` | `"modules": {"daily": {"form": {…}}}` |
+| `"checklists"`, `"text_rules"` | `checklists` and `text_rules` in `"modules": {"work": {…}}` |
+| `"memory"` | `places` in `"modules": {"memory": {…}}` |
+| `"slack_groups"`, `"slack_named_only"`, `"slack_bots"` | `groups`, `named_only` and `bots` in `"modules": {"slack": {…}}` |
+| `"github_probe"` | `probe` in `"modules": {"github": {…}}` |
+| `"tidy": false`, `"improve": false` | `"modules": {"tidy": {"on": false}, "improve": {"on": false}}` |
+
+To write a module of your own: [MODULE-API.md](MODULE-API.md).
+
 ## Lessons and limits
 
 `"lessons": "lessons.md"` names a file with one section for each lesson. A line `when: **/login/**, showDialog` says when it fits: a changed file, or a word in the added lines. `pre` and the page show only those.

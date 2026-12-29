@@ -255,13 +255,14 @@ No data may be lost, and an old setup must work without a change by hand.
 | `settings.interface`, `settings.languages` | `language.page`, `language.languages` |
 | `settings.agent`, `settings.assistant_model`, `agents` | `assistant.*` |
 | `settings.slack_from`, `settings.slack_to`, `days_off`, `routines` | `hours.*` |
-| `settings.notify`, `quiet_from`, `quiet_to`, `nudge_days`, `follow_up` | `notify.*` |
+| `settings.notify`, `quiet_from`, `quiet_to` | `notify.*` |
+| `settings.nudge_days`, `review_limit`, `checklists`, `text_rules` | `work.*`. Reminders on the page also come with notifications off |
 | `settings.usage_on` | `usage.on` |
 | `settings.github_on`, `review_days`, `github_probe`, `reminder` | `github.*` |
-| `settings.slack_on`, `slack_minutes`, `slack_groups`, `slack_bots` | `slack.*` (`minutes` becomes `every`, in seconds) |
+| `settings.slack_on`, `slack_minutes`, `slack_groups`, `slack_bots` | `slack.*` (`slack_minutes` is `slack.minutes`) |
 | `settings.check_seconds` | `every` of github and feeds |
 | `watch` | `feeds.places` |
-| `settings.review_limit`, `work_dir`, `checklists`, `text_rules`, `lessons`, `flows.work` | `work.*` |
+| `work_dir`, `lessons`, `flows.work` | `work.*` |
 | `daily` | `daily.*` |
 | `tidy`, `improve` set to `false` | `tidy.on`, `improve.on` |
 | `commands`, other `flows`, `sources.py` | Stay. Shown as "My scripts" |

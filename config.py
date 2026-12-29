@@ -109,14 +109,65 @@ DEFAULTS = {"agent": "claude", "assistant_model": "normal", "languages": ["Vietn
             "nudge_days": 3, "review_days": 1, "review_limit": 3, "quiet_from": 21, "quiet_to": 8}
 
 
+# Where a key of 1.0.0 is now, when that module is there. Without its folder, or with a broken one, the old key counts as before
+MOVED = {"github_on": "github.on", "review_days": "github.review_days", "github_probe": "github.probe", "slack_on": "slack.on", "slack_minutes": "slack.minutes",
+         "slack_groups": "slack.groups", "slack_named_only": "slack.named_only", "slack_bots": "slack.bots", "watch": "feeds.places",
+         "notify": "notify.on", "quiet_from": "notify.quiet_from", "quiet_to": "notify.quiet_to", "usage_on": "usage.on", "review_limit": "work.review_limit",
+         "nudge_days": "work.nudge_days", "checklists": "work.checklists", "text_rules": "work.text_rules", "daily": "daily.form", "memory": "memory.places"}
+
+
+def _moved(key):
+    """(module, its key), or None when the old key counts."""
+    import loader  # it imports this file
+    name, _, k = MOVED.get(key, "").partition(".")
+    m = loader.modules().get(name)
+    return (name, k) if m and not m.get("error") and (k == "on" or k in m["settings"]) else None
+
+
 def setting(name):
+    if at := _moved(name):
+        import loader
+        m = loader.modules()[at[0]]
+        if at[1] != "on":
+            return loader.setting(".".join(at))
+        return loader.on(at[0]) and not (m["own"] and "read" in m["hooks"])  # a module of yours that reads GitHub or Slack itself replaces the built-in reader
     return CFG.get("settings", {}).get(name, DEFAULTS[name])
+
+
+def given(key, default):
+    """What only flncli.json can say, such as `watch` or `daily`: from its module, else from the old key."""
+    if at := _moved(key):
+        import loader
+        return loader.setting(".".join(at))
+    return CFG.get(key, default)
+
+
+def reread():
+    """The settings as they are in the file now, so an edit by hand needs no restart. A file that cannot be read changes nothing."""
+    STATE.mkdir(parents=True, exist_ok=True)
+    with system.lock(STATE / ".settings.lock"):
+        try:
+            cfg = json.loads((ROOT / NAME).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return
+        for k in ("settings", "modules"):
+            if isinstance(cfg, dict) and isinstance(cfg.get(k, {}), dict):
+                CFG[k] = cfg.get(k, {})
 
 
 def save(new):
     if not new or set(new) - set(SETTINGS):
         raise ValueError("unknown setting")
     good = {k: SETTINGS[k](v) for k, v in new.items()}
+    moved = {}
+    for k, at in [(k, at) for k in good if (at := _moved(k))]:
+        moved.setdefault(at[0], {})[at[1]] = good.pop(k)
+    if moved:
+        import loader
+        for name, values in moved.items():  # before the lock below: it takes the same one
+            loader.save(name, values)
+    if not good:
+        return
     path = ROOT / NAME
     STATE.mkdir(parents=True, exist_ok=True)
     with system.lock(STATE / ".settings.lock"):  # two changes at the same moment must both survive
@@ -128,8 +179,9 @@ def save(new):
 
 
 def flows():
-    """Your flows on top of the built-in ones. A flow is a skill or a file with instructions, plus a tab on the page."""
-    out = {"work": {"name": "Work", "file": str(HOME / "flows" / "work.md")}}
+    """Your flows on top of those of the modules and the built-in one. A flow is a skill or a file with instructions, plus a tab on the page."""
+    import loader
+    out = {"work": {"name": "Work", "file": str(HOME / "flows" / "work.md")}, **loader.flows()}
     for k, v in CFG.get("flows", {}).items():
         if k == "practice":  # a setup from before 1.0.1. Questions are part of a task now
             continue
@@ -167,5 +219,6 @@ def reader():
 
 def sources():
     """Your own sources: {name: function}. A function returns {id: row}, or None when it has nothing to read now."""
+    import loader
     import ready
-    return {**ready.sources(), **getattr(_project(), "SOURCES", {})}
+    return {**(ready.sources() if loader.has("feeds") else {}), **getattr(_project(), "SOURCES", {})}

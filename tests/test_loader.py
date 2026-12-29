@@ -11,9 +11,14 @@ import time
 import unittest
 from pathlib import Path
 
+from unittest import mock
+
 import home
+import board
 import config
+import flncli
 import loader
+import watch
 
 REAL = home.CORE / "modules"
 HAS_LINKS = hasattr(os, "symlink") and os.name != "nt"
@@ -275,6 +280,156 @@ class Safety(Case):
             with self.assertRaisesRegex(RuntimeError, "no answer after 1 s"):
                 loader.call("mine", "tidy")
             self.assertNotIn("flncli_module_mine", sys.modules)
+
+
+ROW = {"kind": "note", "from": "Demo", "ref": "D-1", "title": "One", "url": "https://example.com/1", "sig": "a"}
+
+
+class Core(Case):
+    """What the core does with a module: the old keys, sources, flows, commands, the role."""
+    OLD = {"settings": {"github_on": False, "review_days": 5, "notify": False, "quiet_from": 20, "quiet_to": 6, "nudge_days": 0}, "github_probe": "repos/a/b", "watch": [{"folder": "in"}]}
+
+    def setUp(self):
+        super().setUp()
+        p = mock.patch.object(config, "ROOT", self.tmp)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def parts(self):
+        n = lambda low, high, default, was: {"type": "number", "label": "N", "min": low, "max": high, "default": default, "was": was}
+        self.module("github", on=True, on_was="settings.github_on", settings={"review_days": n(0, 60, 1, "settings.review_days"), "probe": {"type": "text", "label": "P", "default": "", "file_only": True, "was": "github_probe"}})
+        self.module("notify", on=True, on_was="settings.notify", settings={"quiet_from": n(0, 24, 21, "settings.quiet_from"), "quiet_to": n(0, 24, 8, "settings.quiet_to")})
+        self.module("work", on=True, always=True, settings={"nudge_days": n(0, 60, 3, "settings.nudge_days")})
+        self.module("feeds", on=True, settings={"places": {"type": "json", "label": "P", "default": [], "was": "watch"}})
+
+    def values(self):
+        return {k: config.setting(k) for k in config.SETTINGS}, config.given("github_probe", ""), config.given("watch", [])
+
+    def test_old_keys_give_the_same_with_and_without_the_modules(self):
+        for cfg in (self.OLD, {}):
+            self.config(cfg)
+            text = loader.FILE.read_text(encoding="utf-8")
+            before = self.values()
+            self.parts()
+            self.assertEqual(self.values(), before)
+            self.assertEqual(loader.FILE.read_text(encoding="utf-8"), text)
+            shutil.rmtree(loader.CORE)
+            loader.CORE.mkdir()
+            loader.refresh()
+        self.assertEqual(before[0], {**config.DEFAULTS, "interface": config.setting("interface")})
+
+    def test_a_saved_setting_goes_to_its_module_and_wins(self):
+        self.config({"settings": {"github_on": True, "review_days": 5}})
+        config.save({"review_days": 7})
+        self.assertEqual(config.CFG, {"settings": {"github_on": True, "review_days": 7}})  # no module, so as before
+        self.parts()
+        config.save({"github_on": False, "review_days": 9, "check_seconds": 90})
+        self.assertEqual(json.loads(loader.FILE.read_text(encoding="utf-8")), {"settings": {"github_on": True, "review_days": 7, "check_seconds": 90}, "modules": {"github": {"on": False, "review_days": 9}}})
+        self.assertEqual([config.setting(k) for k in ("github_on", "review_days", "check_seconds")], [False, 9, 90])
+        for bad in ({"review_days": 61}, {"review_days": 2, "check_seconds": 1}):
+            with self.assertRaises(ValueError):
+                config.save(bad)
+        self.assertEqual(config.setting("review_days"), 9)
+
+    def test_a_broken_module_or_your_own_one_does_not_break_the_page(self):
+        self.config({"settings": {"github_on": True, "review_days": 5}})
+        self.module("github", colour=1)
+        self.assertEqual((config.setting("github_on"), config.setting("review_days"), loader.has("github")), (True, 5, True))
+        self.module("github", "def read():\n    return []\n", own=True)
+        self.config({**config.CFG, "modules": {"github": {"on": "own"}}})
+        self.assertEqual((loader.on("github"), config.setting("github_on"), config.setting("review_days")), (True, False, 5))  # yours reads it, so the core does not
+
+    def test_always(self):
+        self.parts()
+        self.config({"modules": {"work": {"on": False}}})
+        self.assertTrue(loader.on("work"))
+        with self.assertRaisesRegex(ValueError, "always on"):
+            loader.save("work", {"on": False})
+        self.assertEqual({x["name"]: x["always"] for x in loader.listing()}, {"feeds": False, "github": False, "notify": False, "work": True})
+        self.module("mine", own=True, always=True)  # your own code never runs without your yes
+        self.assertFalse(loader.on("mine"))
+
+    def test_an_edit_by_hand_needs_no_restart(self):
+        self.parts()
+        loader.FILE.write_text(json.dumps({"flows": {"x": {}}, "modules": {"github": {"review_days": 4}}}), encoding="utf-8")
+        config.reread()
+        self.assertEqual((config.setting("review_days"), config.CFG.get("flows")), (4, None))
+        loader.FILE.write_text("{ half", encoding="utf-8")
+        config.reread()
+        self.assertEqual(config.setting("review_days"), 4)
+
+    def test_rows_of_a_module_reach_the_page_and_go_with_it(self):
+        self.module("demo", f"def read():\n    return [{ {**ROW, 'id': 'one'} !r}, {ROW!r}]\ndef tick(now):\n    open({str(self.tmp / 'tick')!r}, 'w').close()\n", on=True, talks=[["demo.example", "Reads"]])
+        shutil.copytree(REAL / "hours", loader.CORE / "hours", ignore=shutil.ignore_patterns("__pycache__"))
+        loader.refresh()
+        gh = board.Github()
+        with mock.patch("shutil.which", return_value=None):
+            gh.round()
+            self.assertEqual(list(gh.rows["demo"]), ["one"])
+            self.assertIn("1 rows left out. row 2 without id", gh.seen["demo"]["error"])
+            self.assertIn("demo", board.snapshot(gh)["checks"])
+            self.assertTrue((self.tmp / "tick").exists())
+            self.assertIn(["demo.example", "Reads"], board.talks())
+            self.assertIn("demo", [x["name"] for x in board.about()["sources"]])
+            gh.fails["demo"] = 3
+            loader.save("demo", {"on": False})
+            gh.round()
+        self.assertNotIn("demo", {**gh.rows, **gh.seen, **gh.fails, **board.snapshot(gh)["checks"]})
+        self.assertNotIn(["demo.example", "Reads"], board.talks())
+
+    def test_a_source_of_yours_wins_over_a_module_of_that_name(self):
+        self.module("tickets", "def read():\n    return []\n", on=True)
+        mine = lambda: {}
+        with mock.patch.object(config, "sources", return_value={"tickets": mine}):
+            self.assertIs(watch.sources()["tickets"], mine)
+
+    def test_a_switch_does_not_change_the_version(self):
+        self.parts()
+        before = board.version()
+        loader.save("github", {"on": True, "review_days": 3})
+        self.assertEqual(board.version(), before)
+        self.config({**config.CFG, "work_dir": "other"})
+        self.assertNotEqual(board.version(), before)
+
+    def start(self, *args):
+        """(the role of the assistant, what was printed) for one `flncli ...`."""
+        role = []
+        with mock.patch("agents.pick", return_value="claude"), mock.patch("agents.command", side_effect=lambda *a, **k: role.extend(a) or sys.exit(0)), \
+                mock.patch("flncli.open_page"), mock.patch.object(sys, "argv", ["flncli", *args]):
+            try:
+                flncli.main()
+            except SystemExit as e:
+                role.append(str(e))
+        return next((x for x in role if "## Spend few tokens" in str(x)), role[-1] if role else "")
+
+    def test_a_flow_a_command_and_words_for_the_role(self):
+        folder = self.module("demo", f"def command(args):\n    open({str(self.tmp / 'ran')!r}, 'w').write(' '.join(args))\n", flows={"learn": {"file": "learn.md"}})
+        (folder / "learn.md").write_text("Learn", encoding="utf-8")
+        (folder / "prompt.md").write_text("- Say demo", encoding="utf-8")
+        loader.refresh()
+        self.assertIn("Unknown: demo", self.start("demo", "a"))
+        self.assertNotIn("learn", config.flows())
+        plain = self.start()
+        self.assertNotIn("Say demo", plain)
+        loader.save("demo", {"on": True})
+        self.start("demo", "a", "b")
+        self.assertEqual((self.tmp / "ran").read_text(), "a b")
+        self.assertEqual(config.flows()["learn"], {"name": "Learn", "file": str(folder / "learn.md")})
+        role = self.start()
+        self.assertLess(role.index("## Work"), role.index("- Say demo"))
+        self.assertLess(role.index("- Say demo"), role.index("## Spend few tokens"))
+        self.assertEqual("\n".join(x for x in role.splitlines() if "Say demo" not in x and "learn.md" not in x), "\n".join(plain.splitlines()))
+
+    def test_tidy_and_improve_are_commands_with_and_without_a_module(self):
+        with mock.patch("tidy.report", return_value="old") as report:
+            self.start("tidy")
+            self.assertTrue(report.called)
+            self.module("tidy", f"def command(args):\n    open({str(self.tmp / 'ran')!r}, 'w').close()\n", on=True)
+            report.reset_mock()
+            self.start("tidy")
+            self.assertEqual((report.called, (self.tmp / "ran").exists()), (False, True))
+            loader.save("tidy", {"on": False})
+            self.assertIn("Unknown: tidy", self.start("tidy"))
 
 
 class Rules(unittest.TestCase):

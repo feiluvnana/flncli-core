@@ -144,7 +144,7 @@ KEYS = {"title": (lambda v: isinstance(v, str) and v, "a text"), "about": (lambd
         "sends": (_named, "an object of texts"), "kinds": (_named, "an object"), "tab": (_tab, 'an object with "name" and "icon"'),
         "steps": (_steps, f"a list of objects with id, name and view ({', '.join(VIEWS)})"), "flows": (_flows, "an object; each flow has a .md file of this folder"),
         "seconds": (lambda v: isinstance(v, dict) and all(HOOKS.get(k) and type(x) is int and 1 <= x <= 600 for k, x in v.items()), "an object of hook: 1 to 600"),
-        "on_was": (lambda v: isinstance(v, str), "an old key")}
+        "on_was": (lambda v: isinstance(v, str), "an old key"), "always": (lambda v: isinstance(v, bool), "true or false")}
 
 
 def _manifest(folder, own):
@@ -171,7 +171,7 @@ def _manifest(folder, own):
         _need("on" not in rules, "settings.on: the name is taken")
         if "read" in hooks:
             rules["every"] = {"default": 60, **rules.get("every", {}), "type": "number", "min": 60, "max": 14400, "label": "Seconds between two checks"}
-        return {"page": "module", "icon": "dot", "talks": [], "programs": [], "secrets": [], "needs": [], **m, **got, "hooks": hooks, "on": got.get("on", False) and not own,
+        return {"page": "module", "icon": "dot", "talks": [], "programs": [], "secrets": [], "needs": [], **m, **got, "hooks": hooks, "on": got.get("on", False) and not own, "always": got.get("always", False) and not own,
                 "settings": {k: _setting(k, r) for k, r in rules.items()}}
     except (OSError, ValueError, TypeError) as e:
         return {"page": "module", "icon": "dot", "talks": [], "programs": [], "secrets": [], "needs": [], "on": False, **m, "error": str(e)[:300]}
@@ -239,6 +239,8 @@ def setting(path):
 
 def _wanted(name):
     m, v = modules()[name], _saved(name).get("on", NONE)
+    if m.get("always"):
+        return True
     if v is NONE and m.get("on_was") and not m["own"]:
         v = _old(m["on_was"])
     if m.get("replaces"):  # "on": true was said about the first-class one, so it is not a yes to this code
@@ -266,11 +268,19 @@ def on(name):
     return state(name)[0] == "on"
 
 
+def has(name):
+    """Is this part of the core on? For code that is still in the core: without the folder of its module, or with a broken one, it works as before."""
+    m = modules().get(name)
+    return on(name) if m and not m.get("error") else _saved(name).get("on") is not False
+
+
 def save(name, values, page=True):
     """Change settings of one module, or {"on": true}. From the page nothing that is `file_only` can change."""
     m = modules().get(name)
     if not m or m.get("error") or not isinstance(values, dict) or not values or set(values) - set(m["settings"]) - {"on"}:
         raise ValueError("unknown setting")
+    if "on" in values and m["always"]:
+        raise ValueError("this module is always on")
     good = {}
     for k, v in values.items():
         if k != "on" and page and m["settings"][k]["file_only"]:
@@ -497,7 +507,7 @@ def listing():
             v, wrong = _read(name, k)
             shown = {"value": v} if r["type"] != "json" else {"set": bool(v)}
             rows.append({"key": k, **{x: y for x, y in r.items() if x not in ("was", "times", "default")}, **shown, **({"wrong": wrong} if wrong else {})})
-        out.append({"name": name, **{k: m[k] for k in ("title", "icon", "page", "own", "talks")}, "about": m.get("about", ""), "state": now, "why": why, "settings": rows,
+        out.append({"name": name, **{k: m[k] for k in ("title", "icon", "page", "own", "talks")}, "about": m.get("about", ""), "always": m.get("always", False), "state": now, "why": why, "settings": rows,
                     "programs": {p: bool(shutil.which(p)) for p in m["programs"]}, "secrets": {s: bool(_secret(s)) for s in m["secrets"]}, "failed": errors.get(name)})
     return out
 

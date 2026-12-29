@@ -471,6 +471,21 @@ class Page(unittest.TestCase):
         self.assertEqual(a["sources"], [{"name": "tickets", "about": "My tickets."}])
         self.assertIn("flncli setup", a["help"])
 
+    def test_a_switch_keeps_the_page_and_what_the_user_allowed(self):
+        body = {"type": "module", "name": "hours", "values": {"from": 7}}
+        for ask in (lambda: self.call("/act", body), lambda: self.click(body, origin="http://evil.example")):
+            with self.assertRaises(urllib.error.HTTPError) as e:
+                ask()
+            self.assertEqual(e.exception.code, 403)
+        flncli("board", "put", "Y-2", given=json.dumps({"title": "Reply", "stage": "action", "turn": "you", "send": {"do": "Post", "to": "Ann", "text": "Hello"}}))
+        self.click({"type": "allow", "key": "Y-2", "mark": self.item("Y-2")["send"]["mark"]})
+        page = board.PIDFILE.read_text()
+        self.click(body)
+        self.assertEqual(json.loads((ROOT / "flncli.json").read_text())["modules"]["hours"]["from"], 7)
+        flncli("board", "start")  # as the next `flncli` does
+        self.assertEqual(board.PIDFILE.read_text(), page)
+        self.assertEqual(board.allowed("Y-2")["text"], "Hello")
+
     def test_settings_are_checked(self):
         for bad in ({"check_seconds": 1}, {"agents": {}}, {"sources": "evil.py"}, {"agent": "--x"}):
             with self.assertRaises(urllib.error.HTTPError):
@@ -549,6 +564,9 @@ class Parts(unittest.TestCase):
     def test_everything_runs_without_github(self):
         config.CFG["settings"]["github_on"], keep = True, board.Github.read
         board.Github.read = lambda self: 1 / 0  # offline, or not logged in
+        found = mock.patch("shutil.which", side_effect=lambda p, *a, **k: p if p == "gh" else None)
+        found.start()
+        self.addCleanup(found.stop)
         try:
             gh = board.Github()
             gh.round()

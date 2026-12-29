@@ -78,6 +78,7 @@ def session(state, root, new, name):
 def check():
     """Test the setup. An agent runs this at the end of `flncli setup`."""
     import config
+    import loader
     import watch
     bad = []
 
@@ -99,7 +100,7 @@ def check():
         ok = shutil.which("gh") and subprocess.run(["gh", "auth", "status"], capture_output=True).returncode == 0
         line(ok, "GitHub", "gh is logged in" if ok else "run `gh auth login`, or turn github_on off")
     try:
-        for name, read in config.sources().items():
+        for name, read in {**watch.from_modules(force=True), **config.sources()}.items():
             try:
                 rows = read()
                 wrong = watch.usable({k: r for k, r in (rows or {}).items() if not (isinstance(r, dict) and r.get("settled"))})[1]
@@ -108,6 +109,9 @@ def check():
                 line(False, f"Source {name}", f"{type(e).__name__}: {str(e)[:200]}")
     except Exception as e:
         line(False, "sources", f"{type(e).__name__}: {str(e)[:200]}")
+    line(True, "Modules", ", ".join(n for n in loader.modules() if loader.on(n)) or "none is on")
+    for ok, name, text in loader.check():
+        line(ok, f"Module {name}", text)
     import routine
     good, wrong = routine.read()
     for r, *_ in good:
@@ -175,6 +179,7 @@ def main():
     import agents
     import board
     import improve
+    import loader
     import stats
     import tidy
     if cmd == "check":
@@ -197,12 +202,13 @@ def main():
         os.chdir(folder)
         system.become(agents.command(name, "chat", prompt, "", model or "normal"))
 
+    here = lambda n: loader.has(n) and "command" not in loader.modules().get(n, {}).get("hooks", [])  # not the command of a module
     if cmd == "add":
         due, assistant = take(args, "--due", True), take(args, "--assistant")
         print("Added: " + board.add_task(" ".join(args[1:]), due or "", not assistant))
-    elif cmd == "tidy":
+    elif cmd == "tidy" and here("tidy"):
         print(tidy.report())
-    elif cmd == "improve":
+    elif cmd == "improve" and here("improve"):
         if args[1:2] != ["done"]:
             return print(improve.report())
         try:
@@ -236,6 +242,8 @@ def main():
         sys.exit(p.returncode)
     elif cmd in cfg.get("commands", {}):  # your own scripts
         sys.exit(subprocess.run(system.program([*cfg["commands"][cmd], *args[1:]]), cwd=config.ROOT).returncode)
+    elif cmd not in flows and loader.command(cmd, args[1:]):
+        pass
     elif not cmd or cmd in flows or cmd in flows["work"].get("modes", []) or re.search(r"[:/#_-]|\s", cmd) and not cmd.startswith("-"):
         name = agents.pick(chosen or agents.choose())
         flow = cmd if cmd in flows else "work"
@@ -244,16 +252,18 @@ def main():
         open_page(board, show, "" if flow == "work" else flow)
         ids, resumed = session(board.SD, config.WORK, new, name)
         sizes = ", ".join(f"{k} = {v}" for k, v in agents.ALL[name]["models"].items()) or "use your own default for all"
-        role = (HOME / "assistant.md").read_text().replace("{flows}", "\n".join(f"- `{k}`: {f.get('file') or 'the skill ' + f['skill']}" for k, f in flows.items())).replace("{models}", sizes).replace("{helpers}", agents.helper_names(name)).replace("{languages}", ", ".join(config.setting("languages"))).replace("{core}", str(HOME)).replace("{home}", str(config.ROOT))
+        text, more = (HOME / "assistant.md").read_text(), loader.prompt()
+        at = text.find("\n## ", text.find("\n## Work") + 1)  # what the modules add is about the work, so it stands at the end of that part
+        role = (f"{text[:at].rstrip()}\n{more}\n{text[at:]}" if more else text).replace("{flows}", "\n".join(f"- `{k}`: {f.get('file') or 'the skill ' + f['skill']}" for k, f in flows.items())).replace("{models}", sizes).replace("{helpers}", agents.helper_names(name)).replace("{languages}", ", ".join(config.setting("languages"))).replace("{core}", str(HOME)).replace("{home}", str(config.ROOT))
         role += f"\n## What the user taught you\n\n{board.learned()}" if board.learned().strip() else ""
         words = " ".join(args) or (flows[flow].get("default", "") if cmd == flow else cmd)
         prompt = agents.ask(name, flow, words)
         stats.log("chat", agent=name, id=ids[-1] if ids else "", flow=flow)
         if resumed and not args and flow == "work":
             prompt = "I opened flncli again. Start listening to the page again, and tell me briefly what is my turn now"
-        if improve.start():
+        if loader.has("improve") and improve.start():
             prompt += "\n\n" + improve.ASK
-        if tidy.start():
+        if loader.has("tidy") and tidy.start():
             prompt += "\n\n" + tidy.ASK
         line = agents.command(name, "chat", prompt, role, model or config.setting("assistant_model"), ids)
         if not config.WORK.is_dir():
