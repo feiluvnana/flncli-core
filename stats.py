@@ -17,9 +17,7 @@ _files = {}  # chat file -> (size, rows), so a long chat is read again only when
 
 
 def log(kind, **more):
-    LOG.parent.mkdir(parents=True, exist_ok=True)
-    with LOG.open("a") as f:
-        f.write(json.dumps({"at": datetime.datetime.now().astimezone().isoformat(timespec="seconds"), "kind": kind, **more}, ensure_ascii=False) + "\n")
+    system.append(LOG, json.dumps({"at": datetime.datetime.now().astimezone().isoformat(timespec="seconds"), "kind": kind, **more}, ensure_ascii=False) + "\n")
 
 
 # What the page may report as used: the name in board.html and what it is. A name that is not here or in EVENTS is never written, so no text of the user can get in
@@ -136,8 +134,7 @@ def keep(rows):
         if size and (_short.get(USED) != today or size > LIMIT):
             _shorten(today, LIMIT if size <= LIMIT else LIMIT // 2)
         _short[USED] = today
-        with USED.open("a") as f:
-            f.write("".join(json.dumps(x) + "\n" for x in rows))
+        system.append(USED, "".join(json.dumps(x) + "\n" for x in rows))
 
 
 def _shorten(today, goal):
@@ -180,15 +177,13 @@ def clear_used():
 
 
 def _lines(path):
-    try:
-        lines = path.read_text().splitlines()
-    except OSError:
-        return
-    for line in lines:
+    for line in system.lines(path):
         try:
-            yield json.loads(line)
+            x = json.loads(line)
         except ValueError:
             continue
+        if isinstance(x, dict):
+            yield x
 
 
 def usage(agent, size, d, why):
