@@ -531,8 +531,8 @@ def listing():
     return out
 
 
-def check():
-    """[(ok, module, text)] for `flncli check`: what is wrong in the folders and in flncli.json, then what the modules say themselves."""
+def check(ask=True):
+    """[(ok, module, text)] for `flncli check`: what is wrong in the folders and in flncli.json, then what the modules say themselves. ask=False: only the folders and the file. It runs no code of a module and looks up no secret."""
     out = []
     for name, m in modules().items():
         now, why = state(name)
@@ -544,10 +544,12 @@ def check():
             out.append((False, name, 'your own tool replaces the built-in one and is off. To turn it on, write "on": "own"'))
         out += [(False, name, wrong) for k in m["settings"] if (wrong := _read(name, k)[1])]
         out += [(False, name, f"unknown setting: {k}") for k in _saved(name) if k != "on" and k not in m["settings"] and not m.get("error")]
-        out += [(False, name, f"the secret {s} is missing") for s in m["secrets"] if now == "on" and not _secret(s)]
+        out += [(False, name, f"the secret {s} is missing") for s in m["secrets"] if ask and now == "on" and not _secret(s)]
     given = config.CFG.get("modules", {})
     out += [(False, str(n), 'this must be an object, such as {"on": false}. It is ignored') for n, v in (given.items() if isinstance(given, dict) else ()) if not isinstance(v, dict)]
     out += [(False, str(n), "there is no such tool") for n in (given if isinstance(given, dict) else {}) if n not in modules()]
+    if not ask:
+        return out
     for name, lines in each("check").items():
         good = isinstance(lines or [], list) and all(isinstance(x, list) and len(x) == 2 for x in lines or [])
         out += [(bool(x[0]), name, str(x[1])) for x in lines or []] if good else [(False, name, "check() must return a list of (ok, text)")]

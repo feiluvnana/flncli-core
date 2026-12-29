@@ -55,7 +55,7 @@ def save(path, text):
     """Replace a file in one step, so nobody ever reads half of it."""
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(f".{path.name}.{os.getpid()}.{threading.get_ident()}.part")
-    tmp.write_text(text)
+    tmp.write_bytes(text) if isinstance(text, bytes) else tmp.write_text(text)  # bytes: exactly these, also the line ends on Windows
     for left in range(20, -1, -1):
         try:
             return tmp.replace(path)
