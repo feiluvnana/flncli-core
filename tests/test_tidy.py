@@ -113,6 +113,13 @@ class Tidy(unittest.TestCase):
         self.assertEqual(json.loads(next((self.dir / "archive" / "items").glob("ask-31-*[0-9].json")).read_text())["summary"], "The export fails")
         self.assertIn("Read the thread", (self.dir / "history" / "T-31.jsonl").read_text().splitlines()[0])
 
+    def test_work_nobody_took_does_not_end_the_waiting(self):
+        self.put("T-32", stage="review", turn="others", title="Export the list", action="Wait for Mai", pr=["me/shop#32"])
+        self.put("idea-32", stage="candidate", turn="you", title="One old line in the docs", action="Fix it", url="https://github.com/me/shop/pull/32")
+        self.assertEqual(tidy.run(), ["idea-32: merged into T-32, the same work"])
+        kept = self.read("T-32.json")
+        self.assertEqual((kept["turn"], kept["action"], kept["signals"][0]["title"]), ("others", "Wait for Mai", "One old line in the docs"))
+
     def test_asks_once_a_day_and_only_with_a_reason(self):
         self.assertFalse(tidy.start())
         self.put("a", stage="code", turn="claude", title="English")

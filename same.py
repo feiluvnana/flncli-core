@@ -135,5 +135,5 @@ def fold(c, d, at):
     c["signals"] = [{k: v for k, v in s.items() if v} for s in signals][-20:]
     if d.get("stage") != "candidate" and c.get("stage") == "candidate":
         c.update({k: d[k] for k in ("stage", "turn", "action") if k in d}, since=at)
-    elif d.get("turn") == "you" and c.get("turn") == "others":
+    elif d.get("stage") != "candidate" and d.get("turn") == "you" and c.get("turn") == "others":  # work nobody took yet does not end the waiting
         c.update(turn="you", action=d.get("action") or d.get("title") or "", since=at)
