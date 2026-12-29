@@ -166,6 +166,11 @@ class Pages(unittest.TestCase):
         self.assertEqual(run(code, ALL), [True, True, False])
         self.assertNotIn('data-k="memory"', run("sel='overview';return mod().list()", off("memory")))
 
+    def test_what_the_assistant_must_remember_is_in_one_place(self):
+        code = "MEM={groups:[],history:[]};return ['overview','memory'].map(k=>{sel=k;return detail().includes('savelearned')})"
+        self.assertEqual(run(code, ALL), [False, True])
+        self.assertTrue(run(code, off("memory"))[0])  # without that part it can still be changed
+
     def test_what_is_not_healthy_shows_on_every_tab(self):
         code = "return ['today','workflows','challenge','chat:new','overview','memory'].map(k=>{sel=k;last='';$('stamp').innerHTML='';draw();return $('stamp').innerHTML.includes('The disk is full')})"
         self.assertEqual(run(code, ALL, health=[{"what": "The disk is full", "do": "Free some space", "since": ""}]), [True] * 6)
