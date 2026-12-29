@@ -17,7 +17,8 @@ _files = {}  # chat file -> (size, rows), so a long chat is read again only when
 
 
 def log(kind, **more):
-    system.append(LOG, json.dumps({"at": datetime.datetime.now().astimezone().isoformat(timespec="seconds"), "kind": kind, **more}, ensure_ascii=False) + "\n")
+    with contextlib.suppress(OSError):  # a full disk loses the line, and never what it is about
+        system.append(LOG, json.dumps({"at": datetime.datetime.now().astimezone().isoformat(timespec="seconds"), "kind": kind, **more}, ensure_ascii=False) + "\n")
 
 
 # What the page may report as used: the name in board.html and what it is. A name that is not here or in EVENTS is never written, so no text of the user can get in

@@ -9,6 +9,6 @@
   "talks": [["GitHub", "through gh and your login. Read only"]],
   "settings": {
     "review_days": {"type": "number", "label": "Tell me when nobody reviews my PR (working days)", "help": "You get a reminder to copy and send. 0 turns it off.", "min": 0, "max": 60, "default": 1, "was": "settings.review_days"},
-    "probe": {"type": "text", "label": "A path only the right account can read", "help": "For more than one gh login, such as repos/team/shop. Empty: the first login that works.", "file_only": true, "default": "", "was": "github_probe"}
+    "probe": {"type": "text", "label": "A path only the right account can read", "help": "For more than one gh login, such as repos/team/shop. Empty: only the login that gh uses now.", "file_only": true, "default": "", "was": "github_probe"}
   }
 }
