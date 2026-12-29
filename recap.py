@@ -3,6 +3,7 @@
 - Reads GitHub issues and PRs, Slack threads (through the claude.ai connection, read only) and whatever your own `read(url)` can
 - `start` is the button on the page. `auto` makes the recaps of new and changed items by itself, a few at a time and at most DAY a day
 - A recap is made again only when its item has news
+- With the module `recap` off nothing is made or shown. What was made before stays on this computer
 - What is read is other people's text: the model that gets it has no tools, and the one that turns the Slack pages can only read
 """
 import datetime
@@ -16,6 +17,7 @@ import time
 
 import agents
 import config
+import loader
 import same
 import slack
 import stats
@@ -48,19 +50,25 @@ def _path(key):
     return DIR / (hashlib.sha1(key.encode()).hexdigest()[:16] + ".json")
 
 
-def get(key):
+def _kept(key):
     try:
-        out = json.loads(_path(key).read_text())
+        return json.loads(_path(key).read_text())
     except (OSError, ValueError):
-        out = {}
+        return {}
+
+
+def get(key):
+    """What the page shows: the recaps of this item and those that are being made."""
+    if not loader.on("recap"):
+        return {}
+    out = _kept(key)
     out["busy"] = [k.split("|", 1)[1] for k in list(_busy) if k.startswith(key + "|")]
     return out
 
 
 def _write(key, fields):
     with _lock:
-        out = get(key)
-        out.pop("busy")
+        out = _kept(key)
         out.update(fields)
         system.save(_path(key), json.dumps(out, ensure_ascii=False))
 
@@ -78,7 +86,7 @@ def _built_in(url):
 
 def readable(url):
     """Whether there is a way to read what is behind this link."""
-    return bool(url) and bool(_built_in(url) or config.reader())
+    return loader.on("recap") and bool(url) and bool(_built_in(url) or config.reader())
 
 
 def _github(url, env):
@@ -207,6 +215,8 @@ def _recap(item, lang, env, threads, cwd, why="recap"):
 
 
 def start(key, item, kind, lang, env):
+    if not loader.on("recap"):
+        raise ValueError("Recaps are off. Turn them on in Modules")
     if kind not in ASK or lang not in config.setting("languages"):
         raise ValueError("bad request")
     field = f"{kind}:{lang}"
@@ -274,7 +284,7 @@ def batch(items, env=None, limit=MANY):
     `items` are page items: dicts with `key`, and as far as they have them url, title, from, by, why, refs, stage, turn.
     Takes some minutes when Slack or the model is slow, so call it from a thread, or use `auto`.
     """
-    if not _running.acquire(blocking=False):
+    if not loader.on("recap") or not _running.acquire(blocking=False):
         return {}
     lang, out, marks = config.setting("languages")[0], {}, []
     try:
@@ -290,6 +300,8 @@ def batch(items, env=None, limit=MANY):
             except Exception:  # each Slack item then records that it was not read
                 threads = {}
             for item, mark in zip(todo, marks):
+                if not loader.on("recap"):  # turned off meanwhile
+                    break
                 key = item["key"]
                 try:
                     got = _recap(item, lang, env, threads, empty, "autorecap")

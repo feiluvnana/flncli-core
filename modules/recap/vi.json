@@ -1,0 +1,5 @@
+{
+  "Recaps": "Tóm tắt",
+  "Says in plain words what a task, PR, issue or thread is about. A small model reads it, and new work gets this by itself.": "Nói dễ hiểu một việc, PR, issue hay thread là về gì. Một model nhỏ đọc giúp, việc mới được tóm tắt tự động.",
+  "Recaps are off. Turn them on in Modules": "Tóm tắt đang tắt. Bật lại trong Module"
+}
