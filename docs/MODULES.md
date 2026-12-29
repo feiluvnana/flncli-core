@@ -219,7 +219,7 @@ Shown in Overview:
 | `assistant` | `agents.json`, `assistant.md`, `learned.md` | Agent, model; own agents (`file_only`) |
 | `hours` | `routine.py` | Working days, from, to, days off, tasks at a set time |
 | `notify` | part of `board.py` | Notifications, quiet hours, remind after days, follow-up text |
-| `usage` | part of `stats.py` | Keep a record of which page parts are used |
+| `usage` | part of `stats.py` | Keep a record of how the page is used |
 
 Shown in Module:
 

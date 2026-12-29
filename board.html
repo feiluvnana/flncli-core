@@ -285,9 +285,25 @@ const turnOf=i=>i.stage==="candidate"?"candidate":i.stage==="done"?i.skipped?"sk
 const post=async b=>{try{$("stamp").innerHTML=`${SPIN} <span>Saving…</span>`;const r=await call("/act",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(b)});
   if(!r.ok)throw new Error((await r.json().catch(()=>({}))).error||r.status);const j=await r.json().catch(()=>0);msg="";await load();return j||true}
   catch(e){say(`Not saved: ${e.message}`,true);draw(true);return false}};
-// Which button or view was used, by name only. The server drops every name it does not know
-const used=what=>{if(D?.uses.includes(what))call("/act",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({type:"used",what})}).catch(()=>{})};
-let toastEnd=0;const say=(t,bad)=>{const b=$("toast");b.textContent=t;b.className=bad?"bad":"";b.style.display="block";localise(b);clearTimeout(toastEnd);toastEnd=setTimeout(()=>b.style.display="none",bad?8000:4000)};
+// How the page is used: names, times and the key of the item, never a text. The server refuses whatever it does not know (stats.py).
+// The rows go out together. What is left when the page closes waits in this browser: the key goes only to a server that has proved itself, and a closing page cannot wait for that
+let useRows=jget("uses",[]),looking=null,visit="",seenSel="",acted="",lastPress=["",0];const typed=new Map();try{localStorage.removeItem("uses")}catch(e){}
+const itemKey=()=>{const k=sel.replace(/^quiz:/,"");return /^[\w.-]{1,80}$/.test(k)&&D.items.some(i=>i.key===k)?k:undefined};
+const note=(what,more)=>{if(!D?.uses.length)return;if(!visit){visit=Math.random().toString(16).slice(2,10).padEnd(8,"0");note("visit",{wide:innerWidth<700?"narrow":innerWidth<1100?"middle":"wide"})}useRows.push({what,at:Date.now(),visit,key:itemKey(),...more});useRows=useRows.slice(-300)};
+const sendRows=async()=>{if(!D||!useRows.length)return;const part=useRows.splice(0,100);if(D.uses.length)try{await call("/act",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({type:"used",list:part.map(({at,...x})=>({...x,ago:Math.max(0,Math.round((Date.now()-at)/1000))}))})})}catch(e){useRows=[...part,...useRows].slice(-300)}};
+const endLook=()=>{const L=looking,sec=L&&Math.min(1800,Math.round((Date.now()-L.at)/1000));looking=null;if(sec)note("look",{on:L.on,key:L.key,sec})},look=()=>{if(D?.uses.length&&!document.hidden)looking={on:viewName(),key:itemKey(),at:Date.now()}};
+// a text that was begun and is still there when the page or item is left. One that was sent is gone from drafts
+const long=t=>t?t.length<21?"1-20":t.length<101?"21-100":t.length<401?"101-400":"400+":"0",leave=()=>{for(const [k,x] of typed)if(drafts[k]!=null)note("unsent",{...x,len:long(drafts[k].trim())});typed.clear()};
+const spotOf=(k,el)=>el.id==="cbox"?"comment":el.dataset.note?"test":k==="learned"?k:k==="note:chat"?"chat":k.startsWith("note:")?inMem(k.slice(5))?"memory":"item":/^(deny|reply|draft):/.exec(k)?.[1];
+const used=(what,more)=>{if(!D?.uses.includes(what))return;const view=what.startsWith("view:");if(view){endLook();if(sel!==seenSel)leave();seenSel=sel}else acted=what;note(what,more);if(view)look()};
+const press=(b,name)=>{const it=name+JSON.stringify({...b.dataset}),now=Date.now();if(name)used(name);else if(!b.dataset.tab)note("button");if(name&&lastPress[0]===it&&now-lastPress[1]<2000)note("again",{on:name});lastPress=[it,now]};
+// a click on something that is no button, link or field, but looks as if it could be one
+const nothing=t=>{if(t.closest("a"))return used("link");if(t.closest("summary,input,textarea,select,label")||String(globalThis.getSelection?.()||""))return;const on=[[".tag","tag"],[".tile","tile"],[".stp","line"],["h2,h3","title"]].find(([q])=>t.closest(q))?.[1];if(on)note("dead",{on})};
+document.addEventListener("input",e=>{const k=e.target.dataset?.d,on=k&&spotOf(k,e.target);if(on)typed.set(k,{on,key:itemKey()})});
+document.addEventListener("change",e=>{const d=e.target.dataset||{};acted=d.set||d.mset?"set":d.period!=null?"period":d.v?"v":e.target.id==="laterday"?"later":acted},true);
+document.addEventListener("visibilitychange",()=>{endLook();look()});setInterval(sendRows,20000);
+addEventListener("pagehide",()=>{endLook();leave();if(useRows.length)try{localStorage.setItem("uses",JSON.stringify([...jget("uses",[]),...useRows].slice(-300)))}catch(e){}useRows=[]});
+let toastEnd=0;const say=(t,bad)=>{if(bad)note("error",{on:acted||undefined,how:/^Not saved/.test(t)?"save":t===CHANGED?"changed":/^Write /.test(t)?"empty":t.includes("copying")?"copy":"other"});const b=$("toast");b.textContent=t;b.className=bad?"bad":"";b.style.display="block";localise(b);clearTimeout(toastEnd);toastEnd=setTimeout(()=>b.style.display="none",bad?8000:4000)};
 // A flow in flncli.json gets a tab by itself. For a special page, add one entry here. home: what opens first, list: the left side, count: the number on the tab
 // what runs right now. It turns only while something really runs: an assistant that is off or silent gets a warning sign
 const live=r=>!!r&&!["off","stopped","idle"].includes(r.state);
@@ -409,7 +425,7 @@ const statsPage=()=>{if(!ST)return `<h2>Statistics</h2><p class="sub">Reading…
  fold("stats:models","Tokens by model",table("Model",sums(T,t=>t.model||"default"))+`<p class="sub">Counts chats started with flncli and their helpers, the Slack check, recaps and translations. Agents that don't report tokens (agy, codex) are not counted.</p>`)+
  fold("stats:sent","What left this computer",`<p class="sub">Written down by your assistant after your yes. Only what it reports.</p>${sent.map(x=>`<div class="stp">${ic("send","m")}<span><b data-raw>${esc(x.what)}</b><br><span class="sub" data-raw>${link(x.url,x.title||x.key)}</span></span><span class="r sub">${esc(x.at.slice(0,16).replace("T"," "))}</span></div>`).join("")||`<p class="sub">Nothing in this period.</p>`}`,false,sent.length)+
  fold("stats:record","Your record",`<p class="sub">Useful for a weekly report, a 1:1 or a review.</p>${rec.length?`<button data-copyof="record">Copy as text</button>`:""}${rec.map(x=>`<div class="stp">${ic("check","p")}<span data-raw>${link(x.url,x.title)}</span><span class="r sub">${x.day}</span></div>`).join("")||`<p class="sub">Nothing finished in this period.</p>`}`,false,rec.length)+
- fold("stats:usage","What you use in flncli",U.on||U.used.length?`<p class="sub">Only which button or view, and when. Never what you typed. It stays on this computer, and Settings can turn it off or clear it.</p>${tbl(["Part","Times","Last used"],U.used.map(x=>[esc(x.name),x.times,esc(x.last)]))}${U.never.length?`<p class="sub">Never used</p><p>${U.never.map(x=>`<span class="tag">${esc(x)}</span>`).join(" ")}</p>`:""}`:`<p class="sub">This is turned off in Settings.</p>`)};
+ fold("stats:usage","What you use in flncli",U.on||U.used.length?`<p class="sub">Recorded: what you press, open and decide, when and how long, the key and source of the item, and how long a text was. Never what you typed or read. It stays on this computer.</p>${U.noticed?.length?`<p><b>What flncli noticed</b></p><ul>${U.noticed.slice(0,6).map(x=>`<li>${esc(x)}</li>`).join("")}</ul>`:""}${tbl(["Part","Times","Last used"],U.used.map(x=>[esc(x.name),x.times,esc(x.last)]))}${U.never.length?`<p class="sub">Never used</p><p>${U.never.map(x=>`<span class="tag">${esc(x)}</span>`).join(" ")}</p>`:""}<div class="btns"><button class="danger" data-clearuse>Clear this list</button><button class="ln" data-k="modules">Turn this on or off</button></div>`:`<p class="sub">This is turned off in Settings.</p>`)};
 const recordRows=inside=>{const xs=[...ST.record.map(x=>({...x,url:D.items.find(i=>i.key===x.key)?.url||""})),...ST.merged.map(p=>({day:p.day,title:p.title+" ("+p.ref.split("/").pop()+")",url:"https://github.com/"+p.ref.replace("#","/pull/")}))].filter(x=>inside.has(x.day));
  return xs.filter((x,n)=>!x.url||xs.findIndex(y=>y.url===x.url)===n).sort((a,b)=>b.day.localeCompare(a.day))};
 const dots=xs=>xs.filter(Boolean).join(" · "),raw=t=>t?`<span data-raw>${inline(t)}</span>`:"";
@@ -638,8 +654,8 @@ const viewName=()=>"view:"+(["today","chat","overview","stats","modules","about"
 const show=to=>{const it=D?.items.find(i=>i.key===to);tab="todo";open=null;msg="";sel=to;location.hash=encodeURIComponent(sel);draw();$("main").scrollTop=0;used(viewName());if(sel==="stats")pullStats();if(sel==="about")pullAbout();pullTalk();if(to==="chat"&&D.chat?.turn==="you"&&!D.chat.send&&!D.chat.question)post({type:"seen",key:"chat"})};
 const shut=m=>{m.open=false;folds[m.dataset.f]=false};
 document.addEventListener("keydown",e=>{if(e.key==="Escape")document.querySelectorAll("details.menu[open]").forEach(shut);if(e.key==="Enter"&&e.target.id==="agentnote"&&!e.isComposing&&!e.shiftKey){e.preventDefault();($("asknote")||$("addtask")).click()}});
-document.addEventListener("input",e=>{if(e.target.id==="find")$("list").innerHTML=mod().list();if(e.target.dataset.d)drafts[e.target.dataset.d]=e.target.value;if(e.target.dataset.d==="note:chat"&&works("chat"))e.target.closest(".ask").querySelector(".chips").innerHTML=chipRow(chatChips());if(e.target.id==="daily")$("dailyview").innerHTML=md(e.target.value);if(e.target.id==="dnote")$("dsend").textContent=draftWord(e.target.dataset.d)});
-let composing=false;document.addEventListener("compositionstart",()=>composing=true);document.addEventListener("compositionend",()=>composing=false);
+document.addEventListener("input",e=>{if(e.target.id==="find"){$("list").innerHTML=mod().list();clearTimeout(finding);if(e.target.value.trim())finding=setTimeout(()=>note("search",{found:[...$("list").querySelectorAll("[data-k]")].some(b=>!["today","chat","challenge","memory","overview","modules","stats","about"].includes(b.dataset.k))}),1500)}if(e.target.dataset.d)drafts[e.target.dataset.d]=e.target.value;if(e.target.dataset.d==="note:chat"&&works("chat"))e.target.closest(".ask").querySelector(".chips").innerHTML=chipRow(chatChips());if(e.target.id==="daily")$("dailyview").innerHTML=md(e.target.value);if(e.target.id==="dnote")$("dsend").textContent=draftWord(e.target.dataset.d)});
+let finding=0,composing=false;document.addEventListener("compositionstart",()=>composing=true);document.addEventListener("compositionend",()=>composing=false);
 // what you typed survives a reload, for example when flncli was updated
 setInterval(()=>{try{sessionStorage.setItem("drafts",JSON.stringify(drafts))}catch(e){}},1000);addEventListener("pagehide",()=>{try{sessionStorage.setItem("drafts",JSON.stringify(drafts))}catch(e){}});
 document.addEventListener("toggle",e=>{const k=e.target.dataset?.f;if(k){folds[k]=e.target.open;keepFolds()}},true);
@@ -648,9 +664,9 @@ document.addEventListener("change",async e=>{const T=e.target,st=T.dataset.set,m
  if(T.dataset.period!=null){period=+T.value;used("period");return draw(true)}
  if(T.id==="laterday"&&T.value){T.blur();shut(T.closest("details"));used("later");if(await post({type:"later",key:sel,until:T.value}))say("Put away. It comes back by itself.");return}const v=T.dataset.v;if(!v)return;used("v");if(T.checked)viewed[v]=+T.dataset.h;else delete viewed[v];folds[v]=!T.checked;try{localStorage.setItem("viewed",JSON.stringify(viewed))}catch(x){}draw(true)});
 document.addEventListener("click",async e=>{document.querySelectorAll("details.menu[open]").forEach(m=>{if(!m.contains(e.target))shut(m)});
- const sm=e.target.closest("summary");if(sm)used("fold:"+(sm.parentElement.dataset.f||"").split(":")[0]);
- const b=e.target.closest("button");if(!b)return;const d=b.dataset,mn=b.closest("details.menu");if(mn)shut(mn);
- const name=[b.id,...Object.keys(d)].find(x=>D.uses.includes(x));if(name)used(name);
+ const sm=e.target.closest("summary");if(sm)used("fold:"+(sm.parentElement.dataset.f||"").split(":")[0],{how:sm.parentElement.open?"shut":"open"});
+ const b=e.target.closest("button");if(!b)return nothing(e.target);const d=b.dataset,mn=b.closest("details.menu");if(mn)shut(mn);
+ const name=[b.id,...Object.keys(d)].find(x=>D.uses.includes(x));press(b,name);
  if(d.tab){tab=d.tab;used(viewName());draw(true);pull()}
  else if(d.c){open=d.c===open?null:d.c;draw(true);$("cbox")?.focus()}
  else if(b.id==="ccancel"){open=null;draw(true)}
@@ -684,7 +700,7 @@ document.addEventListener("click",async e=>{document.querySelectorAll("details.m
  else if("ex" in d){const off=document.body.dataset.ex==="off";if(off)delete document.body.dataset.ex;else document.body.dataset.ex="off";localStorage.setItem("ex",off?1:0);draw(true)}
  else if(b.id==="pastmore"){chatN+=30;draw(true)}
  else if(d.undo){b.disabled=true;if(await post({type:"memory_undo",change:d.undo})){say("Undone.");pullTalk()}else b.disabled=false}
- else if("clearuse" in d){if(await post({type:"clear_usage"})){say("Cleared.");pullStats()}}
+ else if("clearuse" in d){useRows=[];if(await post({type:"clear_usage"})){useRows=[];say("Cleared.");pullStats()}}
  else if(b.id==="checknow"){await post({type:"check"})}
  else if(d.metric){metric=d.metric;draw(true)}
  else if(d.mod)show(mods().find(m=>m.id===d.mod).home())

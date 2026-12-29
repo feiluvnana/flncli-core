@@ -1092,6 +1092,15 @@ def skip(gh, key):
     return key_for(row)
 
 
+def row_of(gh, key):
+    """The item or the GitHub row of a key, {} when there is none. Only for the usage record."""
+    key = str(key or "")
+    if KEY_RE.match(key):
+        return load(SD / f"{key}.json") or load(SD / "archive" / f"{key}.json")
+    p = next((p for p in gh.data["open"] + gh.data["asked"] if p["ref"] == key.removeprefix("ask:")), None)
+    return {"url": p["url"], "from": "GitHub", "stage": "ready", "turn": "you", **({} if p.get("author") else {"pr": p["ref"]})} if p else {}
+
+
 def mark(c):
     """A short sign of exactly this action, with this text, to this receiver. `id` is new for every new text, so an old yes never fits again."""
     s = c["send"]
@@ -1269,12 +1278,15 @@ def handler(port, links, gh, owner):
     hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
 
     class H(http.server.BaseHTTPRequestHandler):
+        did = ()  # what this click decides, for the usage record. Written only when it worked
         timeout = 20  # seconds for the next piece of a request. Without it, one that never comes holds a thread for ever
 
         def log_message(self, *a):
             pass
 
         def send(self, code, body, ctype="application/json", more=()):
+            if code == 200 and self.did:
+                stats.keep(self.did)
             data = body.encode()
             self.connection.settimeout(300)  # a slow reader gets more time than a slow request
             self.send_response(code)
@@ -1385,6 +1397,7 @@ def handler(port, links, gh, owner):
                     return self.send(403, json.dumps({"error": "only this page can do it"}))
                 if (part := PARTS.get(b.get("type"))) and not loader.has(part):
                     raise ValueError(OFF)
+                self.did = stats.meant(b, row_of(gh, b.get("key")))
                 if b.get("type") == "settings":
                     config.save(b["values"])
                     gh.wake.set()
@@ -1396,7 +1409,14 @@ def handler(port, links, gh, owner):
                 if b.get("type") == "install":
                     return self.send(200, json.dumps({"key": propose(str(b.get("program")))}))
                 if b.get("type") == "used":
-                    stats.used(str(b.get("what", "")))
+                    rows, wrong = b["list"] if isinstance(b.get("list"), list) else [], 0
+                    for x in rows[:stats.BATCH]:
+                        try:
+                            stats.used(x.pop("what", ""), x, lambda key: row_of(gh, key))
+                        except (ValueError, TypeError, AttributeError):  # one bad row does not take the others with it
+                            wrong += 1
+                    if wrong or not 0 < len(rows) <= stats.BATCH:
+                        raise ValueError("not a known part of the page")
                     return self.send(200, "{}")
                 if b.get("type") == "clear_usage":
                     stats.clear_used()
