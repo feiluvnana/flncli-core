@@ -93,6 +93,7 @@ A hook is a function at the top level of `module.py`: a plain `def` at the start
 | `working(now)` | Only `hours`: is it working time? `now` can be a date, which asks about the whole day | 5 |
 | `quiet(now)` | Only `notify`: must notifications wait? | 5 |
 
+- The core calls `read`, `tick`, `check`, `command`, `working` and `quiet`. **The others are not called yet**: their form is decided, but a module cannot rely on them in 1.0.1. The same is true for `sends`, `tab`, `steps`, `kinds` and `uses` in `module.json`
 - Arguments are copies. What you return must be plain data that fits in JSON; `(a, b)` becomes `[a, b]`
 - Raise an error with a text a person can read. The core shows it at the module, keeps the old data and goes on with the other modules. Do not catch an error only to return an empty list: then every row looks finished
 - A hook that takes too long is left behind and is not started again until it ends
@@ -128,7 +129,7 @@ A hook is a function at the top level of `module.py`: a plain `def` at the start
 | `call(name, hook, *args)` | One module. Raises `RuntimeError` |
 | `has(name)` | For code of a module that is still in the core: is it on? Yes when the folder is missing or broken |
 | `working(when)`, `quiet(when)` | One answer for everybody. Without the module, or when it fails, both are yes |
-| `data(key)`, `flows()`, `prompt()`, `words(language)` | What the modules add. Only those that are on, except `words` |
+| `data(key)`, `flows()`, `prompt()`, `words(language)` | What the modules add. Only those that are on. `words` also has the first-class ones that are off, for the list |
 | `listing()`, `save(name, values)` | The settings pages |
 | `check()`, `command(name, args)` | The terminal |
 

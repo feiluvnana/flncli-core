@@ -14,7 +14,7 @@ import config
 import loader
 
 RSS_EVERY = 15 * 60  # be kind to other people's servers
-LAST = {}  # {address: when it was read}. The sources are made anew each round, so it cannot be kept in them
+LAST = {}  # {(name, address): when it was read}. The sources are made anew each round, so it cannot be kept in them
 UNFINISHED = (".part", ".crdownload", ".download", ".tmp")
 
 
@@ -32,11 +32,11 @@ def _folder(name, path, kind):
 
 def _rss(name, url, kind):
     def read():
-        if time.time() - LAST.get(url, 0) < RSS_EVERY:
+        if time.time() - LAST.get((name, url), 0) < RSS_EVERY:
             return None
+        LAST[name, url] = time.time()  # also when it fails
         with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "flncli"}), timeout=20) as r:
             text = r.read(3_000_000).decode(errors="replace")
-        LAST[url] = time.time()
         out = {}
         for e in re.findall(r"<(?:item|entry)\b.*?</(?:item|entry)>", text, re.S)[:50]:  # no XML parser: some Python installs lack a working one
             clean = lambda m: html.unescape(re.sub(r"<!\[CDATA\[(.*?)\]\]>", r"\1", m[1], flags=re.S)).strip() if m else ""
@@ -51,9 +51,10 @@ def _rss(name, url, kind):
 
 def sources():
     out = {}
-    if not loader.on("feeds") or loader.modules()["feeds"]["own"]:  # your own module "feeds" replaces this one
+    m = loader.modules().get("feeds", {})
+    if not loader.has("feeds") or m.get("own") and not m.get("error"):  # your own module "feeds" replaces this one, but not while it is broken
         return out
-    for w in loader.setting("feeds.places"):
+    for w in config.given("watch", []):
         if "folder" in w:
             path = (config.ROOT / Path(w["folder"]).expanduser()).resolve()
             name, read = w.get("name", path.name), None

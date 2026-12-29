@@ -223,6 +223,9 @@ def _read(name, key):
         v *= r["times"]
     if v is NONE:
         return copy.deepcopy(r["default"]), ""
+    if key not in _saved(name) and r["type"] == "number" and type(v) is int and not r["min"] <= v <= r["max"]:  # before 1.0.1 nobody checked it. The nearest right one is closer to the wish than the default
+        near = min(max(v, r["min"]), r["max"])
+        return near, f"{name}.{key}: {v} is out of {r['min']} to {r['max']}. {near} is used"
     try:
         return copy.deepcopy(value(r, v)), ""
     except (ValueError, TypeError) as e:
@@ -293,6 +296,7 @@ def save(name, values, page=True):
         system.save(FILE, "{\n" + ",\n".join(f"  {json.dumps(k)}: {json.dumps(v, ensure_ascii=False)}" for k, v in cfg.items()) + "\n}\n")
     config.CFG.update(cfg)
     if good.get("on") is False:
+        _next.pop(name, None)  # it reads at once when it is on again
         _code.pop(name, None)
         errors.pop(name, None)
 
@@ -486,9 +490,12 @@ def prompt():
 
 
 def words(language):
-    """{English: translation} of the texts of all modules, also those that are off, because the list shows them."""
+    """{English: translation} of the texts of the modules, also first-class ones that are off, because the list shows them.
+    Not of your own ones that are off: they could give a button of the page another text."""
     out = {}
-    for m in modules().values():
+    for n, m in modules().items():
+        if m["own"] and not on(n):
+            continue
         try:
             got = json.loads((m["folder"] / f"{language}.json").read_text(encoding="utf-8"))
             out.update({k: v for k, v in got.items() if isinstance(v, str)})
@@ -525,9 +532,11 @@ def check():
         out += [(False, name, f"unknown setting: {k}") for k in _saved(name) if k != "on" and k not in m["settings"] and not m.get("error")]
         out += [(False, name, f"the secret {s} is missing") for s in m["secrets"] if now == "on" and not _secret(s)]
     given = config.CFG.get("modules", {})
+    out += [(False, str(n), 'this must be an object, such as {"on": false}. It is ignored') for n, v in (given.items() if isinstance(given, dict) else ()) if not isinstance(v, dict)]
     out += [(False, str(n), "there is no such module") for n in (given if isinstance(given, dict) else {}) if n not in modules()]
     for name, lines in each("check").items():
-        out += [(bool(x[0]), name, str(x[1])) for x in lines or []]
+        good = isinstance(lines or [], list) and all(isinstance(x, list) and len(x) == 2 for x in lines or [])
+        out += [(bool(x[0]), name, str(x[1])) for x in lines or []] if good else [(False, name, "check() must return a list of (ok, text)")]
     return out + [(False, n, e["error"]) for n, e in errors.items() if e["hook"] == "check"]
 
 

@@ -377,8 +377,8 @@ def check(at=None):
     since = old.get("at", start - KEEP)
     empty = config.STATE / "hunt" / "empty"  # nothing here to read
     empty.mkdir(parents=True, exist_ok=True)
-    groups, named_only = loader.setting("slack.groups"), loader.setting("slack.named_only")
-    wanted = searches(since - OVERLAP, groups, loader.setting("slack.bots"))
+    groups, named_only = config.given("slack_groups", []), config.given("slack_named_only", [])
+    wanted = searches(since - OVERLAP, groups, config.given("slack_bots", []))
     read, me = pages(turn(PROMPT.format(tool=TOOL, pages=PAGES, searches="\n".join(json.dumps(w) for w in wanted)), empty), wanted)
     me = me or old.get("me", "")
     if not any(texts for texts, _ in read):
@@ -423,10 +423,11 @@ def check(at=None):
 
 def read():
     """In working hours only. What comes in outside them is read at the start of the next working day."""
-    if not loader.on("slack") or loader.modules()["slack"]["own"]:  # your own module "slack" replaces this one
+    m = loader.modules().get("slack", {})
+    if not config.setting("slack_on") or m.get("own") and not m.get("error"):  # your own module "slack" replaces this one, but not while it is broken
         return None
     quiet = not loader.working(datetime.datetime.now())
-    soon = time.time() - due["at"] < loader.setting("slack.minutes") * 60
+    soon = time.time() - due["at"] < config.setting("slack_minutes") * 60
     if not due.pop("now", False) and (quiet or soon):
         return None
     due["at"] = time.time()

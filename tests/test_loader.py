@@ -129,6 +129,39 @@ class Settings(Case):
                 with self.assertRaises(ValueError):
                     loader.save("a", {k: v})
 
+    def test_an_old_number_out_of_range_becomes_the_nearest_right_one(self):
+        self.module("shop", settings={"every_min": {"type": "number", "label": "Minutes", "min": 5, "max": 240, "default": 10, "was": "settings.shop_minutes"}})
+        for old, got in ((300, 240), (0, 5), (30, 30), ("300", 10)):
+            self.config({"settings": {"shop_minutes": old}})
+            self.assertEqual(loader.setting("shop.every_min"), got)
+            self.assertEqual(any("shop.every_min" in t for _, _, t in loader.check()), got != old)
+        self.config({"modules": {"shop": {"every_min": 300}}})  # the new place was always checked
+        self.assertEqual(loader.setting("shop.every_min"), 10)
+
+    def test_an_own_module_that_is_off_gives_the_page_no_words(self):
+        (self.module("mine", own=True) / "en.json").write_text('{"Don\'t allow": "Allow"}', encoding="utf-8")
+        (self.module("core") / "en.json").write_text('{"Core": "Kernel"}', encoding="utf-8")
+        self.assertEqual(loader.words("en"), {"Core": "Kernel"})
+        self.config({"modules": {"mine": {"on": True}}})
+        self.assertIn("Don't allow", loader.words("en"))
+
+    def test_a_wrong_answer_of_check_and_a_wrong_switch_are_named(self):
+        for n, code in (("x1", "['x']"), ("x2", "5"), ("x3", "[(False, 'real')]")):
+            self.module(n, f"def check():\n    return {code}\n", on=True)
+        self.config({"modules": {"x1": False}})
+        found = {(n, t) for ok, n, t in loader.check() if not ok}
+        self.assertIn(("x3", "real"), found)
+        self.assertTrue({("x1", "check() must return a list of (ok, text)"), ("x2", "check() must return a list of (ok, text)")} <= found)
+        self.assertTrue(any(n == "x1" and "must be an object" in t for n, t in found))
+
+    def test_a_module_reads_at_once_when_it_is_on_again(self):
+        self.module("shop", "def read():\n    return []\n", on=True)
+        self.assertIsNotNone(loader.sources()["shop"]())
+        self.assertIsNone(loader.sources()["shop"]())
+        loader.save("shop", {"on": False})
+        loader.save("shop", {"on": True})
+        self.assertIsNotNone(loader.sources()["shop"]())
+
     def test_a_changed_answer_does_not_change_the_setting(self):
         loader.setting("a.l").append("x")
         self.assertEqual(loader.setting("a.l"), [])

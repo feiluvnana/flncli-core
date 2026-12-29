@@ -145,6 +145,26 @@ class Feeds(Case):
         self.replace("feeds")
         self.assertEqual(ready.sources(), {})
 
+    def test_an_own_module_that_is_broken_silences_nothing(self):
+        self.replace("feeds")
+        self.replace("slack")
+        for n in ("feeds", "slack"):
+            (loader.OWN / n / "module.json").write_text('{"title": ', encoding="utf-8")
+        loader.refresh()
+        self.assertTrue(loader.modules()["feeds"]["error"] and loader.modules()["slack"]["error"])
+        self.assertEqual(list(ready.sources()), ["Box", "example.com"])
+        with mock.patch.object(slack, "check", lambda: {"read": 1}), mock.patch.object(loader, "working", lambda when=None: True):
+            self.assertEqual(slack.read(), {"read": 1})
+
+    def test_a_feed_that_fails_waits_too_and_two_names_of_one_address_are_both_read(self):
+        asked = []
+        with mock.patch.dict(ready.LAST, clear=True), mock.patch.object(ready.urllib.request, "urlopen", side_effect=lambda r, **k: asked.append(r.full_url) or (_ for _ in ()).throw(OSError("down"))):
+            for name in ("A", "B"):
+                with self.assertRaises(OSError):
+                    ready._rss(name, "https://example.com/f", "note")()
+                self.assertIsNone(ready._rss(name, "https://example.com/f", "note")())
+        self.assertEqual(len(asked), 2)
+
     def test_a_mistake_is_named(self):
         self.config({"watch": [{"url": "https://example.com"}]})
         with self.assertRaisesRegex(ValueError, "needs a folder or an rss address"):
