@@ -32,7 +32,7 @@ class MemoryTest(unittest.TestCase):
     def put(self, name, text):
         path = self.tmp / name
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(text, encoding="utf-8")
+        path.write_bytes(text.encode())  # the same line ends on every system
         return path
 
     def ids(self):

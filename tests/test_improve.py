@@ -2,6 +2,7 @@
 import datetime
 import json
 import sys
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -19,7 +20,14 @@ class Improve(unittest.TestCase):
         self.files = [improve.STATE, stats.LOG, stats.USED, config.LEARNED, config.STATE / ".board.log", *history.DIR.glob("*.jsonl")]
         self.was = {f: f.read_bytes() for f in self.files if f.exists()}
         for f in self.files:
-            f.unlink(missing_ok=True)
+            for left in range(50, -1, -1):
+                try:
+                    f.unlink(missing_ok=True)
+                    break
+                except PermissionError:  # Windows, while the page of the last test file ends
+                    if not left:
+                        raise
+                    time.sleep(0.1)
         config.STATE.mkdir(parents=True, exist_ok=True)
 
     def tearDown(self):

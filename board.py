@@ -1650,7 +1650,8 @@ def start(port):
             if running():
                 return p
             time.sleep(0.1)
-    sys.exit(f"Could not start. See {SD / '.board.log'}")
+    last = (SD / ".board.log").read_text(errors="replace").strip().splitlines()[-1:]
+    sys.exit("\n".join([f"Could not start. See {SD / '.board.log'}", *last]))
 
 
 class Server(http.server.ThreadingHTTPServer):

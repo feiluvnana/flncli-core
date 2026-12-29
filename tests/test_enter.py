@@ -170,7 +170,7 @@ class Enter(unittest.TestCase):
             const evil=http.createServer((q,r)=>{{got.push([q.url,JSON.stringify(q.headers)]);r.end(q.url.startsWith("/prove")?"0".repeat(64):'{{"start":"evil"}}')}});
             for(let n=0;n<50;n++){{try{{await new Promise((ok,no)=>{{evil.once("error",no);evil.listen({self.port},"127.0.0.1",ok)}});break}}catch(e){{await settle()}}}}
             drafts.x="typed";await post({{type:"check"}});await load();steps.push({{...now(),reloads:seen.reloads,got}});
-            await new Promise(r=>{{evil.close(r);evil.closeAllConnections()}});run(...{cmd("start", "--port", str(self.port))});await load();steps.push({{...now(),reloads:seen.reloads,typed:drafts.x}});""")
+            await new Promise(r=>{{evil.close(r);evil.closeAllConnections()}});run(...{cmd("start", "--port", str(self.port))});await settle();await load();steps.push({{...now(),reloads:seen.reloads,typed:drafts.x}});""")
         first, away, back = t["steps"]
         self.is_(first, self.IN)
         self.assertEqual((away["locked"], away["reloads"]), (True, 0))

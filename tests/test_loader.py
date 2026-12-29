@@ -325,9 +325,9 @@ class Core(Case):
 
     def setUp(self):
         super().setUp()
-        p = mock.patch.object(config, "ROOT", self.tmp)
-        p.start()
-        self.addCleanup(p.stop)
+        for p in (mock.patch.object(config, "ROOT", self.tmp), mock.patch.dict(os.environ)):  # `flncli` hands its folder to its children in the environment
+            p.start()
+            self.addCleanup(p.stop)
 
     def parts(self):
         n = lambda low, high, default, was: {"type": "number", "label": "N", "min": low, "max": high, "default": default, "was": was}

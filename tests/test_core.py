@@ -55,7 +55,8 @@ def git(*args):
 class Page(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.url = f"http://127.0.0.1:{board.start(int(os.environ.get("FLNCLI_TEST_PORT", 8790)))}"
+        port = board.start(int(os.environ.get("FLNCLI_TEST_PORT", 8790)))
+        cls.url = f"http://127.0.0.1:{port}"
         cls.token = board.page_key(int(cls.url.rsplit(":", 1)[1]))  # how a browser gets it: test_enter.py
 
     @classmethod

@@ -21,7 +21,7 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: ${{ matrix.python }}
-      - run: python -m unittest discover -s tests
+      - run: python -X utf8 -m unittest discover -s tests  # flncli always runs in this mode
       - name: Install, page, list, stop
         shell: bash
         run: |
