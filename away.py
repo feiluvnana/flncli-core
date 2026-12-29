@@ -181,7 +181,7 @@ def _work(d, items):
     talk = {}
     for x in d.get("rows", []):
         talk.setdefault(x["ref"], []).append(x)
-    ended = [c for c in items if c.get("stage") == "done" and c.get("closed_by") == "flncli" and c.get("from") != "Routine" and not c.get("fyi") and not c.get("note") and not same.mains(c)
+    ended = [c for c in items if c.get("stage") == "done" and c.get("closed_by") == "flncli" and c.get("from") != "Routine" and not c.get("fyi") and not c.get("note") and not c.get("dropped") and not same.mains(c)
              and _when(d["from"]) <= _when(c.get("updated")) < _when(d["to"]) + FIRST]
     for c in ended:
         out.append({"title": c.get("title", ""), "url": c.get("url", ""), "did": [{"what": c.get("action", ""), "by": [], "n": 1}]})

@@ -164,6 +164,12 @@ class Leave(Case):
         c["closed_by"] = "flncli"
         self.assertEqual([x["title"] for g in away._news(d, [c]) for x in g["rows"]], ["update the tools"])
 
+    def test_what_was_not_worth_doing_is_not_the_users_work(self):
+        d = {"from": "2026-12-29T18:20:00+09:00", "to": BACK + ":00+09:00"}
+        c = {"key": "T-1", "title": "An alert", "from": "Tracker", "stage": "done", "closed_by": "flncli", "action": "Closed", "updated": "2026-12-31T10:00:00+09:00"}
+        self.assertEqual(len(away._work(d, [c])), 1)
+        self.assertEqual(away._work(d, [{**c, "dropped": True}]), [])
+
     def test_the_channels_in_which_the_user_writes_come_first(self):
         self.round(LAST)
         self.write("2026-12-29T18:10", "I am on it", "C5", "UME")
