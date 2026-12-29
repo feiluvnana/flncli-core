@@ -28,7 +28,7 @@ flowchart LR
 1. `config.py` finds your flncli folder: `FLNCLI_HOME`, else the one from `flncli use`. If there is none, `flncli setup` starts. A folder is never used just because you are in it: a setup can run code, and a downloaded folder may bring one
 2. flncli asks which agent to use. Enter takes the default
 3. `board.py` starts the page in the background, and the icon starts. A page that still runs with an older program or setup is replaced. What you typed stays
-4. flncli builds one command from `agents.json` and hands the terminal to that agent. It gives the agent two texts: `assistant.md` (how to behave) and the flow to follow
+4. flncli builds one command from `agents.json` and gives the terminal to that agent. It gives the agent two texts: `assistant.md` (how to behave) and the flow to follow
 5. The agent starts in your `work_dir`, runs `flncli board resume` to see what is open, then `flncli board wait` in the background, and the page shows "Your assistant is listening". It tells you what to do first, and continues what the last chat left unfinished
 
 ## Setup is done by your agent
@@ -38,6 +38,14 @@ flowchart LR
 ## Chats
 
 Every `flncli` starts a new chat, because a long one makes every message cost more and forgets more. Nothing is lost: each item has a short note on where it is (`now`), an event counts as read only after it was printed, and `resume` hands both to the next chat. What you want to be remembered always is in `learned.md`; you can edit it in Settings.
+
+**A fresh chat by itself.** With Claude on Mac and Linux, flncli stays the parent of the agent (`session.py`). When the chat has more than 80,000 tokens, no helper runs, no event or Allow waits, the assistant asked you nothing, and you typed nothing for 10 minutes, flncli ends that chat and starts a new one, which goes on from the page. One line in the terminal says so, with the command to open the old one. At most once in 30 minutes. When anything is unclear, for example after `/clear`, the old chat stays. A text that you began to type and left for 10 minutes is lost, and so is a permission mode or model that you chose inside that chat. Settings, Tools, Assistant turns this off or changes the size.
+
+What was said only in the terminal would be lost with a chat, so the assistant writes it down with `flncli board said`, and `resume` hands that on too. When a chat of Claude was summarized, it gets `flncli board resume --short`: what is open now counts, not what the summary says.
+
+**When it stops with an error**, such as a usage limit, Claude Code tells `guard.py` the reason, and the page shows it on the items that your assistant was working on. It goes away when the chat goes on. This needs a chat that stays open: `claude -p`, which `flncli run` uses, ends before the reason is written.
+
+**One sweep a day.** When a mode of your work flow, such as a morning check, was done to its end, the assistant says so with `flncli board swept MODE`. The next chat of that day looks only at what came since, with 30 minutes of overlap. A sweep that only began does not count.
 
 The Chat tab is something else: talk with the assistant that is about no item. You can start a new one there, and open any older one and go on with it. The assistant is told which chat a message is from and what was said there before, and its answer goes back to that chat (`chats.py`).
 
@@ -115,7 +123,11 @@ Closing works the same way: a merged PR and a closed issue leave the list by the
 
 Sizes keep cost down: `small` for reading and drafts, `normal` for most work, `strong` for hard code and reviews. `agents.json` says which model each size means.
 
-Every call reads the whole chat again, so a chat that starts small stays cheap. The assistant only hands out work: in Claude Code its chat has no tool to read or change a file (`main` in `agents.json`), only `flncli` commands and helpers. Each helper does one step of one item, writes the result on the page and answers in a few lines. The next helper continues from the page. A general helper loads all your tools, skills and connections first. The light helpers in `agents.json` (`flncli-read`, `flncli-work`, `flncli-check`) have only the few tools they need. `flncli board tokens` shows what each job used in the last seven days, how big chats and helpers were at the start, and how often one got too long and was summarized.
+Every call reads the whole chat again, so a chat that starts small stays cheap. The assistant only hands out work: in Claude Code its chat has no tool to read or change a file (`main` in `agents.json`), only `flncli` commands and helpers. Each helper does one step of one item, writes the result on the page and answers in a few lines. The next helper continues from the page. A general helper loads all your tools, skills and connections first. The light helpers in `agents.json` (`flncli-read`, `flncli-work`, `flncli-check`) have only the few tools they need. You can add your own light helpers, for example one with a single connection ([EXTEND.md](EXTEND.md)).
+
+What else keeps it small: `flncli board events` gives the chat what `wait` found, so no helper is needed to read it. Finds and missing questions wait for the next real event, three hours at most. `flncli board help WORD` prints one part of the protocol instead of the whole file. Output of a command over 12,000 characters goes to a file (`env` in `agents.json`, unless you set `BASH_MAX_OUTPUT_LENGTH` yourself). At most four helpers run at once. A helper whose conversation was summarized hands back, and a fresh one goes on; `wait` names a helper that was summarized twice.
+
+`flncli board tokens` shows what each job used in the last seven days, how big chats and helpers were at the start, and how often one got too long and was summarized.
 
 ## Improving itself
 
@@ -123,7 +135,7 @@ Every call reads the whole chat again, so a chat that starts small stays cheap. 
 
 ## Flows
 
-The core knows no workflow. A **flow** is a set of instructions plus a tab:
+The core has no way of working of its own. A **flow** is your written instructions for one kind of work, plus a tab. (A **workflow** is something else: steps that flncli runs, see [WORKFLOWS.md](WORKFLOWS.md).)
 
 - `work`: your own `flows/work.md`, or the core's general one
 - your own: add it to `flows` in `flncli.json` and it gets a tab and the command `flncli <flow>`
@@ -197,6 +209,8 @@ The page can do everything that needs you: start, allow, refuse, answer, review,
 - What remains: a program that runs as you can read the data folder, with the key in it. On Linux another user can see the link for a moment, while the browser starts; if they are faster, your page says that it needs a new link, and then delete `state/.browser-key`. While flncli is stopped, another program can take its port. An open tab notices that: before each request the server must show that it knows the key, else the tab sends nothing and says that it must be opened again. But if you open or reload the address while that program is there, its page can read the key in your browser, and a program that takes the port in the instant between the check and the request can still get it. Then delete `state/.browser-key`
 - Everything shown is escaped, and the page can load nothing from outside
 - Nothing is pushed, posted or merged without your yes: **Allow** on the page, or a yes in the terminal. Allow covers one item and exactly the text you saw. It ends when the text changes, after some hours, or when the page restarts (which waits for it up to a minute, and else asks you again), and no file or command can create one. Nothing else on the page is a yes
+- **The guard** (`guard.py`, on by default, only for Claude): before a command or a connection of a chat that flncli started, a small script looks whether it may send something: `git push`, `gh` commands that write, `curl` and `wget` with data to another computer, and tools of connections whose name says send, post, create, add, update, delete, merge, reply, upload or the like. When the page holds an unused Allow, Claude's normal permission questions go on. Otherwise you are asked in the terminal. It never says yes for you. It also refuses to print the keys of the page, and asks before they are changed. When your assistant wants to turn the guard off with `flncli board change`, that waits for your Apply on the page
+- The guard is a **seat belt, not a sandbox**. It reads the names of programs. A script, a git alias, another program or a browser gets past it, and it does not check that the command is the one you allowed: any unused Allow lets the normal questions go on. If it cannot read a command, it asks only when that command names one of the programs above
 - Settings can't change paths or commands, so they can't make the computer run something new
 - Your assistant can change everything in your setup when you ask for it. What would run or read something new waits under Settings, Changes until you press **Apply** there: you see the exact difference and the text of every script that would run, and the click counts for exactly that. No command can press it. Which scripts are in use is found by their names, so a script that puts a name together from pieces can take in a file without a click
 - When a tool needs a program that is missing, the page can ask for it: an item shows the exact command, which comes from the core and never from a request. Your assistant runs it only after Allow
@@ -231,6 +245,9 @@ The page can do everything that needs you: start, allow, refuse, answer, review,
 | `services.py` | the test environment: starts and stops the commands of an item after a click |
 | `progress.py` | what runs right now, from real state: sent, being worked on, ended unfinished, no news, or the assistant is off |
 | `helpers.py` | what the helpers of the newest Claude chat do, from Claude Code's own files, read only. With another agent, time alone decides |
+| `session.py` | flncli as the parent of the agent, and a fresh chat when the old one is long |
+| `guard.py` | the hooks of a Claude chat: asks before something leaves the computer, what is open after a summary, why the chat stopped |
+| `manual.py` | `flncli board help`: one part of the protocol |
 | `system.py` | every difference between macOS, Windows and Linux |
 | `menubar.swift`, `tray.ps1` | the icon on macOS and Windows |
 | `assistant.md`, `flows/` | what the agent is told |

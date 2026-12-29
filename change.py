@@ -512,6 +512,7 @@ def _runs(cfg, files):
     out |= {k: say(cfg[k]) for k in ("sources", "work_dir", "state_dir") if cfg.get(k)}
     for n, m in loader.modules().items():
         out |= {f"{n}.{k}": say(v) for k, r in m["settings"].items() if r["file_only"] and f"{n}.{k}" not in ONLY_WORDS and (v := _raw(cfg, ["modules", n, k])) is not NONE}
+    out |= {"assistant.guard": "no: nothing asks you any more before your assistant sends something"} if _raw(cfg, ["modules", "assistant", "guard"]) is False else {}  # never by the one it watches
     outside = lambda f: config.ROOT not in (config.ROOT / Path(str(f)).expanduser()).resolve().parents
     out |= {f"flows.{k}": say(v["file"]) for k, v in (cfg.get("flows") or {}).items() if isinstance(v, dict) and v.get("file") and outside(v["file"])}
     out |= {"lessons": say(cfg["lessons"])} if cfg.get("lessons") and outside(cfg["lessons"]) else {}

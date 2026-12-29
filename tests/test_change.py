@@ -595,5 +595,17 @@ def flncli(*args, given=""):
     return p.stdout
 
 
+class Watched(Case):
+    """The assistant cannot switch off what watches it, and a helper can bring commands with it."""
+    def test_the_guard_goes_only_with_a_click(self):
+        for path, value in (("assistant.guard", False), ("assistant.helpers", {"flncli-x": {"tools": ["Bash"], "description": "x", "hooks": {}}})):
+            with self.subTest(path):
+                self.assertIn("waiting", change.make([{"path": path, "value": value}], "w"))
+        self.assertNotIn("assistant", self.cfg().get("modules", {}))
+        self.assertIn("change", change.make([{"path": "assistant.max_helpers", "value": 2}], "w"))
+        self.save({**self.cfg(), "modules": {"assistant": {"guard": False}}})
+        self.assertIn("change", change.make([{"path": "assistant.guard", "value": True}], "w"))  # back on needs none
+
+
 if __name__ == "__main__":
     unittest.main()

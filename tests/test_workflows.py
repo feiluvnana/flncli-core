@@ -13,6 +13,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import home  # noqa: E402,F401
 import board  # noqa: E402
+import config  # noqa: E402
 import runner  # noqa: E402
 import system  # noqa: E402
 import workflows  # noqa: E402

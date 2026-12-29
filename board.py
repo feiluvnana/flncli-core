@@ -7,11 +7,15 @@
   flncli board put KEY < patch.json    merge into one item. Lists with ids merge by id; null removes a field
   flncli board explain KEY < notes.json   attach explanations to the changed lines, then print the lines that have none
   flncli board wait [KEY] [--seconds N]   wait for input from the page, print it as JSON
-  flncli board show KEY | list         read the state
+  flncli board events                  what the last `wait` of this chat printed, for a chat that cannot read its output
+  flncli board show KEY [field ...] [--short] | list   read the state
+  flncli board resume [--short]        what a new chat needs to go on. Short: only what is open now
+  flncli board swept MODE              this mode was done to its end. A later chat of today looks only at what came since
+  flncli board help [word]             one command, field or event of docs/PROTOCOL.md
   flncli board news                    what every source has now, and whether it is on the page
   flncli board learn "one line"        remember a lasting wish of the user for every later chat
   flncli board allowed KEY             did the user allow, on the page, to send exactly what is in `send`? Only reads
-  flncli board said KEY "their words" ["your answer"]   keep what was said in the terminal in the item's history
+  flncli board said [KEY] "their words" ["your answer"]   keep what was said in the terminal, in the item's history or for the next chat
   flncli board history KEY             what was said and done, in short
   flncli board sent KEY "what"         write down what left this computer after the user said yes
   flncli board repair KEY              an item whose file is damaged: take its newest readable version from the backups
@@ -50,10 +54,12 @@ import chats  # noqa: E402
 import config  # noqa: E402
 import explain  # noqa: E402
 import groups  # noqa: E402
+import guard  # noqa: E402
 import health  # noqa: E402
 import helpers  # noqa: E402
 import history  # noqa: E402
 import improve  # noqa: E402
+import manual  # noqa: E402
 import loader  # noqa: E402
 import memory  # noqa: E402
 import missed  # noqa: E402
@@ -2459,10 +2465,46 @@ WANTED = "This work is finished and has no questions yet. Let one helper write 3
 JUDGE = "Found, but not offered to the user yet. Give all `judge` events together to one helper: it decides with flows/worth.md whether each is worth doing, and writes `worth` on the item. Only read, start nothing"
 
 
+TOO_LONG = "This helper was summarized twice, so it forgets details and each step costs more. Tell it with SendMessage to finish its step, write `now` and hand back. Then let a fresh light helper go on from the item"
+QUIET = ("judge", "quiz_wanted")  # nobody waits for these, so they come together with the next event that somebody waits for
+QUIET_HOURS = 3  # and wake a chat by themselves only after this time
+WAITED = SD / ".quiet"  # {event: since when it waits}
+TOLD_LONG = SD / ".long"  # helpers which were reported as too long
+READ_LATER = SD / ".events"  # what `wait` printed, for `flncli board events`
+SWEPT, OVERLAP = SD / ".swept", 30  # {mode: {started, from, done}}, and the minutes that a later look goes back
+TALK = SD / ".said"  # what was said in the terminal about no item
+ROOM = 9000  # characters of `resume`. A chat gets only the start of a longer output
+
+
+def notes_of(path, empty):
+    """One of the small files above."""
+    try:
+        d = json.loads(path.read_text(encoding="utf-8"))
+        return d if isinstance(d, type(empty)) else empty
+    except (OSError, ValueError):
+        return empty
+
+
+def chat_id():
+    """The chat that runs this command. Claude Code says it; "" for another agent."""
+    return os.environ.get("CLAUDE_CODE_SESSION_ID", "")
+
+
+def overdue(events):
+    """Did one of the quiet events wait long enough to wake a chat by itself?"""
+    was, at = notes_of(WAITED, {}), time.time()
+    all_ = {k: was.get(k, at) for k in (f"{e['type']}:{e['key']}" for e in events if e["type"] in QUIET)}
+    if all_ != was:
+        system.save(WAITED, json.dumps(all_))
+    return any(at - t >= QUIET_HOURS * 3600 for t in all_.values())
+
+
 def wait(keys, seconds):
     """Every event is printed once, by one chat. A chat that starts to listen later takes over."""
     BUSY.unlink(missing_ok=True)
-    me, end, known, new, asked, due = secrets.token_hex(8), time.time() + seconds if seconds else float("inf"), {}, [], {}, 0
+    (SD / guard.FAILED).unlink(missing_ok=True)  # the chat goes on
+    late = False
+    me, end, known, new, asked, due = f"{secrets.token_hex(8)} {chat_id()}", time.time() + seconds if seconds else float("inf"), {}, [], {}, 0
     if not keys:
         SD.mkdir(parents=True, exist_ok=True)
         LISTEN.write_text(me)
@@ -2490,7 +2532,7 @@ def wait(keys, seconds):
             asked[path.stem] = c
         if not keys and time.time() >= due:  # `taken` writes down that a chat was told, so it is told once for what the user sent last
             due, mine = time.time() + 5, {k: c for k, c in asked.items() if c.get("turn") == "claude"}
-            team = helpers.look() if mine else []
+            team = helpers.look() if mine or not keys else []
             mine = [(k, c, helpers.of(k, team)) for k, c in mine.items()]
             new += [{"key": k, "seq": c.get("seen", 0), "at": now(), "type": "unfinished", "title": c.get("title"),
                      "text": f"The helper of this item ended, and it still says that you work on it. Look at `flncli board show {k}` and at the target first: it may be done already. Then finish it or hand it back, and set `turn`. "
@@ -2502,10 +2544,14 @@ def wait(keys, seconds):
             if not keys and loader.has("challenge"):  # once for each task. A new chat gets them again from `resume`
                 new = [e for e in new if e["type"] != "quiz_wanted"] + [
                     {"key": k, "at": now(), "type": "quiz_wanted", "title": c.get("title"), "text": WANTED} for k, c in asked.items() if not c.get("quiz_told") and challenge.wanted(c)]
-        if any(e["type"] != "improve" for e in new):  # that one can wait until the chat is awake anyway
+            if not keys:
+                told, late = notes_of(TOLD_LONG, []), overdue(new)
+                new = [e for e in new if e["type"] != "long_helper"] + [{"at": now(), "type": "long_helper", "helper": h["id"], "title": h["name"], "text": TOO_LONG} for h in team
+                                                                       if not h["ended"] and h["full"] >= helpers.LONG and h["id"] not in told]
+        if late or any(e["type"] not in ("improve", *QUIET) for e in new):  # `improve` never wakes a chat by itself
             return sorted(new, key=lambda e: e["at"])
         time.sleep(1)
-    return []
+    return sorted((e for e in new if e["type"] in QUIET), key=lambda e: e["at"])  # the chat is awake now anyway
 
 
 def taken(events):
@@ -2515,6 +2561,12 @@ def taken(events):
             with locked(key) as s:
                 s[field] = now()
         events = [e for e in events if e["type"] != kind]
+    if long_ := [e["helper"] for e in events if e["type"] == "long_helper"]:
+        system.save(TOLD_LONG, json.dumps([*notes_of(TOLD_LONG, []), *long_][-50:]))
+    for e in events:
+        if e["type"] == "scan" and e.get("mode"):
+            sweep_starts(e["mode"])
+    events = [e for e in events if "seq" in e]  # another one is no message of the user
     for key in {e["key"] for e in events if "key" in e}:
         with locked(key) as s:
             s.setdefault("open_from", min(e["seq"] for e in events if e.get("key") == key))  # unfinished until the item leaves the assistant
@@ -2525,12 +2577,97 @@ def taken(events):
             s["inbox"] = trimmed(s, 50 if not unread(s) else 250)
 
 
-def today():
+def keep(events, seen):
+    """Keep what `wait` printed until `flncli board events` reads it. seen: the chat ran it in the foreground, so it has it already."""
+    if events and events[0]["type"] != "replaced":
+        with system.lock(SD / ".lock"):
+            system.save(READ_LATER, json.dumps([*notes_of(READ_LATER, []), {"chat": chat_id(), "at": now(), "seen": seen, "events": events}][-20:], ensure_ascii=False))
+
+
+def slim(x, key="", most=1200):
+    """An event without what only flncli needs. A long text is cut: the helper reads it on the item."""
+    if isinstance(x, str):
+        return x if len(x) <= most else f"{x[:most]} [… cut. All of it: flncli board show {key or 'KEY'} inbox]"
+    if isinstance(x, list):
+        return [slim(i, key, most) for i in x]
+    return {k: slim(v, key, most) for k, v in x.items() if k != "seq"} if isinstance(x, dict) else x
+
+
+def events(again=False):
+    """What the finished `wait` of this chat returned, each time once. `wait` may already run again: what it finds stays for its own end."""
+    with system.lock(SD / ".lock"):
+        kept = notes_of(READ_LATER, [])
+        mine = [b for b in kept if b.get("chat") == chat_id()]
+        new = [b for b in mine if not b.get("seen")] or mine[-1:] * again
+        for b in new:
+            b["seen"] = True
+        system.save(READ_LATER, json.dumps(kept, ensure_ascii=False))
+    out, told = [], set()
+    for e in (slim(e, e.get("key", "")) for b in new for e in b["events"]):
+        if e.get("text") and (e["type"], e["text"]) in told:
+            e.pop("text")  # the same words as in the one before
+        else:
+            told.add((e["type"], e.get("text")))
+        out.append(json.dumps(e, ensure_ascii=False))
+    print("[" + ",\n".join(out) + "]" if out else "Nothing new. You have read all of it, or `wait` still runs")
+
+
+def sweep_starts(mode):
+    SD.mkdir(parents=True, exist_ok=True)
+    with system.lock(SD / ".lock"):
+        d = notes_of(SWEPT, {})
+        system.save(SWEPT, json.dumps({**d, mode: {**d.get(mode, {}), "started": now()}}, ensure_ascii=False))
+
+
+def swept(mode):
+    """A mode was done to its end. One that was only started counts as not done."""
+    known = {m for f in config.flows().values() for m in (*(f.get("modes") or []), f.get("default")) if m}
+    if mode not in known:
+        raise ValueError(f"no such mode: {mode[:60]}. There are: {', '.join(sorted(known)) or 'none in this setup'}")
+    with system.lock(SD / ".lock"):
+        d = notes_of(SWEPT, {})
+        at = d.get(mode, {}).get("started") or now()
+        system.save(SWEPT, json.dumps({**d, mode: {"done": now(), "from": at if at[:10] == now()[:10] else now()}}, ensure_ascii=False))
+
+
+def swept_today():
+    """{mode: (when it ended, from when a later look must start)} of today. What came while it ran was maybe missed, so its start counts."""
+    out = {}
+    for mode, x in notes_of(SWEPT, {}).items():
+        with contextlib.suppress(KeyError, TypeError, ValueError):
+            if x["done"][:10] == now()[:10]:
+                since = datetime.datetime.fromisoformat(min(x["from"], x["done"])) - datetime.timedelta(minutes=OVERLAP)
+                out[mode] = x["done"][11:16], since.isoformat(timespec="minutes")[:16].replace("T", " ")
+    return out
+
+
+def sweep_note(mode):
+    """For the first message of a chat that starts with this mode."""
+    done = swept_today().get(mode)
+    return (f"`{mode}` already ran today and ended at {done[0]}. Do not do it again: look only at what came since {done[1]}, then run `flncli board swept {mode}`." if done
+            else f"When `{mode}` is done to its end, and only then, run `flncli board swept {mode}`. A later chat of today then looks only at what is new.")
+
+
+def terminal_talk(hours=24):
+    """What was said only in the terminal, which no other chat has seen: ["09:12 KEY you: … | you were told: …"]."""
+    day, rows = (datetime.datetime.now().astimezone() - datetime.timedelta(hours=hours)).isoformat(timespec="seconds"), []
+    for path in [TALK, *history.DIR.glob("*.jsonl")]:
+        if age(path) > hours * 3600:
+            continue
+        for line in path.read_text(encoding="utf-8").splitlines():
+            with contextlib.suppress(ValueError, KeyError, TypeError):
+                if '"terminal"' in line and (x := json.loads(line))["at"] > day:
+                    rows.append((x["at"], path.stem if path != TALK else "", "the user" if x["by"] == "you" else "the assistant", " ".join(str(x["text"]).split())))
+    return [f"{at[11:16]} {f'{key} ' if key else ''}{who}: {text[:400]}" for at, key, who, text in sorted(rows)[-12:]]
+
+
+def today(most=0):
     """What waits for the user, in the order of the page."""
     try:
         d = json.loads((SD / ".menu-state").read_text())
         rows = [" | ".join([x["key"], x["what"], x["name"], *([f"due {x['due']}"] if x["due"] else []), *(["urgent"] if x["urgent"] else [])]) for x in d["you"]]
-        print("\n".join([f"## Waits for the user, first one first: {len(rows)}", *rows, f"Can be picked up: {d['candidates']}", *(f"News: {' '.join(x.split())}" for x in d.get("news", []))]))
+        more = [f"and {len(rows) - most} more: `flncli board today`"] if most and len(rows) > most else []
+        print("\n".join([f"## Waits for the user, first one first: {len(rows)}", *rows[:most or None], *more, f"Can be picked up: {d['candidates']}", *(f"News: {' '.join(x.split())[:200]}" for x in d.get("news", [])[:most or None])]))
     except (OSError, ValueError, KeyError):
         print("The page has not read anything yet. Run this again in a few seconds")
 
@@ -2549,26 +2686,60 @@ def brief(c):
     return {**c, **({"inbox": events} if events else {}), **({"explain": f"{len(notes)} notes, see `flncli board pre`"} if notes else {})}
 
 
+SHORT = ("key", "title", "stage", "turn", "action", "now", "question", "send", "waits_for", "after", "later", "due", "inbox")
+
+
+def open_items():
+    """What the assistant has to go on with. What a workflow does by itself is not its work."""
+    return [c for c in map(load, sorted(SD.glob("*.json"))) if c.get("turn") == "claude" and not progress.by_itself(c) and c.get("stage") != "done" and not groups.put_off(c) and not (c.get("fyi") and "back" not in c)]
+
+
+def resume_short():
+    """After a summary of the chat: what is open now, because the summary may be wrong about it."""
+    items, team = open_items(), [h for h in helpers.look() if not h["ended"]]
+    print(f"From flncli, because this chat was just summarized. What is open now counts, not what you remember. {len(items)} with you:")
+    for c in items[:15]:
+        h = helpers.of(c["key"], team)
+        print(" | ".join([c["key"], str(c.get("title"))[:80], str(c.get("action")), "a helper works on it" if h else "no helper works on it", *(["answer the user's note"] if "back" in c else [])]))
+    loose = [h["name"] or h["id"] for h in team if not any(helpers.of(c["key"], [h]) for c in items)]
+    if loose:
+        print("Other helpers at work: " + ", ".join(loose[:8]))
+    print(*(f"`{m}` ended at {done}" for m, (done, _) in swept_today().items()), "`wait` is running" if age(LISTEN) < 10 else "`wait` is not running: start `flncli board wait` in the background",
+          *(["Events you have not read: run `flncli board events`"] if any(b.get("chat") == chat_id() and not b.get("seen") for b in notes_of(READ_LATER, [])) else []),
+          "One item: `flncli board show KEY --short`. Only Allow on the page or a clear yes in the terminal lets something leave this computer", sep="\n")
+
+
 def resume():
     """What a new chat needs to continue: unfinished work of the chat before it, with what the user last sent."""
-    n, teams = 0, [helpers.look(back) for back in range(4)]  # this chat has none yet, so they are of the chats before it
-    for c in map(load, sorted(SD.glob("*.json"))):
-        if c.get("turn") != "claude" or c.get("stage") == "done" or groups.put_off(c) or c.get("fyi") and "back" not in c:
+    teams, items, used = [helpers.look(back) for back in range(4)], open_items(), 0  # this chat has none yet, so they are of the chats before it
+    (SD / guard.FAILED).unlink(missing_ok=True)
+    n = len(items)
+    for c in items:
+        text = [f"## {c['key']} | {c.get('stage')} | {c.get('action')} | last change {c.get('updated')}"]
+        if used > ROOM:  # a longer text would not reach the chat
+            print(f"{text[0]}\n{str(c.get('title'))[:100]}. The rest: `flncli board show {c['key']} --short`")
             continue
-        n += 1
-        print(f"## {c['key']} | {c.get('stage')} | {c.get('action')} | last change {c.get('updated')}")
-        print(f"{c.get('title')}\n{c.get('now') or 'No note about where this is. Look at the item and its worktree first.'}")
+        text.append(f"{c.get('title')}\n{c.get('now') or 'No note about where this is. Look at the item and its worktree first.'}")
         read_ = [e for e in c.get("inbox", []) if c.get("open_from", 9e9) <= e["seq"] <= c.get("seen", 0)]
         if read_:
-            print("A chat read this and may not have finished it: " + json.dumps(read_[-10:], ensure_ascii=False))
+            text.append("A chat read this and may not have finished it: " + json.dumps(slim(read_[-10:], c["key"], 600), ensure_ascii=False))
             if c.get("send") and any(e["type"] == "allow" for e in read_):
-                print("The user allowed `send`. It may already have gone out: look at the target before you send")
+                text.append("The user allowed `send`. It may already have gone out: look at the target before you send")
         back, h = next(((back, h) for back, team in enumerate(teams) if (h := helpers.of(c["key"], team))), (0, None))
         if h:
-            print(f"Its last helper {'ended' if h['finished'] else 'works on it, so leave it' if not back and not h['ended'] else 'was stopped'}. Last sign at {h['at'][:16].replace('T', ' ')}: {h['doing']}"
-                  + (". That is just now, so the older chat may still be open: wait until it is silent" if back and not h["finished"] and progress.minutes(h["at"]) < 3 else ""))
+            text.append(f"Its last helper {'ended' if h['finished'] else 'works on it, so leave it' if not back and not h['ended'] else 'was stopped'}. Last sign at {h['at'][:16].replace('T', ' ')}: {h['doing']}"
+                        + (". That is just now, so the older chat may still be open: wait until it is silent" if back and not h["finished"] and progress.minutes(h["at"]) < 3 else ""))
         if "back" in c:
-            print(f"The user wrote a note here. Answer with `flncli board reply {c['key']}`, which gives the item back")
+            text.append(f"The user wrote a note here. Answer with `flncli board reply {c['key']}`, which gives the item back")
+        print("\n".join(text))
+        used += sum(map(len, text))
+    if loose := [h for team in teams[1:] for h in team if not h["finished"] and progress.minutes(h["at"]) < 24 * 60 and not any(helpers.of(c["key"], [h]) for c in items)]:
+        print("## Helpers of older chats that were stopped, without an open item")
+        print("\n".join(f"{h['name']}: last sign at {h['at'][:16].replace('T', ' ')}: {h['doing']}" for h in loose[:6]))
+    if talk := terminal_talk():
+        print("\n".join(["## Said in the terminal to an older chat. It is no yes to send something now", *talk]))
+    if done := swept_today():
+        print("\n".join(f"`{m}` was done today and ended at {at}. Look only at what came since {since}" for m, (at, since) in done.items()))
     old = load(SD / "news.json")
     day = (datetime.datetime.now().astimezone() - datetime.timedelta(days=1)).isoformat()
     left = [e for e in old.get("inbox", []) if old.get("open_from", 9e9) <= e["seq"] <= old.get("seen", 0) and e["at"] > day]
@@ -2580,11 +2751,12 @@ def resume():
     if left:  # a later chat does not see these again
         with locked("news") as s:
             s.pop("open_from", None)
+    rest = lambda rows: [*(f"{c['key']} | {c.get('title')}" for c in rows[:10]), *([f"and {len(rows) - 10} more in `flncli board list`"] if len(rows) > 10 else [])]
     if loader.has("challenge") and (without := [c for c in map(load, sorted(SD.glob("*.json"))) if challenge.wanted(c)]):
-        print("\n".join([f"## Finished, without questions: {len(without)}", *(f"{c['key']} | {c.get('title')}" for c in without), WANTED]))
+        print("\n".join([f"## Finished, without questions: {len(without)}", *rest(without), WANTED]))
     if leads := [c for c in map(load, sorted(SD.glob("*.json"))) if c.get("stage") == "candidate" and not worth.offered(c) and (c.get("worth") or {}).get("verdict") != "unknown"]:
-        print("\n".join([f"## Found, not judged yet: {len(leads)}", *(f"{c['key']} | {c.get('title')}" for c in leads), JUDGE]))
-    print(f"{n} unfinished. Continue each one from its note, never from the start: check what is already done before you repeat anything" if n else "Nothing unfinished")
+        print("\n".join([f"## Found, not judged yet: {len(leads)}", *rest(leads), JUDGE]))
+    print(f"{n} unfinished. Continue each one from its note, never from the start: check what is already done before you repeat anything. At most {agents.setting('max_helpers', 4)} helpers at once, the rest later" if n else "Nothing unfinished")
 
 
 def news():
@@ -2611,10 +2783,11 @@ def news():
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("cmd", choices=["start", "stop", "restart", "serve", "put", "wait", "show", "list", "news", "sent", "learn", "today", "resume", "pre", "text", "explain", "allowed", "tokens", "usage", "said", "reply", "history", "offers", "repair", "workflow", *change.COMMANDS])
+    ap.add_argument("cmd", choices=["start", "stop", "restart", "serve", "put", "wait", "show", "list", "news", "sent", "learn", "today", "resume", "pre", "text", "explain", "allowed", "tokens", "usage", "said", "reply", "history", "offers", "events", "swept", "help", "repair", "workflow", *change.COMMANDS])
     ap.add_argument("--file", help="read the input from this file instead of standard input")
     ap.add_argument("args", nargs="*")
-    ap.add_argument("--all", action="store_true", help="show: also what was read, marked and explained before")
+    ap.add_argument("--all", action="store_true", help="show: also what was read, marked and explained before. events: the last ones again")
+    ap.add_argument("--short", action="store_true", help="show: only where the item is. resume: only what is open now")
     ap.add_argument("--seconds", type=int, default=0, help="wait: give up after this long and print []")
     ap.add_argument("--port", type=int, default=8770)
     ap.add_argument("--now", action="store_true", help="restart: also when a yes of the user is not used yet. That yes is lost")
@@ -2627,8 +2800,8 @@ def main():
             return print(change.command(a.cmd, a.args, a))
         except ValueError as e:
             sys.exit(f"Error: {e}")
-    need = {"put": 1, "show": 1, "sent": 2, "learn": 1, "pre": 1, "text": 1, "explain": 1, "allowed": 1, "said": 2, "reply": 1, "history": 1, "repair": 1}.get(a.cmd, 0)
-    if len(a.args) != need and a.cmd != "workflow" and not (a.cmd == "said" and len(a.args) == 3 or a.cmd == "wait" and len(a.args) == 1):
+    need = {"put": 1, "show": 1, "sent": 2, "learn": 1, "pre": 1, "text": 1, "explain": 1, "allowed": 1, "said": 2, "reply": 1, "history": 1, "repair": 1, "swept": 1}.get(a.cmd, 0)
+    if len(a.args) != need and a.cmd != "workflow" and not (a.cmd == "said" and len(a.args) in (1, 3) or a.cmd in ("wait", "help") and len(a.args) == 1 or a.cmd == "show" and a.args):
         ap.error(f"{a.cmd} takes {need} arguments")
     talk = ""
     if a.args and a.args[0].startswith(f"{CHAT}:"):  # one of the chats
@@ -2789,12 +2962,22 @@ def main():
                 read(a.args[0])
             new = wait(a.args, a.seconds)
             print("[" + ",\n".join(json.dumps(e, ensure_ascii=False) for e in new) + "]", flush=True)
+            keep(new, bool(a.args or a.seconds))
             taken(new)
             if any("key" in e for e in new):
                 chat = os.environ.get(system.CHAT, "")
                 BUSY.write_text(json.dumps([{k: e[k] for k in ("key", "type", "at", "mode") if k in e} for e in new if "key" in e] + ([{"chat": int(chat)}] if chat.isdecimal() else [])))
+        elif a.cmd == "events":
+            events(a.all)
+        elif a.cmd == "help":
+            print(manual.about(*a.args))
+        elif a.cmd == "swept":
+            swept(a.args[0])
+            print("ok")
+        elif a.cmd == "resume" and a.short:
+            resume_short()
         elif a.cmd == "resume":
-            today()
+            today(15)
             resume()
         elif a.cmd == "today":
             today()
@@ -2846,6 +3029,11 @@ def main():
                 mine = s.get("turn") == "claude"
             history.add(c, [{"at": now(), "by": "agent", "kind": "sent", "what": what, **{k: (c.get("send") or {}).get(k) for k in (*SEND, "why") if (c.get("send") or {}).get(k)}}])
             print("ok. The item now waits for others. If you have more to do on it, put \"turn\": \"claude\"" if over else "ok. The item still says that you work on it: finish it, or hand it back with `put`" if mine else "ok")
+        elif a.cmd == "said" and len(a.args) == 1:  # about no item: only the next chat needs it
+            with system.lock(SD / ".lock"):
+                old = TALK.read_text(encoding="utf-8").splitlines()[-40:] if TALK.exists() else []
+                system.save(TALK, "\n".join([*old, json.dumps({"at": now(), "by": "you", "text": a.args[0].strip()[:1000], "terminal": True}, ensure_ascii=False)]) + "\n")
+            print("ok")
         elif a.cmd == "said":
             c, (said_, *reply) = read(a.args[0]), a.args[1:]
             history.add(c, [{"at": now(), "by": who, "kind": kind, "text": x.strip(), "terminal": True, **({"chat": talk} if talk else {})} for who, kind, x in zip(("you", "agent"), ("said", "replied"), (said_, *reply)) if x.strip()])
@@ -2873,7 +3061,10 @@ def main():
                 print(f"{x['at'][:16]} {x['by']}: {x['kind']} " + " | ".join(str(v) for k, v in x.items() if k not in ("at", "by", "kind", "gap", "terminal", "chat"))[:300])
         elif a.cmd == "show":
             c = read(a.args[0])
-            print("{" + ",\n".join(f"{json.dumps(k)}: {json.dumps(v, ensure_ascii=False)}" for k, v in (c if a.all else brief(c)).items()) + "}")
+            c, only = c if a.all else brief(c), [*a.args[1:], *(SHORT if a.short else ())]
+            if odd := [k for k in a.args[1:] if k not in c]:
+                print(f"Not there: {', '.join(odd)}. The item has: {', '.join(c)}")
+            print("{" + ",\n".join(f"{json.dumps(k)}: {json.dumps(v, ensure_ascii=False)}" for k, v in c.items() if not only or k in only) + "}")
         else:
             for p in sorted(SD.glob("*.json")):
                 c = load(p)

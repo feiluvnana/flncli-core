@@ -15,7 +15,9 @@ import stats
 GONE = 30  # minutes without a sign after which a helper counts as ended. One that was killed never gets `finished`
 TAIL = 200_000  # bytes. A file can have many megabytes, so only its end is read, and then only what is new
 WORDS = {"Read": "Reading files", "Grep": "Searching the files", "Glob": "Searching the files", "Edit": "Changing files", "Write": "Changing files"}  # tools that don't say what for
-_log, _first, _last = {}, {}, {}  # file -> what was read of it
+_log, _first, _last, _sums = {}, {}, {}, {}  # file -> what was read of it
+SUMMARY = b'"subtype":"compact_boundary"'  # stands in the file for each summary. In a text its quotes would be escaped
+LONG = 2  # summaries after which a helper should hand back
 
 
 def _new(path, at, size):
@@ -77,11 +79,38 @@ def _doing(path, size):
     return doing
 
 
-def look(back=0):
-    """The helpers of the newest chat, or of the one `back` chats before it: [{"task", "since", "doing", "at", "ended", "finished", "name"}]."""
+def _full(path, size):
+    """How often its conversation was summarized. The whole file is searched once, and then only what is new."""
+    at, n = _sums.get(path, (0, 0))
+    if size < at:
+        at, n = 0, 0
+    with path.open("rb") as f:
+        f.seek(at)
+        for line in f:
+            if not line.endswith(b"\n"):
+                break
+            at, n = at + len(line), n + (SUMMARY in line.replace(b'": "', b'":"'))
+    _sums[path] = (at, n)
+    return n
+
+
+def folder():
+    """Where Claude Code keeps the chats of the work folder."""
+    return Path.home() / ".claude" / "projects" / re.sub(r"[^A-Za-z0-9]", "-", str(config.WORK))
+
+
+def last_sign():
+    """When something was last written in the newest chat itself, or 0."""
     try:
-        folder = Path.home() / ".claude" / "projects" / re.sub(r"[^A-Za-z0-9]", "-", str(config.WORK)) / (_chats()[-1 - back] or "-") / "subagents"
-        files = list(folder.glob("agent-*.jsonl"))
+        return (folder() / f"{_chats()[-1] or '-'}.jsonl").stat().st_mtime
+    except (OSError, ValueError, IndexError, AttributeError, TypeError):
+        return 0
+
+
+def look(back=0, chat=""):
+    """The helpers of the newest chat, of the one `back` chats before it, or of `chat`: [{"id", "task", "since", "doing", "at", "ended", "finished", "name", "full"}]."""
+    try:
+        files = list((folder() / (chat or _chats()[-1 - back] or "-") / "subagents").glob("agent-*.jsonl"))
     except (OSError, ValueError, IndexError, AttributeError, TypeError):
         return []
     out = []
@@ -93,8 +122,9 @@ def look(back=0):
             at = datetime.datetime.fromtimestamp(s.st_mtime).astimezone()
             silent = (datetime.datetime.now().astimezone() - at).total_seconds() / 60
             (task, since), name = _task(path), " ".join(str(about.get("description") or "").split())[:120]
-            out.append({"task": task, "since": since, "doing": _doing(path, s.st_size) or name, "at": at.isoformat(timespec="seconds"),
-                        "ended": finished or silent >= GONE, "finished": finished, "name": name})
+            ended = finished or silent >= GONE
+            out.append({"id": path.stem.removeprefix("agent-"), "full": 0 if ended else _full(path, s.st_size), "task": task, "since": since, "doing": _doing(path, s.st_size) or name, "at": at.isoformat(timespec="seconds"),
+                        "ended": ended, "finished": finished, "name": name})
         except (OSError, ValueError, KeyError, TypeError, AttributeError):
             continue
     return out
