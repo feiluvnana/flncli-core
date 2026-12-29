@@ -270,6 +270,21 @@ class Page(unittest.TestCase):
         self.call("/act", {"type": "reopen", "key": "SK-1"})  # the button on the page does the same
         self.assertEqual([self.item("SK-1").get(k) for k in ("stage", "turn", "action")], ["action", "you", "Decide"])
 
+    def test_a_note_that_was_read_and_forgotten_is_named(self):
+        flncli("board", "put", "FG-1", given=json.dumps({"title": "Good to know", "stage": "action", "turn": "you", "action": "Read it", "fyi": True}))
+        self.call("/act", {"type": "note", "key": "FG-1", "text": "Is it still true?"})
+        path = ROOT / "state" / "FG-1.json"
+        flncli("board", "wait", "FG-1", "--seconds", "5")
+        self.assertIn("flncli board reply FG-1", flncli("board", "resume"))
+        c = json.loads(path.read_text())
+        self.assertFalse(board.unanswered(c))  # a chat works on it
+        path.write_text(json.dumps({**c, "updated": "2020-01-01T09:00:00+00:00", "seen_at": "2020-01-01T09:00:00+00:00"}))
+        told = lambda: [e["key"] for e in json.loads(flncli("board", "wait", "--seconds", "2")) if e["type"] == "unanswered"]
+        self.assertEqual(told(), ["FG-1"])
+        self.assertEqual(told(), [])  # said once, not in a circle
+        flncli("board", "reply", "FG-1", given="Yes")
+        self.assertEqual([self.item("FG-1")[k] for k in ("stage", "turn", "action")], ["action", "you", "Read it"])
+
     def test_sent_is_remembered(self):
         flncli("board", "put", "W-4", given=json.dumps({"title": "x", "stage": "ready", "turn": "others", "action": "Waiting", "waits_for": "Mai", "url": "https://github.com/example/shop/pull/7"}))
         self.assertFalse(self.item("W-4").get("sent"))

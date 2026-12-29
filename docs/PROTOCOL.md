@@ -139,6 +139,8 @@ Every event has `key`, `seq`, `at` and `type`.
 | `deny` | don't send it | `do`, `to`, `text` (why, or what to change) | change it, or drop it |
 | `reply` | the answer to `question` | `question`, `text` | go on. It is never a yes to send something |
 | `note` | the user wants something done with this item. The key `chat` is the general chat | `text` | do it on this computer, answer with `flncli board reply KEY < answer.txt`, then give the turn back |
+| `unanswered` | you read a note of this item long ago, and it still shows that you work on it | `title`, `text` | finish it, then `flncli board reply KEY` |
+| `improve` | flncli found something to improve in itself. Comes only together with another event | `text` | do what `text` says, after the rest |
 | `after` | what the item waited for is finished | `refs` | continue |
 | `news` | the one-minute check found something | `items: [{key, kind, from, ref, title, url, size, try}]`, `hold_new` | handle the batch with a helper of that `size` |
 | `scan` | the user picked a suggestion in the text box, or a routine | `mode`, `does` | run that mode of the work flow, or do what `does` says |

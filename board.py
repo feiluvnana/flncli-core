@@ -917,6 +917,11 @@ def give_back(s):
         s.update({"turn": "you", "action": "", **back})
 
 
+def unanswered(c):
+    """A chat read the user's note long ago, and then neither answered nor changed the item."""
+    return "back" in c and not groups.put_off(c) and (progress.of(c, True, False) or {}).get("state") == "stopped"
+
+
 def ask_agent(gh, key, text, **more):
     """The user wants the assistant to do something about any row, also one that has no item yet, or about nothing on the page: `chat`."""
     if key == CHAT and not (SD / f"{CHAT}.json").exists():
@@ -1558,7 +1563,7 @@ def given():
 def wait(keys, seconds):
     """Every event is printed once, by one chat. A chat that starts to listen later takes over."""
     BUSY.unlink(missing_ok=True)
-    me, end, known, new = secrets.token_hex(8), time.time() + seconds if seconds else float("inf"), {}, []
+    me, end, known, new, asked = secrets.token_hex(8), time.time() + seconds if seconds else float("inf"), {}, [], {}
     if not keys:
         SD.mkdir(parents=True, exist_ok=True)
         LISTEN.write_text(me)
@@ -1576,12 +1581,18 @@ def wait(keys, seconds):
             try:
                 at = path.stat().st_mtime_ns
             except OSError:
+                asked.pop(path.stem, None)
                 continue
             if known.get(path) == at:  # read a file again only when it changed
                 continue
             known[path] = at
-            new += [{"key": path.stem, **e} for e in unread(load(path))]
-        if new:
+            c = load(path)
+            new = [e for e in new if e["key"] != path.stem] + [{"key": path.stem, **e} for e in unread(c)]
+            asked[path.stem] = c
+        if not keys:  # `taken` writes down that a chat was told, so it is told again only after another silence
+            new += [{"key": k, "seq": c.get("seen", 0), "at": now(), "type": "unanswered", "title": c.get("title"),
+                     "text": f"You read a note of the user here and it still says that you work on it. Finish it, then answer with `flncli board reply {k}`, which gives it back"} for k, c in asked.items() if unanswered(c)]
+        if any(e["type"] != "improve" for e in new):  # that one can wait until the chat is awake anyway
             return sorted(new, key=lambda e: e["at"])
         time.sleep(1)
     return []
@@ -1625,7 +1636,7 @@ def resume():
     """What a new chat needs to continue: unfinished work of the chat before it, with what the user last sent."""
     n = 0
     for c in map(load, sorted(SD.glob("*.json"))):
-        if c.get("turn") != "claude" or c.get("stage") == "done" or groups.group(c) in ("later", "fyi"):
+        if c.get("turn") != "claude" or c.get("stage") == "done" or groups.put_off(c) or c.get("fyi") and "back" not in c:
             continue
         n += 1
         print(f"## {c['key']} | {c.get('stage')} | {c.get('action')} | last change {c.get('updated')}")
@@ -1633,6 +1644,8 @@ def resume():
         read_ = [e for e in c.get("inbox", []) if c.get("open_from", 9e9) <= e["seq"] <= c.get("seen", 0)]
         if read_:
             print("A chat read this and may not have finished it: " + json.dumps(read_[-10:], ensure_ascii=False))
+        if "back" in c:
+            print(f"The user wrote a note here. Answer with `flncli board reply {c['key']}`, which gives the item back")
     old = load(SD / "news.json")
     day = (datetime.datetime.now().astimezone() - datetime.timedelta(days=1)).isoformat()
     left = [e for e in old.get("inbox", []) if old.get("open_from", 9e9) <= e["seq"] <= old.get("seen", 0) and e["at"] > day]
