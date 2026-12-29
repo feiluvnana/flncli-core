@@ -146,6 +146,43 @@ class Quiz(unittest.TestCase):
         practice.go_on(s)
         self.assertEqual(practice.result(s), {"passed": True, "first_try": "1/1", "missed": []})
 
+    def test_a_question_without_text_is_filled_from_its_card_or_not_shown(self):
+        cards = {"1": {"question": "Who pays the fee?", "area": "Cart", "topic": "Fees", "from": "T-1", "due": "2099-01-01", "asked": 1, "missed": 1}}
+        practice.FILE.write_text(json.dumps(cards))
+        row = {"from": "T-1", "round": "", "title": "A", "at": AT, "verdict": "partial"}
+        practice.PAST.write_text(json.dumps({"a": {**row, "id": "q1", "topic": "Fees"}, "b": {**row, "id": "q2", "topic": "Nobody knows"}}))
+        [q] = practice.past()
+        self.assertEqual((q["question"], q["old"], q["marked"], q["verdict"], q["set"]), ("Who pays the fee?", True, True, "partial", "challenge"))
+        self.assertNotIn("choices", q)
+        s = {"key": "T-1", "challenge": {"items": [{"id": "q2", "topic": "Nobody knows"}]}}
+        self.assertEqual((practice.left(s), practice.readable(s)), ([], []), "an empty question never waits for the user")
+
+    def test_a_stored_text_is_never_lost(self):
+        s = challenge(1, "T-1")
+        practice.answer(s, "q1", "`0`", AT)
+        practice.keep(s, over=True)
+        s["challenge"]["items"] = [{"id": "q1", "topic": "Empty", "verdict": "pass"}]
+        practice.keep(s, over=True)
+        self.assertEqual([q["question"] for q in practice.past()], ["What does line 1 return?"])
+        s["challenge"]["items"] = [question(7) | {"id": "q1", "verdict": "pass"}]
+        practice.keep(s, over=True)
+        self.assertEqual(sorted(q["question"] for q in practice.past()), ["What does line 1 return?", "What does line 7 return?"])
+
+    def test_practice_and_challenge_are_counted_apart(self):
+        s = challenge(2, "T-1")
+        practice.answer(s, "q1", "`1`", AT)
+        practice.answer(s, "q2", "`0`", AT)
+        self.assertEqual([(a["asked"], a["missed"]) for a in practice.summary() if a["area"] == "Cart"], [], "a challenge is no progress in practice")
+        due_now()
+        self.assertEqual([(a["asked"], a["due"]) for a in practice.summary() if a["area"] == "Cart"], [(0, 1)], "but what was missed comes back there")
+        practice.keep(s, over=True)
+        p = challenge(1, "practice", kind="practice", round=AT)
+        p["challenge"]["items"][0]["question"] = "Who may cancel?"
+        practice.answer(p, "q1", "`0`", AT)
+        practice.keep(p, over=True)
+        self.assertEqual({q["question"]: q["set"] for q in practice.past()}["Who may cancel?"], "practice")
+        self.assertEqual({q["set"] for q in practice.past() if q["from"] == "T-1"}, {"challenge"})
+
     def test_unanswered_questions_are_kept(self):
         s = challenge(3, "practice", kind="practice", round="r1", topic="Cart")
         practice.answer(s, "q1", "`0`", AT)

@@ -48,6 +48,17 @@ class Tidy(unittest.TestCase):
         self.assertEqual(list(self.read("archive/practice-past.json")), ["a"])
         self.assertNotIn("free text", [x["question"] for x in practice.past()])
 
+    def test_questions_without_a_text_are_repaired_or_archived(self):
+        row = {"from": "T-1", "round": "", "title": "A", "at": OLD, "verdict": "partial"}
+        practice.PAST.write_text(json.dumps({"a": {**row, "id": "q1", "topic": "Fees"}, "b": {**row, "id": "q2", "topic": "Lost"}}))
+        practice.FILE.write_text(json.dumps({"1": {"question": "Who pays?", "area": "Cart", "topic": "Fees", "from": "T-1", "due": "2099-01-01", "asked": 1, "missed": 1}}))
+        self.put("T-1", stage="quiz", turn="you", challenge={"total": 2, "items": [{"id": "q1", "topic": "Fees", "verdict": "partial"}, {"id": "q2", "topic": "Lost"}]})
+        tidy.run()
+        self.assertEqual({i: q["question"] for i, q in self.read("practice/past.json").items()}, {"a": "Who pays?"})
+        self.assertEqual(list(self.read("archive/practice-past.json")), ["b"])
+        c = self.read("T-1.json")["challenge"]
+        self.assertEqual((c["total"], [q["question"] for q in c["items"]]), (1, ["Who pays?"]))
+
     def test_earlier_note_and_done_item_are_closed_with_the_old_values_kept(self):
         self.put("note", note=True, due="2020-01-01", stage="ready", turn="you")
         self.put("done", stage="done", turn="you", now="working")

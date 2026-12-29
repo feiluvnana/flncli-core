@@ -31,8 +31,36 @@ def archive():
     return PAST.parent.parent / "archive" / "practice-past.json"
 
 
+def with_text(q, cards):
+    """A question whose text is gone, filled from its repeat card. None when no card is surely the one, because an empty question helps nobody."""
+    if q.get("question"):
+        return q
+    c = cards.get(q.get("card"))
+    if c is None:
+        same = [c for c in cards.values() if c["from"] == q.get("from") and c.get("topic") and c["topic"] in (q.get("topic"), q.get("aspect"))]
+        c = same[0] if len(same) == 1 else None
+    if c is None or not c.get("question"):
+        return None
+    text = {k: c[k] for k in CONTENT if c.get(k) and k != "choices"}  # the answer was written, so choices would tell a wrong story
+    return {"area": c["area"], "aspect": c["topic"], **{k: v for k, v in q.items() if v is not None}, **text}
+
+
+def readable(item, cards=None):
+    """The questions of an item that have a text."""
+    qs = (item.get("challenge") or {}).get("items") or []
+    if all(q.get("question") for q in qs):
+        return qs
+    cards = load() if cards is None else cards
+    return [{k: v for k, v in full.items() if k != "from" or "from" in q} for q in qs if (full := with_text({"from": item.get("key"), **q}, cards))]
+
+
 def load():
     return json.loads(FILE.read_text()) if FILE.exists() else {}
+
+
+def _challenged(c):
+    """[asked, missed] in a challenge. Those do not count for the progress in practice."""
+    return c.get("in_challenge") or ([1, 1] if c["from"] != "practice" and c["asked"] else [0, 0])
 
 
 def record(key, q, verdict, today=None):
@@ -48,6 +76,7 @@ def record(key, q, verdict, today=None):
             return
         c = cards[cid] = {"area": q.get("area") or AREAS[0], "topic": q.get("aspect", ""), "question": q["question"],
                           "from": key, "level": -1, "asked": 0, "missed": 0}
+    before = _challenged(c)
     if q.get("choices"):  # the newest wording, whole: old choices don't fit a new question
         for k in CONTENT:
             c.pop(k, None)
@@ -60,13 +89,15 @@ def record(key, q, verdict, today=None):
         c.update(level=0, missed_on=today.isoformat())
         c["missed"] += 1
     c["asked"] += 1
+    if key != "practice":
+        c["in_challenge"] = [before[0] + 1, before[1] + (verdict != "pass")]
     c["due"] = (today + datetime.timedelta(days=GAPS[max(c["level"], 0)])).isoformat()
     system.save(FILE, json.dumps(cards, ensure_ascii=False, indent=1))
 
 
 def left(item):
     """The questions of a round that have no mark yet."""
-    return [q for q in (item.get("challenge") or {}).get("items", []) if q.get("verdict") not in MARKS]
+    return [q for q in (item.get("challenge") or {}).get("items", []) if q.get("verdict") not in MARKS and q.get("question")]
 
 
 def keep(item, over=False):
@@ -76,7 +107,13 @@ def keep(item, over=False):
     for q in (item.get("challenge") or {}).get("items", []):
         if over or q.get("verdict") in MARKS:
             at = ((q.get("answers") or [{}])[-1].get("at") or start or item.get("updated") or "")[:19]
-            new[f"{item['key']}:{start}:{q['id']}"] = {**q, "from": item["key"], "round": start, "title": item.get("topic") or item.get("title", ""), "at": at}
+            i, row = f"{item['key']}:{start}:{q['id']}", {**q, "from": item["key"], "round": start, "title": item.get("topic") or item.get("title", ""), "at": at}
+            was = new.get(i) or {}
+            if was.get("question") and row.get("question") and was["question"] != row["question"]:  # another question took its place
+                new[f"{i}:{hashlib.sha1(was['question'].encode()).hexdigest()[:6]}"] = was
+            else:  # a text that was stored once is never lost
+                row = {**{k: was[k] for k in (*CONTENT, "area", "aspect", "topic") if was.get(k)}, **{k: v for k, v in row.items() if v is not None}}
+            new[i] = row
     if new != old:
         system.save(PAST, json.dumps(new, ensure_ascii=False, indent=1))
 
@@ -125,7 +162,7 @@ def go_on(item):
         for q in to_repeat(item):
             q["again"] = True
             q.pop("verdict")  # the first mark stays in `answers`
-    if after := [q for q in items[at + 1:] + items[:at + 1] if hidden(q)]:
+    if after := [q for q in items[at + 1:] + items[:at + 1] if hidden(q) and q.get("question")]:
         item["challenge"]["current"] = after[0]["id"]
 
 
@@ -177,17 +214,23 @@ def past(live=()):
     """For the page, the newest first. The expected answer stays hidden while a question is open. `live`: the items that ask questions now."""
     asked = {(c["key"], q["id"], q.get("question")) for c in live for q in c["challenge"].get("items", []) if hidden(q)}
     rows = json.loads(PAST.read_text()) if PAST.exists() else {}
-    out = []
+    out, cards = [], load()
     for i, q in rows.items():
-        marked = q.get("verdict") in MARKS and (q["from"], q["id"], q.get("question")) not in asked
-        out.append({"id": i, **{k: v for k, v in q.items() if k != "id" and (marked or k not in ANSWER)}, "marked": marked})
+        q = with_text(q, cards)
+        if q is None:
+            continue  # tidy.py archives it
+        old = not q.get("choices")  # a written answer, from before 1.0.1. Nobody can be asked it again
+        marked = (old or q.get("verdict") in MARKS) and (q["from"], q["id"], q["question"]) not in asked
+        out.append({"id": i, **{k: v for k, v in q.items() if k != "id" and (marked or k not in ANSWER)}, "marked": marked, **({"old": True} if old else {})})
     gone = json.loads(archive().read_text()) if archive().exists() else {}
     known = {q["question"] for q in [*out, *gone.values()] if q.get("question")}
-    for i, c in load().items():  # from before 1.0.1, when only the question and the result were kept
+    for i, c in cards.items():  # from before 1.0.1, when only the question and the result were kept
         if c["question"] not in known:
             missed, passed = c.get("missed_on") or "", c.get("passed_on") or ""
             out.append({"id": f"card:{i}", "question": c["question"], "area": c["area"], "aspect": c["topic"], "from": c["from"], "title": "",
                         "round": "", "at": max(missed, passed), "verdict": "wrong" if missed >= passed else "pass", "marked": True, "old": True})
+    for q in out:
+        q["set"] = "practice" if q["from"] == "practice" else "challenge"
     return sorted(out, key=lambda q: q["at"], reverse=True)
 
 
@@ -215,12 +258,15 @@ def live():
 
 
 def summary():
+    """The subjects of practice. What was asked in a challenge counts there, but a missed one still comes back here."""
     cards, today = live(), datetime.date.today().isoformat()
     out = []
     for a in AREAS + sorted({c["area"] for c in cards.values()} - set(AREAS)):
         cs = [c for c in cards.values() if c["area"] == a]
-        out.append({"area": a, "asked": sum(c["asked"] for c in cs), "missed": sum(c["missed"] for c in cs),
-                    "due": sum(c["due"] <= today for c in cs)})
+        row = {"area": a, "asked": sum(c["asked"] - _challenged(c)[0] for c in cs), "missed": sum(c["missed"] - _challenged(c)[1] for c in cs),
+               "due": sum(c["due"] <= today for c in cs)}
+        if a in AREAS or row["asked"] or row["due"]:
+            out.append(row)
     return out
 
 

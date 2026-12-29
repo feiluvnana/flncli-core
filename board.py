@@ -1016,6 +1016,8 @@ def snapshot(gh):
         for e in c.get("repos") or []:
             e.setdefault("name", Path(e["dir"]).name)
         c["recap"] = recap.get(c["key"])
+        if (c.get("challenge") or {}).get("items"):
+            c["challenge"]["items"] = practice.readable(c)
         for q in (c.get("challenge") or {}).get("items", []):
             practice.shuffle(f"{c['key']}{c.get('round', '')}", q)
             if practice.hidden(q):
@@ -1666,6 +1668,8 @@ def main():
             with locked(a.args[0], "agent") as s:
                 if isinstance(ch := patch.get("challenge"), dict) and ch.get("items") and not unfit(patch).get("challenge"):
                     practice.complete(ch["items"], (s.get("challenge") or {}).get("items"))
+                if "challenge" in patch and not patch["challenge"]:
+                    practice.keep(s, over=True)  # the questions leave the item, their text stays under past questions
                 merged, was = {**merge(s, patch), "key": a.args[0]}, s.get("send") or {}
                 if isinstance(new := merged.get("send"), dict) and any(new.get(k) != was.get(k) for k in SEND):
                     if not str(new.get("do") or "").strip():

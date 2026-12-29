@@ -97,9 +97,11 @@ After each event give the turn back: set `turn` to `you` or `others` and `action
 
 ### Questions
 
+Practice (`practice`) and the challenge of an item use the same questions and nothing else in common: each has its own tab, progress and history. Ask about rules, spec, flows, contracts, data, operations and decisions, not only code (`flows/practice.md`).
+
 Every question has choices. A new one needs `question`, `choices`, `right` (exactly one of the choices), `why` and `remember`; one with only `id` and `card` is filled from the card. Send all questions at once.
 The page mixes the choices, marks a click at once and shows `why` and `remember`. This needs no agent. Until then the page does not get the answer. `question`, `choices`, `why` and `remember` are markdown; HTML is shown as plain text.
-A missed question comes back in practice after 1, 3, 7, 16, 35 and 90 days. In the challenge of a PR it is also asked once more at the end.
+A missed question comes back in practice after 1, 3, 7, 16, 35 and 90 days. In the challenge of a PR it is also asked once more at the end. The text of a question is never dropped once it is stored: a question from before 1.0.1 has no choices, is shown as an old one and is not asked again.
 
 Always give `url`, so the user can open the source. In `ready`, the state of the PR on GitHub sets `turn` and `action` by itself.
 

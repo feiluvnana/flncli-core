@@ -71,21 +71,50 @@ def _past():
     rounds = {c["key"]: c.get("round") or (c.get("since", "") if c.get("kind") == "practice" else "") for c in _items()}
     with system.lock(config.STATE / ".lock"):
         rows = json.loads(practice.PAST.read_text())
-        gone, newest = {}, set()
+        gone, newest, cards, found = {}, set(), practice.load(), 0
+        for i, q in rows.items():
+            if not q.get("question"):
+                if full := practice.with_text(q, cards):
+                    rows[i], found = full, found + 1
+                else:
+                    gone[i] = q
         for i, q in sorted(rows.items(), key=lambda x: x[1].get("at", ""), reverse=True):
+            if i in gone:
+                continue
             same = (q.get("from"), q.get("question"))
             known = q.get("from") in rounds or not (config.STATE / f"{q.get('from')}.json").exists()  # never guess about an unreadable item
             earlier = known and q.get("round", "") != rounds.get(q.get("from"))
             if same in newest or earlier and (not q.get("choices") or q.get("verdict") not in practice.MARKS and _age(q.get("at")) > UNANSWERED):
                 gone[i] = q
             newest.add(same)
-        if gone:
+        if gone or found:
             path = practice.archive()
             old = json.loads(path.read_text()) if path.exists() else {}
             path.parent.mkdir(parents=True, exist_ok=True)
             system.save(path, json.dumps({**old, **gone}, ensure_ascii=False, indent=1))  # first, so a crash loses nothing
             system.save(practice.PAST, json.dumps({i: q for i, q in rows.items() if i not in gone}, ensure_ascii=False, indent=1))
-    return [f"{len(gone)} old practice questions archived"] if gone else []
+    return [f"{n} {what}" for n, what in ((len(gone), "old practice questions archived"), (found, "old questions got their text back")) if n]
+
+
+def _empty():
+    """A question of an item that has no text: read it from its card, or archive it."""
+    import board
+    out, cards = [], practice.load()
+    empty = lambda c: any(not q.get("question") for q in (c.get("challenge") or {}).get("items") or [])
+    for key in [c["key"] for c in _items() if empty(c)]:
+        with board.locked(key, act="tidy") as state:
+            if not empty(state):
+                continue
+            was, now = state["challenge"]["items"], practice.readable(state, cards)
+            _log({"key": key, "was": {"challenge": {"items": was}}})
+            state["challenge"]["items"] = now
+            if lost := len(was) - len(now):
+                if state["challenge"].get("total"):
+                    state["challenge"]["total"] = max(state["challenge"]["total"] - lost, len(now))
+                if not now:
+                    state.pop("challenge")
+        out.append(f"{key}: questions without a text repaired or archived")
+    return out
 
 
 def _changes(c, today):
@@ -172,7 +201,7 @@ def _files():
 
 def run():
     """Every rule once. Cheap, and safe to run every minute."""
-    return [*_past(), *_closed(), *_doubles(), *_histories(), *_files()]
+    return [*_past(), *_empty(), *_closed(), *_doubles(), *_histories(), *_files()]
 
 
 def check():

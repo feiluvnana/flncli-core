@@ -123,11 +123,14 @@ The core knows no workflow. A **flow** is a set of instructions plus a tab:
 | Tab | For |
 |---|---|
 | Work | **Today** (what to do first, what only needs your yes, what is ready to check, what is coming, your daily note), everything that waits for you, and what your assistant is doing |
-| Practice | questions, your weak points, and past practice with every answer explained |
+| Practice | questions about the whole project, your weak points, and past practice with every answer explained |
+| Challenge | questions about one change, to check that you understand it: open ones, your score, and past ones |
 | Settings | all settings, **Statistics** (work done, answers, tokens, what you use in flncli, what left this computer) and **About flncli**: every tab, flow, connection and agent you have now |
 | your own flows | one tab each |
 
-## Practice
+## Practice and Challenge
+
+Practice goes over the project again and again: rules, spec, flows, data, code. A challenge checks that you understand one change. They look the same and are counted apart. What you miss in a challenge comes back in Practice.
 
 Every question has choices. The page mixes them, marks your click at once and shows why, and the one detail to remember. No model is needed for that. `practice.py` keeps each question you missed, in practice or in a PR challenge. A pass moves it one step: 1, 3, 7, 16, 35, then 90 days. A miss puts it back to tomorrow. Getting it right just after a miss does not count as learned, and it moves at most one step a day. You can stop a question for good in the list of weak points.
 
