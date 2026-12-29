@@ -3,6 +3,7 @@ import datetime
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -485,6 +486,67 @@ class Page(unittest.TestCase):
         flncli("board", "start")  # as the next `flncli` does
         self.assertEqual(board.PIDFILE.read_text(), page)
         self.assertEqual(board.allowed("Y-2")["text"], "Hello")
+
+    def test_a_part_that_is_off_is_gone_but_an_approval_stays(self):
+        base = ROOT / "modules"  # made-up modules of the user with the names of the parts. They are off until the user turns them on
+        put = lambda key, **x: flncli("board", "put", key, given=json.dumps(x))
+        q = {"id": "q1", "aspect": "What", "question": "Is it so?", "choices": ["Yes", "No"], "right": "Yes", "why": "It is so", "remember": "So it is"}
+        put("O-1", title="Quiz", stage="quiz", turn="you", action="Answer", challenge={"items": [q]})
+        put("O-2", title="Bare", stage="quiz", turn="you", action="Answer")
+        put("chat", title="Chat", kind="chat", stage="action", turn="you", action="Read")
+        parts = {"daily", "chat", "memory", "challenge"}
+        gone = ("/daily", "/chats", "/chat?x", "/memory", "/memory/entry?id=x")
+        posts = ({"type": "memory_ask", "text": "x"}, {"type": "memory_undo", "change": "x"}, {"type": "note", "key": "chat", "text": "x"}, {"type": "answer", "key": "O-1", "id": "q1", "pick": "Yes"}, {"type": "next", "key": "O-1"})
+
+        def until(own):
+            self.call("/act", {"type": "check"})  # the next round looks at the folders
+            for _ in range(150):
+                if {m["name"] for m in self.call("/data")["modules"] if m["own"]} == own:
+                    return
+                time.sleep(0.1)
+            self.fail("the round did not see the folders")
+        self.assertEqual(self.item("O-1")["challenge"]["items"][0]["id"], "q1")
+        self.assertIn("text", self.call("/daily"))
+        try:
+            for n in parts:
+                (base / n).mkdir(parents=True)
+                (base / n / "module.json").write_text(json.dumps({"title": n, "about": "For a test."}))
+            until(parts)
+            for path in gone:
+                for token, code in ((None, 404), ("wrong", 403)):
+                    with self.subTest(path), self.assertRaises(urllib.error.HTTPError) as e:
+                        self.call(path, token=token)
+                    self.assertEqual(e.exception.code, code)
+            for body in posts:
+                with self.subTest(body["type"]), self.assertRaises(urllib.error.HTTPError) as e:
+                    self.call("/act", body)
+                self.assertIn("is off", e.exception.read().decode())
+            d = self.call("/data")
+            self.assertEqual((set(d["chat"].values()), "turn" in d["chat"], [i for i in d["items"] if i["key"] == "chat"]), ({None}, True, []))
+            put("chat", send={"do": "Post", "to": "Ann", "text": "Hello"})
+            self.click({"type": "allow", "key": "chat", "mark": self.item("chat")["send"]["mark"]})
+            self.assertEqual(board.allowed("chat")["text"], "Hello")
+            self.assertEqual(("challenge" in self.item("O-1"), self.item("O-1")["action"]), (False, "Skip the challenge"))
+            self.assertIn("LOOK  Challenge is off", put("O-3", title="New", stage="code", turn="claude", challenge={"items": [q]}))
+            self.assertNotIn("challenge", board.load(board.SD / "O-3.json"))
+            for key in ("O-1", "O-2"):
+                self.call("/act", {"type": "skip_quiz", "key": key})
+                self.assertEqual(self.item(key)["action"], "Moving on without the challenge")
+            self.assertEqual(len(board.load(board.SD / "O-1.json")["challenge"]["items"]), 1)  # nothing is lost
+            for n in parts:
+                self.click({"type": "module", "name": n, "values": {"on": True}})
+            self.assertIn("text", self.call("/daily"))
+            self.assertIn("challenge", self.item("O-1"))
+            self.assertNotIn("chat", [i["key"] for i in self.call("/data")["items"]])
+        finally:
+            shutil.rmtree(base, True)
+            cfg = json.loads((ROOT / "flncli.json").read_text())
+            for n in parts:
+                cfg.get("modules", {}).pop(n, None)
+            (ROOT / "flncli.json").write_text(json.dumps(cfg))
+            for k in ("O-1", "O-2", "O-3", "chat"):
+                (board.SD / f"{k}.json").unlink(missing_ok=True)
+            until(set())
 
     def test_settings_are_checked(self):
         for bad in ({"check_seconds": 1}, {"agents": {}}, {"sources": "evil.py"}, {"agent": "--x"}):

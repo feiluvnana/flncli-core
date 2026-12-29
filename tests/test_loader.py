@@ -1,6 +1,7 @@
 """The module loader, the rules every module must follow, and the module `hours` as the worked example."""
 import contextlib
 import datetime
+import io
 import json
 import os
 import re
@@ -395,7 +396,7 @@ class Core(Case):
         """(the role of the assistant, what was printed) for one `flncli ...`."""
         role = []
         with mock.patch("agents.pick", return_value="claude"), mock.patch("agents.command", side_effect=lambda *a, **k: role.extend(a) or sys.exit(0)), \
-                mock.patch("flncli.open_page"), mock.patch.object(sys, "argv", ["flncli", *args]):
+                mock.patch("flncli.open_page"), mock.patch.object(sys, "argv", ["flncli", *args]), contextlib.redirect_stdout(io.StringIO()):
             try:
                 flncli.main()
             except SystemExit as e:
@@ -403,7 +404,7 @@ class Core(Case):
         return next((x for x in role if "## Spend few tokens" in str(x)), role[-1] if role else "")
 
     def test_a_flow_a_command_and_words_for_the_role(self):
-        folder = self.module("demo", f"def command(args):\n    open({str(self.tmp / 'ran')!r}, 'w').write(' '.join(args))\n", flows={"learn": {"file": "learn.md"}})
+        folder = self.module("demo", f"def command(args):\n    with open({str(self.tmp / 'ran')!r}, 'w') as f:\n        f.write(' '.join(args))\n", flows={"learn": {"file": "learn.md"}})
         (folder / "learn.md").write_text("Learn", encoding="utf-8")
         (folder / "prompt.md").write_text("- Say demo", encoding="utf-8")
         loader.refresh()
@@ -419,6 +420,16 @@ class Core(Case):
         self.assertLess(role.index("## Work"), role.index("- Say demo"))
         self.assertLess(role.index("- Say demo"), role.index("## Spend few tokens"))
         self.assertEqual("\n".join(x for x in role.splitlines() if "Say demo" not in x and "learn.md" not in x), "\n".join(plain.splitlines()))
+
+    def test_notifications(self):
+        self.config({"settings": {"quiet_from": 0, "quiet_to": 24}})
+        self.assertTrue(board.quiet())
+        self.config({"settings": {"quiet_from": 0, "quiet_to": 0}})
+        self.assertFalse(board.quiet())
+        self.module("notify", "def quiet(now):\n    return True\n", on=True)
+        self.assertTrue(board.quiet())
+        loader.save("notify", {"on": False})
+        self.assertFalse(board.quiet())  # else the icon would announce everything when they are on again
 
     def test_tidy_and_improve_are_commands_with_and_without_a_module(self):
         with mock.patch("tidy.report", return_value="old") as report:

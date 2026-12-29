@@ -834,7 +834,7 @@ def short(i):
         where = (p["ref"] if p else i["key"]).split("/")[-1].replace("#", " #")
     elif i.get("repos"):
         where = i["repos"][0]["name"]
-    what = ("Remind them" if i.get("nudge") else i.get("short")) or {"code": "Read the draft" if i.get("draft") else "Review code", "test": "Test", "quiz": "Answer a question", "review": "Decide on the review"}.get(i.get("stage"))
+    what = ("Remind them" if i.get("nudge") else i.get("short")) or {"code": "Read the draft" if i.get("draft") else "Review code", "test": "Test", "quiz": "Answer a question" if loader.has("challenge") else "Skip the challenge", "review": "Decide on the review"}.get(i.get("stage"))
     if not what and p:
         what = ("Fix conflict" if p["conflict"] else "Fix CI" if p["ci"] in ("FAILURE", "ERROR") else "Finish draft" if p["draft"]
                 else "Merge" if p["decision"] == "APPROVED" else "Answer review")
@@ -848,6 +848,8 @@ def icon(what):
 
 def quiet():
     """No notifications now. The icon tells what came in, once, when this ends."""
+    if "quiet" in loader.modules().get("notify", {}).get("hooks", []):  # with notifications off nothing waits: the icon must go on learning what is there
+        return loader.on("notify") and loader.quiet()
     a, b, h = config.setting("quiet_from"), config.setting("quiet_to"), datetime.datetime.now().hour
     return a <= h < b if a < b else a != b and (h >= a or h < b)
 
@@ -906,6 +908,9 @@ def learned():
 
 
 ASKED = "Doing what you asked"
+OFF = "This part is off. Turn it on in Settings, Modules"
+PARTS = {"/daily": "daily", "/chats": "chat", "/chat": "chat", "/memory": "memory", "/memory/entry": "memory",  # what answers only while its module is on
+         "memory_ask": "memory", "memory_undo": "memory", "answer": "challenge", "next": "challenge", "resume_quiz": "challenge"}
 
 
 def give_back(s):
@@ -917,6 +922,8 @@ def give_back(s):
 
 def ask_agent(gh, key, text, **more):
     """The user wants the assistant to do something about any row, also one that has no item yet, or about nothing on the page: `chat`."""
+    if key == CHAT and not loader.has("chat"):
+        raise ValueError(OFF)
     if key == CHAT and not (SD / f"{CHAT}.json").exists():
         with locked(CHAT) as s:
             s.update(title="Chat with your assistant", kind="chat", stage="action", turn="others", action="", steps=False)
@@ -985,7 +992,7 @@ def age(path):
 
 def daily(items, gh):
     """A note for a stand-up or a daily report, from what is on the page. The user edits and sends it."""
-    conf, day = config.CFG.get("daily", {}), datetime.date.today()
+    conf, day = config.given("daily", {}), datetime.date.today()
     last, free = day - datetime.timedelta(days=1), routine.off()
     while not routine.workday(last, free) and (day - last).days < 14:
         last -= datetime.timedelta(days=1)
@@ -1023,6 +1030,7 @@ def daily(items, gh):
 def snapshot(gh):
     prs, items, linked, broken = {p["ref"]: p for p in gh.data["open"]}, [], set(), []
     listening, busy = age(LISTEN) < 10, age(BUSY) < 45 * 60
+    quizzes, talk = loader.has("challenge"), loader.has("chat")
     for path in sorted(SD.glob("*.json")):
         c = load(path)
         if not c and path.name not in ("news.json", "practice.json") and path.exists() and time.time() - path.stat().st_mtime > 5:
@@ -1043,6 +1051,10 @@ def snapshot(gh):
         for e in c.get("repos") or []:
             e.setdefault("name", Path(e["dir"]).name)
         c["recap"] = recap.get(c["key"])
+        if not quizzes:  # only in this copy, the file keeps them
+            c.pop("challenge", None)
+            if c.get("stage") == "quiz" and c["turn"] == "you":
+                c["action"] = "Skip the challenge"
         if (c.get("challenge") or {}).get("items"):
             c["challenge"]["items"] = [q for q in c["challenge"]["items"] if q.get("question")]
         for q in (c.get("challenge") or {}).get("items", []):
@@ -1097,8 +1109,8 @@ def snapshot(gh):
         c["step_list"] = stages.steps(c, names.get(c.get("kind") or "work"))
     items.sort(key=lambda c: (not c.get("urgent"), bool(c.get("low")), str(c.get("due") or "9"), str(c.get("since") or "9")))
     chat = next((c for c in items if c["key"] == CHAT), {})
-    items = [c for c in items if c["key"] != CHAT]
-    return {"items": items, "chat": {k: chat.get(k) for k in ("turn", "action", "updated", "running", "send", "question")}, "check": gh.running, "scan": progress.scan(load(SD / "news.json"), progress.took(BUSY), listening, busy),
+    items = [c for c in items if c["key"] != CHAT or not talk and (c.get("send") or c.get("question"))]  # what waits for the user's yes never disappears
+    return {"items": items, "chat": {k: chat.get(k) if talk else None for k in ("turn", "action", "updated", "running", "send", "question")}, "check": gh.running, "scan": progress.scan(load(SD / "news.json"), progress.took(BUSY), listening, busy),
             "flows": [{"id": k, "name": f["name"], "steps": f.get("steps"), "modes": f.get("modes") or []} for k, f in config.flows().items()], "listening": listening or busy, "busy": busy and not listening, "trouble": gh.trouble, "languages": config.setting("languages"), "settings": {k: config.setting(k) for k in config.SETTINGS},
             "agents": agents.installed(), "checks": {**{k: {} for k in gh.sources}, **gh.seen, **({"github": {"at": gh.at, "error": gh.error} if gh.error or gh.at else {}} if config.setting("github_on") else {})},
             "modules": loader.listing(), "checklists": config.given("checklists", {}), "coming": routine.coming(), "project": str(config.ROOT), "learned": learned(), "lang": phrases(), "interface": config.setting("interface"), "interfaces": config.interfaces(), "locale": config.setting("interface"), "uses": list(stats.USES) if config.setting("usage_on") else [],
@@ -1158,6 +1170,8 @@ def handler(port, token, gh, owner):
             if self.path == "/" and self.allowed(False):
                 html = HERE.with_name("board.html").read_text().replace("__TOKEN__", token)
                 return self.send(200, html, "text/html")
+            if (part := PARTS.get(self.path.partition("?")[0])) and self.allowed() and not loader.has(part):
+                return self.send(404, "{}")
             if self.path == "/daily" and self.allowed():
                 return self.send(200, json.dumps({"text": daily(snapshot(gh)["items"], gh)}, ensure_ascii=False))
             if self.path == "/about" and self.allowed():
@@ -1207,6 +1221,8 @@ def handler(port, token, gh, owner):
                 b = json.loads(self.rfile.read(size))
                 if b.get("type") in ("restart", "stop", "assistant", "module") and not self.own_page():
                     return self.send(403, json.dumps({"error": "only this page can do it"}))
+                if (part := PARTS.get(b.get("type"))) and not loader.has(part):
+                    raise ValueError(OFF)
                 if b.get("type") == "settings":
                     config.save(b["values"])
                     gh.wake.set()
@@ -1391,11 +1407,11 @@ def handler(port, token, gh, owner):
                             s["asked"] = {"text": note, "draft": s.get("draft", "")}
                         add_event(s, type="code_review", ok=ok, comments=[dict(c) for c in fresh], **({"note": note} if note else {}))
                         s.update(turn="claude", action="Preparing the next step" if ok else "Making your changes")
-                    elif b["type"] in ("skip_quiz", "resume_quiz") and s.get("challenge"):
-                        drop = b["type"] == "skip_quiz"
-                        s["challenge"].pop("skipped", None)
+                    elif b["type"] in ("skip_quiz", "resume_quiz") and (s.get("challenge") or b["type"] == "skip_quiz" and s.get("stage") == "quiz"):
+                        drop, ch = b["type"] == "skip_quiz", s.get("challenge") or {}
+                        ch.pop("skipped", None)
                         if drop:
-                            s["challenge"]["skipped"] = now()
+                            ch["skipped"] = now()
                             if s.get("stage") == "quiz":  # only then somebody waits for the answers
                                 add_event(s, type="skip_quiz")
                                 s.update(turn="claude", action="Moving on without the challenge")
@@ -1618,7 +1634,7 @@ def brief(c):
         c.pop(k, None)
     ch = c.get("challenge") or {}
     ch["items"] = [{k: q[k] for k in ("id", "aspect", "verdict") if q.get(k)} for q in ch.get("items", [])]  # the page asks and marks them
-    if not ch["items"]:
+    if not ch["items"] or not loader.has("challenge"):
         c.pop("challenge", None)
     c = {k: v for k, v in c.items() if v not in (None, "", [], {})}
     return {**c, **({"inbox": events} if events else {}), **({"explain": f"{len(notes)} notes, see `flncli board pre`"} if notes else {})}
@@ -1719,6 +1735,9 @@ def main():
                 raise ValueError("nothing saved. Explain changed lines with `flncli board explain`")
             if isinstance(patch.get("send"), dict) and set(patch["send"]) - {*SEND, "why"}:
                 raise ValueError("nothing saved. send has only do, to, text and why. Only the user can allow it")
+            off = (patch.get("challenge") or patch.get("stage") == "quiz") and not loader.has("challenge")
+            if patch.get("challenge") and off:
+                del patch["challenge"]
             twin = None if (SD / f"{a.args[0]}.json").exists() else same.find({**patch, "key": a.args[0]}, [load(p) for p in SD.glob("*.json")])
             with locked(a.args[0], "agent") as s:
                 if isinstance(ch := patch.get("challenge"), dict) and ch.get("items") and not unfit(patch).get("challenge"):
@@ -1753,7 +1772,7 @@ def main():
                 if s.get("turn") != "claude":
                     s.pop("open_from", None)
                 missing = explain.gaps(s) if s.get("turn") != "claude" else []
-            print("\n".join(["ok", *([f"LOOK  {twin['key']} is already about this ({'finished' if twin.get('stage') == 'done' else 'open'}). Put it there: one item for one piece of work"] if twin else []), *(f"LOOK  not explained: {g} ({explain.WHERE[g]})" for g in missing)]))
+            print("\n".join(["ok", *(["LOOK  Challenge is off: no question was saved. Go on without questions and without the stage quiz"] if off else []), *([f"LOOK  {twin['key']} is already about this ({'finished' if twin.get('stage') == 'done' else 'open'}). Put it there: one item for one piece of work"] if twin else []), *(f"LOOK  not explained: {g} ({explain.WHERE[g]})" for g in missing)]))
         elif a.cmd == "explain":
             new = json.loads(given() or "[]", strict=False)
             if not isinstance(new, list) or not all(isinstance(x, dict) for x in new):
