@@ -1,6 +1,6 @@
 {
   "title": "Chat",
-  "about": "Ask your assistant anything, about your work or not. Past chats are kept below.",
+  "about": "Ask your assistant anything, about your work or not. Past chats are on the left.",
   "icon": "chat",
   "on": true
 }

@@ -331,6 +331,21 @@ class Page(unittest.TestCase):
         with mock.patch.dict(config.CFG, {"modules": {"work": {"review_limit": 4}}}):  # only when the user set a limit
             self.assertEqual(at("MINE-2"), ("candidate", "you"))
 
+    def test_a_merge_that_only_others_can_do_is_not_the_users_turn(self):
+        """GitHub says only that the merge is blocked. The item says that somebody else has the right."""
+        gh = board.Github()
+        pr = {"ref": "me/shop#91", "title": "Mine", "url": "https://github.com/me/shop/pull/91", "turn": "you", "action": "Approved, but GitHub blocks the merge. See why on GitHub", "why": "", "ci": "SUCCESS", "since": board.now(), "at": board.now(),
+              "reviews": 1, "requested": 0, "threads": 0, "draft": False, "decision": "APPROVED", "conflict": False, "blocked": True}
+        gh.data["open"] = [pr]
+        shown = lambda: next((i["group"], i["action"]) for i in board.snapshot(gh)["items"] if i["key"] == "MERGE-1")
+        flncli("board", "put", "MERGE-1", given=json.dumps({"title": "Mine", "stage": "ready", "turn": "others", "waits_for": "Mai, who may merge", "action": "Mai merges it", "pr": ["me/shop#91"]}))
+        self.assertEqual(shown(), ("others", "Mai merges it"))
+        gh.data["open"] = [{**pr, "blocked": False, "action": "Fix the merge conflict"}]  # everything else GitHub says is news
+        self.assertEqual(shown(), ("you", "Fix the merge conflict"))
+        flncli("board", "put", "MERGE-1", given=json.dumps({"turn": "you", "action": "Look"}))
+        gh.data["open"] = [pr]
+        self.assertEqual(shown()[0], "you")
+
     def test_an_action_never_ends_inside_a_word(self):
         self.assertEqual(board.start_of("Short one"), "Short one")
         long = board.start_of("word " * 40)
@@ -1192,7 +1207,7 @@ class Parts(unittest.TestCase):
             read = lambda x: json.loads((board.SD / f"{x['ref']}.json").read_text())
             give(rows)
             self.assertEqual((read(free[0])["stage"], read(free[0])["why"]), ("candidate", "You built the cart"))
-            self.assertTrue(read(next(x for x in rows.values() if x.get("team")))["low"])
+            self.assertEqual(read(next(x for x in rows.values() if x.get("team")))["stage"], "candidate")  # a whole group was asked, so the user chooses
             self.assertEqual(read(rows["slack:C8:all"])["stage"], "candidate")  # so it is not in "your turn"
             rows, _ = self.slack_check([("C8", at(8), at(10), "U5", "I take it")], {0: {"taken": True}})
             gone = [x for x in rows.values() if x.get("settled")]

@@ -169,6 +169,15 @@ class Pages(unittest.TestCase):
         say = "What I must do today"
         self.assertEqual(run(f"return['','  ','what i must','Call Mai\\n'].map(t=>filled(t,{json.dumps(say)}))", ALL), [say, say, say, f"Call Mai\n{say}"])
 
+    def test_past_chats_are_in_the_list_like_on_every_other_tab(self):
+        chats = [{"id": "c1", "topic": "Now", "at": "2030-01-02T10:00", "count": 3, "open": True}, {"id": "c2", "topic": "About the cart", "at": "2030-01-01T10:00", "count": 1}]
+        page, left = run(f"sel='chat';CHATS={json.dumps(chats)};return[detail(),mod().list()]", ALL)
+        self.assertNotIn("About the cart", page)
+        self.assertRegex(left, r'(?s)data-k="chat" aria-current="true".*Past chats.*data-k="chat:c2".*About the cart.*1 message<')
+        self.assertNotIn("chat:c1", left)
+        self.assertEqual(run("return ['chat','memory','challenge','overview','today'].filter(k=>{sel=k;return !mod().list()})", ALL), [])
+        self.assertNotRegex(PAGE, r"data-mod=chat\]")  # one header and one layout for every tab
+
     def test_what_is_off_is_not_asked_for(self):
         code = "const got={};for(const k of ['chat','chat:c1','memory','mem:x','challenge','quiz:W-1','today']){sel=k;asked.length=0;DN=null;await pullTalk();await pullDaily();got[k]=[sel,asked.map(p=>p.split('?')[0])]}return got"
         gone = run(code, off("chat", "memory", "challenge", "daily"))

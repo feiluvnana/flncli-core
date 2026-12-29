@@ -77,7 +77,7 @@ def waits(c):
         return {"kind": "who", "text": c["waits_for"]}
     if c.get("after"):
         return {"kind": "after", "text": ", ".join(c["after"])}
-    if c.get("prs"):
+    if c.get("prs") and (c["prs"][0].get("turn") == "others" or not c.get("sent")):  # once the answer went out, what GitHub asks of the user is old
         return {"kind": "pr", "text": c["prs"][0].get("action", "")}
     return {"kind": "reply" if c.get("sent") else "", "text": ""}
 

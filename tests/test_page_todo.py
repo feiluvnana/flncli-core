@@ -87,6 +87,18 @@ class Todo(unittest.TestCase):
             self.assertEqual((hint in page, Folded(page).seen.count(action) > 1), (again, False), action)
         self.assertNotIn(hint, draw(title=title, action=title, stage="code"))
 
+    def test_every_look_of_the_status_has_a_picture(self):
+        for more in ({}, {"turn": "claude"}, {"turn": "others"}, {"stage": "done"}, {"stage": "candidate"}, {"fyi": True, "turn": "others"}, {"stage": "done", "skipped": True}, {"later": "2099-01-01", "turn": "others"}):
+            for page in (draw(**more), run("return list()", ALL, items=[{"key": "W-1", "title": "Fix", "stage": "action", "turn": "you", "action": "Do", "tally": {}, **more}])):
+                self.assertNotIn('d="undefined"', page, more)
+
+    def test_a_message_shows_the_name_without_reading_and_team(self):
+        long = "Ann Lee（アン　リー）/Shop（web）: please review the cart"
+        name = lambda title, source: run(f"return nameOf({{title:{title!r},from:{source!r}}})", ALL)
+        self.assertEqual(name(long, "Slack"), "Ann Lee: please review the cart")
+        self.assertEqual(name("Ann: please", "Slack"), "Ann: please")
+        self.assertEqual(name(long, "GitHub"), long)
+
     def test_how_to_do_it_is_for_the_one_who_does_it(self):
         self.assertIn("Open the app", draw(how=["Open the app"]))
         self.assertNotIn("Open the app", draw(how=["Open the app"], stage="review", turn="others"))

@@ -278,7 +278,7 @@ def again(c, x):
     for k in ("by", "note", "why"):
         if k in x or k == "note" or k == "why" and c.get("low"):
             c[k] = x.get(k, "")
-    if x["kind"] == "ask" and c.get("stage") == "candidate":
+    if x["kind"] == "ask" and not x.get("team") and c.get("stage") == "candidate":
         c.update(stage="action", turn="you", since=now())
     if x["kind"] == "ask" and not x.get("team"):  # now somebody asks the user by name
         c.pop("low", None)
@@ -732,8 +732,8 @@ class Github:
             elif x["kind"] in ("issue", "ask", "choice") and not (SD / f"{key}.json").exists():
                 with locked(key) as s:
                     s.update(title=x["title"], url=x["url"], **files(x), **{k: x[k] for k in ("by", "note", "why", "named") if x.get(k)}, **(
-                        {"from": x["from"], "stage": "action", "turn": "you", "action": start_of(x["title"]),
-                         **({"low": True, "why": "Your group was asked, and nobody by name"} if x.get("team") else {})} if x["kind"] == "ask" else
+                        {"from": x["from"], "stage": "candidate", "turn": "you", "action": start_of(x["title"]), "low": True, "why": "Your group was asked, and nobody by name"} if x["kind"] == "ask" and x.get("team") else
+                        {"from": x["from"], "stage": "action", "turn": "you", "action": start_of(x["title"])} if x["kind"] == "ask" else
                         {"from": x["from"], "stage": "candidate", "turn": "you", "action": start_of(x["title"])} if x["kind"] == "choice" else
                         {"from": x["from"], "stage": "candidate", "turn": "you", "action": start_of(x["title"]), "why": f"New work, on hold: {waiting} things wait for your review"} if hold else
                         {"from": x["from"], "stage": "code", "turn": "claude",
@@ -835,7 +835,7 @@ class Github:
                 "since": max([n["createdAt"], *(x["createdAt"] for x in (n.get("timelineItems") or {}).get("nodes", []) if x)]),
                 "requested": (n.get("reviewRequests") or {}).get("totalCount", 0), "reviews": sum(bool(r.get("author")) and r["author"]["__typename"] == "User" and r["author"]["login"] != me for r in n["reviews"]["nodes"]),
                 "body_at": n.get("lastEditedAt") or n["createdAt"], "commit_at": ((n["commits"]["nodes"] or [{}])[0].get("commit") or {}).get("committedDate", ""),
-                "threads": open_threads, "draft": n["isDraft"], "decision": n["reviewDecision"],
+                "threads": open_threads, "blocked": action.startswith("Approved, but GitHub blocks"), "draft": n["isDraft"], "decision": n["reviewDecision"],
                 "updated": n["updatedAt"][:10], "at": n["updatedAt"], "said": said[0], "said_by": said[1],
                 "conflict": n["mergeable"] == "CONFLICTING", "mergeable": n["mergeable"],
                 "head": (n["commits"]["nodes"] or [{}])[0].get("commit", {}).get("oid", "")}
@@ -1131,7 +1131,7 @@ def snapshot(gh):
                     q.pop(k, None)
         # once in review, the real state on GitHub decides the next action
         if c.get("stage") == "ready" and not c.get("hold"):
-            if c["prs"]:
+            if c["prs"] and not (c["turn"] == "others" and any(p.get("blocked") for p in c["prs"])):  # GitHub cannot say who may merge. The item knows that somebody else must
                 p = next((p for p in c["prs"] if p["turn"] == "you"), c["prs"][0])
                 c["turn"], c["action"] = p["turn"], p["action"]
                 c["why"] = c.get("why") or p.get("why", "")

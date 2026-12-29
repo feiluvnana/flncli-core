@@ -31,8 +31,8 @@ def _quiz(c, past):
     t = tally(c)
     if t["skipped"]:
         return "skipped", "Skipped"
-    if not t["total"]:
-        return "", ""
+    if not t["total"]:  # nobody asked anything, so nobody passed either
+        return "skipped", ""
     if t["open"]:  # optional, so it is never open work once the item moved on
         return ("skipped", "Optional") if past else ("", f"{t['open']} not answered")
     return "", "Passed" if t["first"] == t["total"] else f"Passed, {t['first']} of {t['total']} right the first time"
@@ -58,6 +58,8 @@ def steps(c, names=None):
     if not loader.on("challenge") and c.get("stage") != "quiz":  # an item that stands there keeps its place until it moves on
         names = [s for s in names if s[0] != "quiz"]
     at, done = next((n for n, s in enumerate(names) if s[0] == c.get("stage")), -1), c.get("stage") == "done"
+    if c.get("turn") == "others" and c.get("sent") and c.get("prs") and at >= 0:  # it went out and waits there, whatever step was written last
+        at = next((n for n, s in enumerate(names) if s[0] == "ready"), at)
     if c.get("from") == "Routine" and not any(c.get(k) for k in ("pr", "repos", "branch", "tests", "review", "challenge")):
         return None  # a routine is a thing to do. Without work of this kind on it, "You try it" would be a wrong story
     if c.get("steps") is False or c.get("auto") or at < 0 and not (done and c.get("pr")) or c.get("skipped"):

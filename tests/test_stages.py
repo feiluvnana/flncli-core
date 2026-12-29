@@ -32,7 +32,7 @@ class Stages(unittest.TestCase):
         for stage in ("ready", "done"):
             for s in stages.steps({"stage": stage, "pr": ["team/web#1"]}):
                 self.assertEqual(s["text"], "")
-                self.assertIn(s["state"], ("past", "now"))
+                self.assertIn(s["state"], ("past", "now") if s["id"] != "quiz" else ("skipped",))  # nobody asked, so nobody passed
 
     def test_a_delivered_item_shows_nothing_open(self):
         challenges = (None, {"items": []}, {"items": [q("q1")]}, {"items": [q("q1", "wrong")]}, {"skipped": True, "items": [q("q1")]})
@@ -56,6 +56,13 @@ class Stages(unittest.TestCase):
         self.assertEqual([(s["id"], s["state"]) for s in stages.steps(c)][:3], [("make", "now"), ("code", "next"), ("test", "next")])
         self.assertEqual([(s["id"], s["state"]) for s in stages.steps({**c, "turn": "you"})][:2], [("code", "now"), ("test", "next")])
         self.assertEqual([s["state"] for s in stages.steps({**c, "stage": "review"})].count("now"), 1)
+
+    def test_what_went_out_stands_at_the_last_step_while_others_have_it(self):
+        c = {"stage": "review", "turn": "others", "sent": "2030-01-01", "prs": [{"ref": "team/web#1", "turn": "you", "action": "Answer the review (2 open comment threads)"}]}
+        self.assertEqual([(s["id"], s["state"]) for s in stages.steps(c)], [("code", "past"), ("test", "past"), ("review", "past"), ("quiz", "skipped"), ("ready", "now")])
+        self.assertEqual([s["id"] for s in stages.steps({**c, "turn": "claude"}) if s["state"] == "now"], ["review"])
+        self.assertEqual(groups.waits(c)["kind"], "reply")  # not "Answer the review": that is what the user did
+        self.assertEqual(groups.waits({**c, "sent": ""})["kind"], "pr")
 
     def test_a_routine_has_steps_only_with_work_on_it(self):
         c = {"stage": "ready", "turn": "you", "from": "Routine"}
