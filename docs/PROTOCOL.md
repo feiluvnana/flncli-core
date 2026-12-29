@@ -123,7 +123,7 @@ A missed question is not asked again. Answered questions stay on the item; `"cha
 
 ### The test environment
 
-`services` puts buttons beside the test steps, so the user turns a mock on or off, restarts the app or switches test data without a terminal. Only a click on the page starts one: no command, event, source or module can.
+`services` puts buttons beside the test steps, so the user turns a mock on or off, restarts the app or switches test data without a terminal. Only a click on the page starts one: no command, event, source or tool can.
 
 ```json
 "services": [{"id": "mock", "label": "Mock API", "dir": "/path/to/worktree", "port": 4000,

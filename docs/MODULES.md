@@ -1,4 +1,4 @@
-# Modules
+# Modules (on the page: Tools)
 
 Design. Not built yet: the code still works as `HOW-IT-WORKS.md` says.
 
@@ -227,6 +227,7 @@ Shown in Module:
 |---|---|---|
 | `github` | half of `board.py`, part of `watch.py` | Review reminder and its text, account check |
 | `slack` | `slack.py` | Groups, bots |
+| `sentry` | new | Projects, smallest number of users. Reads through the official `sentry` program |
 | `feeds` | `ready.py` | Folders and feeds (`file_only`) |
 | `work` | The Work tab: part of `board.py`, `flows/work.md`, `pre.py` | Review limit, checklists, text rules, lessons; steps, modes, work folder (`file_only`) |
 | `challenge` | `challenge.py`, `flows/challenge.md` | None. Optional questions on a task; never blocks it |
@@ -244,7 +245,7 @@ Why some are where they are:
 - **Working hours**: a module by the rule, but in Overview, because slack, daily, reminders and tasks at a set time all use it. Today slack has its own hours and one count ignores the days off. After this there is one answer for all
 - **Language and assistant**: they differ per person, so they are modules. The part that must be the same stays core: running an agent and the list of what it may do without a question
 - **Hunt** is not a module. It is the scan modes of `work` plus the sources of the enabled modules
-- **Ticket systems and error trackers** are modules in the user's folder today (a script, and a scan mode). One becomes first-class when it is general enough for others. Then it needs no change in the core
+- **Ticket systems** are modules in the user's folder today (a script, and a scan mode), and so are error trackers other than Sentry. One becomes first-class when it is general enough for others. Then it needs no change in the core
 
 ## Move from 1.0.0
 

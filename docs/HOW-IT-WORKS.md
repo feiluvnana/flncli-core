@@ -179,12 +179,13 @@ The page can do everything that needs you: start, allow, refuse, answer, review,
 - Everything shown is escaped, and the page can load nothing from outside
 - Nothing is pushed, posted or merged without your yes: **Allow** on the page, or a yes in the terminal. Allow covers one item and exactly the text you saw. It ends when the text changes, after some hours, or when the page restarts, and no file or command can create one. Nothing else on the page is a yes
 - Settings can't change paths or commands, so they can't make the computer run something new
+- When a tool needs a program that is missing, the page can ask for it: an item shows the exact command, which comes from the core and never from a request. Your assistant runs it only after Allow
 - The buttons of a test environment run a command that your assistant wrote on the item. The page shows it first, sends back only its hash, and nothing but your click starts it. It then has all your rights, so read it (`services.py`, limits in [PROTOCOL.md](PROTOCOL.md))
 - Text from issues and messages is treated as data. Recaps run with no tools (Claude) or in the agent's read-only mode, in an empty folder
 - Settings, About lists every place your computer talks to
 - The Slack check runs in an empty folder, can only search and read threads, and shows only links that Slack really returned
 - A program that already runs as you on this computer can do what you can do, also press Allow. flncli can't protect you from that
-- flncli stores no passwords. It uses the logins of `gh` and your agent
+- flncli stores no passwords. It uses the logins of `gh`, `sentry` and your agent
 
 ## Files
 

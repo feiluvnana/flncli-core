@@ -5,6 +5,7 @@
   "on": true,
   "on_was": "settings.github_on",
   "programs": ["gh"],
+  "install": {"gh": {"about": "The official program of GitHub, from cli.github.com.", "darwin": "brew install gh", "win32": "winget install --id GitHub.cli"}},
   "talks": [["GitHub", "through gh and your login. Read only"]],
   "settings": {
     "review_days": {"type": "number", "label": "Tell me when nobody reviews my PR (working days)", "help": "You get a reminder to copy and send. 0 turns it off.", "min": 0, "max": 60, "default": 1, "was": "settings.review_days"},

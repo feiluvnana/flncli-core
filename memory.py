@@ -41,7 +41,7 @@ NAME = re.compile(r"^\w[\w-]{0,60}$")
 
 def _need_on():
     if not loader.on("memory"):
-        raise ValueError("Memory is not on. Look at it in Settings, Modules")
+        raise ValueError("Memory is not on. Look at it in Settings, Tools")
 
 
 def _dir():

@@ -216,7 +216,7 @@ def _recap(item, lang, env, threads, cwd, why="recap"):
 
 def start(key, item, kind, lang, env):
     if not loader.on("recap"):
-        raise ValueError("Recaps are off. Turn them on in Modules")
+        raise ValueError("Recaps are off. Turn them on in Tools")
     if kind not in ASK or lang not in config.setting("languages"):
         raise ValueError("bad request")
     field = f"{kind}:{lang}"

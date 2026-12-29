@@ -96,9 +96,9 @@ def check():
                 line(False, f"Source {name}", f"{type(e).__name__}: {str(e)[:200]}")
     except Exception as e:
         line(False, "sources", f"{type(e).__name__}: {str(e)[:200]}")
-    line(True, "Modules", ", ".join(n for n in loader.modules() if loader.on(n)) or "none is on")
+    line(True, "Tools", ", ".join(n for n in loader.modules() if loader.on(n)) or "none is on")
     for ok, name, text in loader.check():
-        line(ok, f"Module {name}", text)
+        line(ok, f"Tool {name}", text)
     import routine
     good, wrong = routine.read()
     for r, *_ in good:

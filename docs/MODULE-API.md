@@ -1,5 +1,6 @@
-# How to write a module
+# How to write a tool
 
+The page says **tool**, the code and this document say **module**: a tool is a folder in `modules/`.
 Why it is built this way: [MODULES.md](MODULES.md). This page is the contract between `loader.py` and a module. The worked example is `modules/hours/`.
 
 ## Start
@@ -46,6 +47,7 @@ Only `title` and `about` are required. An unknown key is an error, so a typing m
 | `on` | On from the start. Counts only for a module of this repository |
 | `talks` | `[place, what it does there]` for each connection it makes |
 | `programs` | Programs it needs. If one is missing it does not run |
+| `install` | How to get such a program: `{"gh": {"about": "The official …", "darwin": "brew install gh", "win32": "…"}}`, with `darwin`, `linux` and `win32` as far as there is one simple official command. The page then offers it, and it runs only after Allow. Counts only for a module of this repository |
 | `secrets` | Names it may ask for with `loader.secret` |
 | `needs` | Modules that must be on |
 | `settings` | See below |

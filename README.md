@@ -33,7 +33,7 @@ The icon uses only what the system has: Swift from Xcode's command line tools on
 ## What it does
 
 - **Today**: one thing to do first, what is coming, and a daily note to copy
-- **Finds work**: GitHub, folders, feeds, Slack (with Claude Code) and your own scripts, checked every minute without a model
+- **Finds work**: GitHub, folders, feeds, Slack (with Claude Code), Sentry and your own scripts, checked every minute without a model
 - **Takes work through your stages**: you check, you try, the assistant checks strictly, you answer questions about it, it goes out after your yes
 - **Brings things back**: put away for later, no answer, no review, waiting for another PR, calendar routines
 - **Checks before others do**: tests, size, old base, open comments, and your own lessons that fit the change
@@ -61,7 +61,7 @@ Your agent writes it. `{}` is enough to start.
 | `flows` | your ways of working. `{"work": {"file": "flows/work.md", "default": "morning", "modes": {"morning": "What I must do today"}}}` |
 | `watch` | folders and feeds to follow, without a script |
 | `routines`, `daily` | what comes back by the calendar, the form of the daily note |
-| `modules` | settings of the modules, such as your working days, hours and holidays: `{"hours": {"days_off": ["2030-01-01"]}}`. You can also set them on the page. The older `days_off` outside `modules` still works |
+| `modules` | settings of the tools (a tool is a folder in `modules/`), such as your working days, hours and holidays: `{"hours": {"days_off": ["2030-01-01"]}}`. You can also set them on the page. The older `days_off` outside `modules` still works |
 | `lessons`, `checklists`, `limits`, `text_rules`, `reminder`, `follow_up` | what to check before others see your work |
 | `sources` | a Python file with your own sources of news |
 | `commands` | your own commands: `{"collect": ["python3", "scripts/collect.py"]}`. They run in your flncli folder |

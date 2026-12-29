@@ -106,7 +106,7 @@ class Pages(unittest.TestCase):
 
     def test_the_real_modules_are_drawn_in_vietnamese(self):
         words = board.phrases()
-        self.assertEqual(words.get("Modules"), "Module")  # the made-up setup shows Vietnamese
+        self.assertEqual(words.get("Tools"), "Công cụ")  # the made-up setup shows Vietnamese
         for name, on, found in (("on", True, "/bin/x"), ("a program is missing", True, None), ("off", False, "/bin/x")):
             with self.subTest(name), mock.patch.dict(config.CFG, {"modules": {n: {"on": on} for n in loader.modules()}}), mock.patch.object(loader.shutil, "which", return_value=found):
                 rows = loader.listing()
@@ -204,6 +204,15 @@ class Pages(unittest.TestCase):
         self.assertNotIn("data-mset", rows["broken"][1])
         self.assertIn("no login", rows["github"][1])
         self.assertIn("tickets", rows["sources"][1])
+
+    def test_a_missing_program_can_be_asked_for(self):
+        x = '"><img src=x onerror=alert(1)>'
+        page = pages([module("sentry", "needs", why="needs the program sentry", programs={"sentry": False}, install={"sentry": {"about": x, "command": "get it"}}), module("github", "needs", why="needs the program gh", programs={"gh": False}, install={"gh": {"about": "a", "command": ""}})])[1]
+        self.assertEqual(re.findall(r'data-install="([^"]+)"', page), ["sentry"])  # no button without a command
+        self.assertNotIn("<img", page)
+        self.assertIn("Nothing is installed before you press Allow", page)
+        self.assertIn("knows no simple command", page)
+        self.assertNotIn("data-allow", page)
 
     def test_texts_of_a_module_stay_text(self):
         x = '"><img src=x onerror=alert(1)>'

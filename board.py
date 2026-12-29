@@ -979,7 +979,7 @@ def learned():
 
 
 ASKED = "Doing what you asked"
-OFF = "This part is off. Turn it on in Settings, Modules"
+OFF = "This part is off. Turn it on in Settings, Tools"
 PARTS = {"/daily": "daily", "/chats": "chat", "/chat": "chat", "/memory": "memory", "/memory/entry": "memory",  # what answers only while its module is on
          "memory_ask": "memory", "memory_undo": "memory", "answer": "challenge", "next": "challenge", "resume_quiz": "challenge"}
 
@@ -1059,6 +1059,22 @@ def add_task(title, due="", mine=True, text=""):
         if not mine:
             add_event(s, type="pick", text=text or title)
     return key
+
+
+def propose(program):
+    """An item that asks the user to allow one install. The command comes from a module.json of this repository. Nothing is installed here: the only yes is Allow."""
+    how = loader.install(program)
+    if not how or not how["command"]:
+        raise ValueError("flncli knows no command that installs this here")
+    if shutil.which(program):
+        raise ValueError("this program is already installed")
+    send = {"do": f"Install {program}", "to": "this computer", "text": how["command"], "why": say(how["about"], phrases())}
+    with locked(f"install-{program}", "you", "install") as s:
+        if s.get("stage", "done") == "done" or any((s.get("send") or {}).get(k) != send[k] for k in SEND):
+            for k in ("skipped", "was", "closed_by", "later", "back"):
+                s.pop(k, None)
+            s.update(title=send["do"], stage="action", turn="you", action="Read the command, then allow it or not", steps=False, send={**send, "id": secrets.token_hex(6)}, **{"from": "You"})
+    return s["key"]
 
 
 def age(path):
@@ -1313,7 +1329,7 @@ def handler(port, links, gh, owner):
                 b = json.loads(body)
                 if not isinstance(b, dict):
                     raise ValueError("send one JSON object")
-                if b.get("type") in ("restart", "stop", "assistant", "module", "service_run", "service_stop") and not self.own_page():
+                if b.get("type") in ("restart", "stop", "assistant", "module", "install", "service_run", "service_stop") and not self.own_page():
                     return self.send(403, json.dumps({"error": "only this page can do it"}))
                 if (part := PARTS.get(b.get("type"))) and not loader.has(part):
                     raise ValueError(OFF)
@@ -1325,6 +1341,8 @@ def handler(port, links, gh, owner):
                     loader.save(b["name"], b["values"])
                     gh.wake.set()
                     return self.send(200, "{}")
+                if b.get("type") == "install":
+                    return self.send(200, json.dumps({"key": propose(str(b.get("program")))}))
                 if b.get("type") == "used":
                     stats.used(str(b.get("what", "")))
                     return self.send(200, "{}")

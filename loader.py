@@ -135,10 +135,15 @@ def _pairs(v):
     return isinstance(v, list) and all(_is_texts(x) and len(x) == 2 for x in v)
 
 
+def _install(v):
+    line = lambda x: isinstance(x, str) and 0 < len(x) <= 300 and x.isprintable()
+    return isinstance(v, dict) and all(NAME.fullmatch(p) and isinstance(r, dict) and "about" in r and set(r) <= {"about", "darwin", "linux", "win32"} and all(map(line, r.values())) for p, r in v.items())
+
+
 # key: (test, what it must be). A key that is not here is an error, so a typing mistake is found
 KEYS = {"title": (lambda v: isinstance(v, str) and v, "a text"), "about": (lambda v: isinstance(v, str), "a text"), "icon": (lambda v: isinstance(v, str), "the name of an icon"),
         "page": (lambda v: v in ("overview", "module"), "overview or module"), "on": (lambda v: isinstance(v, bool), "true or false"),
-        "talks": (_pairs, "a list of [place, what it does there]"), "programs": (_is_texts, "a list of texts"), "uses": (_is_texts, "a list of texts"),
+        "talks": (_pairs, "a list of [place, what it does there]"), "programs": (_is_texts, "a list of texts"), "install": (_install, "an object of program: about, darwin, linux and win32, each one line"), "uses": (_is_texts, "a list of texts"),
         "secrets": (lambda v: _is_texts(v) and all(re.fullmatch(r"[A-Z][A-Z0-9_]*", x) for x in v), "a list of names such as TRACKER_TOKEN"),
         "needs": (lambda v: _is_texts(v) and all(map(NAME.fullmatch, v)), "a list of module names"), "settings": (lambda v: isinstance(v, dict) and all(map(WORD.fullmatch, v)), "an object"),
         "sends": (_named, "an object of texts"), "kinds": (_named, "an object"), "tab": (_tab, 'an object with "name" and "icon"'),
@@ -160,6 +165,7 @@ def _manifest(folder, own):
         _need(got.get("title") and "about" in got, "title and about are missing")
         for k, v in got.items():
             _need(KEYS[k][0](v), f"{k} must be {KEYS[k][1]}")
+        _need(set(got.get("install", {})) <= set(got.get("programs", [])), "install may only name what is in programs")
         code = folder / "module.py"
         found = set(re.findall(r"^def (\w+)\(", code.read_text(encoding="utf-8"), re.M)) if code.is_file() else set()
         hooks = [h for h in HOOKS if h in found]
@@ -171,7 +177,7 @@ def _manifest(folder, own):
         _need("on" not in rules, "settings.on: the name is taken")
         if "read" in hooks:
             rules["every"] = {"default": 60, **rules.get("every", {}), "type": "number", "min": 60, "max": 14400, "label": "Seconds between two checks"}
-        return {"page": "module", "icon": "dot", "talks": [], "programs": [], "secrets": [], "needs": [], **m, **got, "hooks": hooks, "on": got.get("on", False) and not own, "always": got.get("always", False) and not own,
+        return {"page": "module", "icon": "dot", "talks": [], "programs": [], "secrets": [], "needs": [], **m, **got, "hooks": hooks, "install": {} if own else got.get("install", {}), "on": got.get("on", False) and not own, "always": got.get("always", False) and not own,
                 "settings": {k: _setting(k, r) for k, r in rules.items()}}
     except (OSError, ValueError, TypeError) as e:
         return {"page": "module", "icon": "dot", "talks": [], "programs": [], "secrets": [], "needs": [], "on": False, **m, "error": str(e)[:300]}
@@ -277,13 +283,19 @@ def has(name):
     return on(name) if m and not m.get("error") else _saved(name).get("on") is not False
 
 
+def install(program):
+    """{"about", "command" for this system or ""}, or None. Only a module.json of this repository can name a command, so no other folder can propose one."""
+    found = next((r for m in modules().values() if (r := m.get("install", {}).get(program))), None)
+    return found and {"about": found["about"], "command": found.get(sys.platform, "")}
+
+
 def save(name, values, page=True):
     """Change settings of one module, or {"on": true}. From the page nothing that is `file_only` can change."""
     m = modules().get(name)
     if not m or m.get("error") or not isinstance(values, dict) or not values or set(values) - set(m["settings"]) - {"on"}:
         raise ValueError("unknown setting")
     if "on" in values and m["always"]:
-        raise ValueError("this module is always on")
+        raise ValueError("this tool is always on")
     good = {}
     for k, v in values.items():
         if k != "on" and page and m["settings"][k]["file_only"]:
@@ -515,7 +527,7 @@ def listing():
             shown = {"value": v} if r["type"] != "json" else {"set": bool(v)}
             rows.append({"key": k, **{x: y for x, y in r.items() if x not in ("was", "times", "default")}, **shown, **({"wrong": wrong} if wrong else {})})
         out.append({"name": name, **{k: m[k] for k in ("title", "icon", "page", "own", "talks")}, "about": m.get("about", ""), "always": m.get("always", False), "state": now, "why": why, "settings": rows,
-                    "programs": {p: bool(shutil.which(p)) for p in m["programs"]}, "secrets": {s: bool(_secret(s)) for s in m["secrets"]}, "failed": errors.get(name)})
+                    "programs": {p: bool(shutil.which(p)) for p in m["programs"]}, "install": {p: install(p) for p in m.get("install", {}) if not shutil.which(p)}, "secrets": {s: bool(_secret(s)) for s in m["secrets"]}, "failed": errors.get(name)})
     return out
 
 
@@ -526,14 +538,16 @@ def check():
         now, why = state(name)
         if now in ("error", "needs"):
             out.append((False, name, why))
+        if now == "needs":
+            out += [(False, name, f"to install {p}: {how['command']}" if how["command"] else f"{p}: {how['about']}") for p in m.get("install", {}) if not shutil.which(p) and (how := install(p))]
         if m.get("replaces") and _saved(name).get("on") is True:
-            out.append((False, name, 'your own module replaces the built-in one and is off. To turn it on, write "on": "own"'))
+            out.append((False, name, 'your own tool replaces the built-in one and is off. To turn it on, write "on": "own"'))
         out += [(False, name, wrong) for k in m["settings"] if (wrong := _read(name, k)[1])]
         out += [(False, name, f"unknown setting: {k}") for k in _saved(name) if k != "on" and k not in m["settings"] and not m.get("error")]
         out += [(False, name, f"the secret {s} is missing") for s in m["secrets"] if now == "on" and not _secret(s)]
     given = config.CFG.get("modules", {})
     out += [(False, str(n), 'this must be an object, such as {"on": false}. It is ignored') for n, v in (given.items() if isinstance(given, dict) else ()) if not isinstance(v, dict)]
-    out += [(False, str(n), "there is no such module") for n in (given if isinstance(given, dict) else {}) if n not in modules()]
+    out += [(False, str(n), "there is no such tool") for n in (given if isinstance(given, dict) else {}) if n not in modules()]
     for name, lines in each("check").items():
         good = isinstance(lines or [], list) and all(isinstance(x, list) and len(x) == 2 for x in lines or [])
         out += [(bool(x[0]), name, str(x[1])) for x in lines or []] if good else [(False, name, "check() must return a list of (ok, text)")]

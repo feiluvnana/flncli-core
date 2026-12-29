@@ -88,6 +88,21 @@ class Manifest(Case):
                 self.assertEqual(loader.each("page"), {})
                 shutil.rmtree(folder)
 
+    def test_only_a_module_of_this_repository_can_name_an_install(self):
+        how = {"about": "The official one.", **{k: "get made-up" for k in ("darwin", "linux", "win32")}}
+        self.config({"modules": {"mine": {"on": True}, "a": {"on": True}}})
+        self.module("mine", own=True, programs=["other-made-up"], install={"other-made-up": how})
+        self.module("a", programs=["made-up", "rare-made-up"], install={"made-up": how, "rare-made-up": {"about": "Rare."}})
+        self.assertEqual((loader.install("made-up"), loader.install("rare-made-up"), loader.install("other-made-up"), loader.install("rm")),
+                         ({"about": "The official one.", "command": "get made-up"}, {"about": "Rare.", "command": ""}, None, None))
+        self.assertEqual({m["name"]: set(m["install"]) for m in loader.listing()}, {"a": {"made-up", "rare-made-up"}, "mine": set()})
+        self.assertEqual([t for ok, n, t in loader.check() if n == "a"], ["needs the program made-up, rare-made-up", "to install made-up: get made-up", "rare-made-up: Rare."])
+        self.module("a", own=True, programs=["made-up"], install={"made-up": how})  # it replaces the built-in one
+        self.assertIsNone(loader.install("made-up"))
+        for n, bad in enumerate(({"x": how}, {"made-up": {"darwin": "x"}}, {"made-up": {"about": "x", "darwin": "a\nb"}}, {"made-up": {"about": "x", "freebsd": "x"}}, {"made-up": "x"})):
+            self.module(f"bad{n}", programs=["made-up"], install=bad)
+            self.assertIn("install", loader.modules()[f"bad{n}"].get("error", ""))
+
     def test_the_hooks_are_found_without_running_the_code(self):
         self.module("a", "raise SystemExit('ran')\ndef read():\n    pass\ndef other():\n    pass\n")
         self.assertEqual(loader.modules()["a"]["hooks"], ["read"])
@@ -186,7 +201,7 @@ class Settings(Case):
 
     def test_check_names_what_the_file_has_too_much(self):
         self.config({"modules": {"a": {"typo": 1}, "gone": {"on": True}}})
-        self.assertEqual([x[1:] for x in loader.check()], [("a", "unknown setting: typo"), ("gone", "there is no such module")])
+        self.assertEqual([x[1:] for x in loader.check()], [("a", "unknown setting: typo"), ("gone", "there is no such tool")])
 
 
 class OnOff(Case):
@@ -493,7 +508,7 @@ class Rules(unittest.TestCase):
                 self.assertEqual(any(w in code for w in self.NETWORK), f.name in self.TALKS)
                 self.assertTrue(f.name not in self.TALKS or m["talks"])
                 shown = {m["title"], m["about"], *(r[k] for key, r in m["settings"].items() if key != "every" for k in ("label", "help") if r.get(k)),
-                         *(o for r in m["settings"].values() for o in r.get("options", [])), *(s["name"] for s in m.get("steps", [])), *(t[1] for t in m["talks"]), *([m["tab"]["name"]] if "tab" in m else [])}
+                         *(o for r in m["settings"].values() for o in r.get("options", [])), *(s["name"] for s in m.get("steps", [])), *(t[1] for t in m["talks"]), *(r["about"] for r in m["install"].values()), *([m["tab"]["name"]] if "tab" in m else [])}
                 self.assertEqual(shown - set(json.loads((f / "vi.json").read_text(encoding="utf-8"))), set(), "vi.json lacks these texts")
 
 
