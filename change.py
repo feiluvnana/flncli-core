@@ -525,6 +525,8 @@ def _runs(cfg, files):
     own = {f.split("/")[1] for f in files if f.startswith("modules/") and f.count("/") > 1} | ({f.name for f in loader.OWN.iterdir() if f.is_dir()} if loader.OWN.is_dir() else set())
     use = _scripts(cfg, files)
     for n in own:
+        if n == "assistant" and ((loader.OWN / n / "module.json").is_file() or files.get("modules/assistant/module.json")):  # it replaces the settings of the guard, also when it is off
+            use |= {"modules/assistant/module.json"}
         if _wanted(cfg, n):
             here = [f.relative_to(config.ROOT).as_posix() for f in (loader.OWN / n).rglob("*") if f.is_file() and "__pycache__" not in f.parts] if loader.OWN == config.ROOT / "modules" else []
             use |= {f for f in {*here, *(f for f in files if f.startswith(f"modules/{n}/"))} if not f.endswith(".md") and not WORDS.search(f)}

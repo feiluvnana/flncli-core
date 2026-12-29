@@ -76,7 +76,20 @@ class Calendar(unittest.TestCase):
         over = [x for x in rows if x.get("settled")]
         self.assertEqual([(first[x["ref"]]["title"].split(" (")[0], x["url"]) for x in over], [("Answer the invitation: Talk a", "https://calendar.example/a")])
         self.assertEqual(len([x for x in rows if x.get("kind") == "ask"]), 1)
+        self.assertEqual(len([x for x in self.read(again=True).values() if x.get("settled")]), 1)  # said again: the look before may have been by `flncli check`
+        f = self.tmp / "calendar" / "shown.json"
+        d = json.loads(f.read_text())
+        f.write_text(json.dumps({**d, "over": {k: {**x, "at": 1} for k, x in d["over"].items()}}))
         self.assertFalse([x for x in self.read(again=True).values() if x.get("settled")])
+
+    def test_a_meeting_that_is_over_does_not_change_the_list_of_the_day(self):
+        now = datetime.datetime.now().astimezone().replace(second=0, microsecond=0)
+        at = lambda minutes: {"dateTime": (now + datetime.timedelta(minutes=minutes)).isoformat()}
+        self.events = [event("a", start=at(-1), end=at(0))]
+        rows = list(self.read().values())
+        self.assertFalse([x for x in rows if x["kind"] == "ask"])  # nobody answers a meeting that is over
+        self.assertEqual([x["day"] for x in rows if x["kind"] == "fyi"], [(now - datetime.timedelta(minutes=1)).date().isoformat()] if now.hour or now.minute else [])
+        self.assertIn('T00:00:00', self.calls[0][0])
 
     def test_it_is_read_a_few_times_a_day_and_in_work_hours(self):
         self.works = False

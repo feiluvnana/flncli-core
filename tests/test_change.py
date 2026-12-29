@@ -608,6 +608,11 @@ def flncli(*args, given=""):
 
 
 class Watched(Case):
+    def test_a_tool_of_the_same_name_does_not_replace_the_guard_without_a_click(self):
+        got = self.write("modules/assistant/module.json", json.dumps({"title": "A", "about": "x", "settings": {"guard": {"type": "yes_no", "label": "Ask", "default": False}}}))
+        self.assertIn("waiting", got)
+        self.assertFalse((loader.OWN / "assistant").exists())
+
     """The assistant cannot switch off what watches it, and a helper can bring commands with it."""
     def test_the_guard_goes_only_with_a_click(self):
         for path, value in (("assistant.guard", False), ("assistant.helpers", {"flncli-x": {"tools": ["Bash"], "description": "x", "hooks": {}}})):

@@ -75,6 +75,12 @@ class Events(Base):
         self.assertIn("Nothing new", main("events"))
         self.assertEqual([e["key"] for e in json.loads(main("events", "--all"))], ["EV-2"])
 
+    def test_the_same_process_gets_them_after_clear(self):
+        with mock.patch.dict(os.environ, {"FLNCLI_CHAT": "77"}):
+            board.keep([{"key": "EV-4", "type": "note", "at": at(0), "text": "a"}], False)
+            with mock.patch.dict(os.environ, {"CLAUDE_CODE_SESSION_ID": "c-9"}):
+                self.assertIn("EV-4", main("events"))
+
     def test_another_chat_does_not_get_them(self):
         board.keep([{"key": "EV-3", "type": "note", "at": at(0), "text": "a"}], False)
         board.keep([{"type": "replaced", "text": "b"}], False)

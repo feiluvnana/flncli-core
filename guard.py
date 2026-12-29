@@ -17,8 +17,8 @@ KEYS = (".browser-key", ".grant-key", ".grants")  # who has one of these could a
 FAILED = ".failed"
 SHELLS = {"sh", "bash", "zsh", "dash", "ksh", "fish"}
 FIRST = {"if", "then", "else", "elif", "do", "while", "until", "!", "{", "time", "command", "builtin", "exec", "nohup", "setsid", "caffeinate", "stdbuf", "env", "nice", "ionice", "sudo", "doas",
-         "timeout", "gtimeout", "xargs", "rtk"}  # words that may stand before the real command
-VALUE = {"env": "uCS", "nice": "n", "sudo": "ugphCDRTrt", "doas": "uC", "timeout": "ks", "gtimeout": "ks", "xargs": "IELnPsdaRSJ", "stdbuf": "ioe", "ionice": "cnp", "exec": "a", "caffeinate": "tw"}  # their short options that take the next word
+         "timeout", "gtimeout", "xargs", "rtk", "npx", "bunx", "function", "watch", "arch", "parallel"}  # words that may stand before the real command
+VALUE = {"watch": "n", "parallel": "jN", "env": "uCS", "nice": "n", "sudo": "ugphCDRTrt", "doas": "uC", "timeout": "ks", "gtimeout": "ks", "xargs": "IELnPsdaRSJ", "stdbuf": "ioe", "ionice": "cnp", "exec": "a", "caffeinate": "tw"}  # their short options that take the next word
 GIT_VALUE = {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path", "--super-prefix", "--config-env", "--attr-source"}
 GH_READ = {"list", "view", "status", "diff", "checks", "checkout", "download", "clone", "watch", "verify", "verify-asset", "browse", "search", "token", "login", "logout", "refresh", "setup-git", "switch", "get", "set-default", "ports", "logs",
            "ssh", "code", "field-list", "item-list", "repos", "issues", "prs", "commits", "check"}
@@ -27,10 +27,18 @@ CURL_VALUE = "AbceEhHKmoPQrtuUwxyYzC"  # short options with a value, apart from 
 CURL_SEND = {"--data", "--data-raw", "--data-ascii", "--data-binary", "--data-urlencode", "--json", "--form", "--form-string", "--upload-file"}
 CURL_LONG = {"--header", "--output", "--user", "--user-agent", "--cookie", "--cookie-jar", "--referer", "--max-time", "--connect-timeout", "--proxy", "--write-out", "--cacert", "--cert", "--key", "--resolve", "--retry", "--retry-delay",
              "--retry-max-time", "--range", "--limit-rate", "--dump-header", "--interface", "--output-dir", "--noproxy", "--proxy-user", "--unix-socket", "--stderr", "--trace", "--trace-ascii", "--ciphers", "--max-redirs", "--create-file-mode"}
-LOCAL = re.compile(r"(?i)(?:https?://)?(?:[^/@\s]*@)?(?:localhost|[\w-]+\.localhost|127(?:\.\d{1,3}){3}|0\.0\.0\.0|\[::1\])(?::[\w${}]*)?(?:[/?#].*)?")
+LOCAL = re.compile(r"(?i)(?:https?://)?(?:[^/@\s]*@)?(?:localhost|[\w-]+\.localhost|127(?:\.\d{1,3}){3}|0\.0\.0\.0|10\.0\.2\.2|host\.docker\.internal|\[::1\])(?::[\w${}]*)?(?:[/?#].*)?")
+PROGRAMS = {  # others that send, and by which words: the first ones that are no options
+    "npm": "(un)?publish|deprecate", "pnpm": "publish", "yarn": "(npm )?publish", "bun": "publish", "cargo": "publish|yank", "gem": "push", "poetry": "publish", "uv": "publish", "twine": "upload", "docker": "((image|compose) )?push", "podman": "push",
+    "glab": r"(mr|issue|release|repo|ci|variable|label|snippet) (?!list|view|diff|status|checkout|download|clone|get|trace|lint)\w+", "firebase": r"deploy|\S+:(set|delete|deploy|send|disable)", "vercel": "deploy|promote|remove|rollback|$", "netlify": "deploy", "wrangler": "deploy|publish", "fly": "deploy", "flyctl": "deploy", "heroku": r"create|destroy|run|\S+:(set|unset|add|create|destroy|restart|scale|promote|rollback)",
+    "kubectl": "apply|create|delete|patch|scale|rollout|replace|edit|exec|set|annotate|label|cordon|drain", "helm": "install|upgrade|uninstall|rollback|push", "terraform": "apply|destroy|import|state (rm|mv|push)", "pulumi": "up|destroy",
+    "aws": r"s3 (rm|mv|rb|mb)|s3 (cp|sync) .*\bs3:\S+$|(?!s3 )\S+ (?!get|list|describe|head|wait|help|filter|lookup|search|batch-get|query|scan|login|configure)\S+", "gcloud": r"(\S+ )*(create|delete|deploy|update|submit|set-iam-policy|add-iam-policy-binding)\b", "ssh": r"\S+ \S",
+}
 MAYBE = re.compile(r"(?s)\bgit\b.*\b(?:push|send-email)\b|\bgh\b.*\b(?:pr|issue|release|api|repo|gist|workflow|run)\b|\bcurl\b|\bwget\b")  # for a command that cannot be read
 READS = {"get", "list", "search", "read", "find", "fetch", "query", "count", "show", "describe", "view", "lookup", "download"}
-WRITES = {"send", "post", "create", "add", "update", "delete", "merge", "reply", "upload", "edit", "remove", "publish", "push", "close", "reopen", "respond", "schedule", "share", "trash", "submit", "approve", "transition", "invite"}
+WRITES = {"send", "post", "create", "add", "update", "delete", "merge", "reply", "upload", "edit", "remove", "publish", "push", "close", "reopen", "respond", "schedule", "share", "trash", "submit", "approve", "transition", "invite", "write", "save", "set", "assign", "move", "resolve", "unresolve", "deploy", "apply", "archive", "react", "reset"}
+NOUNS = {"comment", "run", "trigger", "request", "fork", "label", "link", "mark", "execute", "rerun", "cancel", "dispatch"}  # often no action, such as in `pull_request_read`. They count only without a word such as `read`
+BROWSER = re.compile(r"(?i)browser|chrome|playwright|puppeteer|devtools")  # its tools open and close pages here. What a click sends, no name says
 ALWAYS = {"send", "create", "delete", "upload"}  # also after a word such as `get`
 WRITERS = {"rm", "mv", "tee", "touch", "chmod", "chown", "truncate", "ln", "unlink", "shred", "install", "dd"}  # change a file without showing it
 QUIET = {"ls", "stat", "test", "[", "[[", "echo", "printf", "basename", "dirname", "git", "gh", "cd", "flncli", "find"}  # don't show what is in a file
@@ -38,13 +46,29 @@ QUIET = {"ls", "stat", "test", "[", "[[", "echo", "printf", "basename", "dirname
 
 def _end(s, i, close):
     """Where the bracket that was opened just before `i` closes."""
-    depth, quote = 1, ""
+    depth, quote, texts = 1, "", []
     while i < len(s):
         c = s[i]
         if c == "\\" and quote != "'":
             i += 1
+        elif quote == '"' and s.startswith("$(", i):
+            i = _end(s, i + 2, ")")
         elif quote:
             quote = "" if c == quote else quote
+        elif s.startswith("<<<", i):
+            i += 2
+        elif m := re.compile(r"<<(-?)[ \t]*(['\"]?)([\w.-]+)\2").match(s, i):
+            texts.append((m[3], m[1]))
+            i = m.end() - 1
+        elif c == "\n" and texts:  # the texts of <<EOF: a bracket or an apostrophe there means nothing
+            for mark, tabs in texts:
+                while i < len(s):
+                    to = (s.find("\n", i + 1) + len(s) + 1) % (len(s) + 1)
+                    line, i = s[i + 1:to], to
+                    if (line.lstrip("\t") if tabs else line) == mark:
+                        break
+            texts = []
+            continue
         elif c == close and depth == 1:
             return i
         elif c in "'\"":
@@ -156,6 +180,8 @@ def _bare(words):
             words.pop(0)
         elif name in FIRST:
             words.pop(0)
+            if name == "function" or name == "rtk" and words[:1] == ["proxy"]:
+                words[:1] = []
             while words and words[0].startswith("-") and len(words[0]) > 1:
                 option = words.pop(0)
                 if option == "--":
@@ -207,7 +233,7 @@ def _gh(words, cwd):
         else:
             rest.append(words[i])
             i += 1
-    if not rest or rest[0] in GH_HERE or "--help" in words:
+    if not rest or rest[0] in GH_HERE or {"--help", "--dry-run"} & {*words} or rest[:2] == ["issue", "develop"] and {"--list", "-l"} & {*rest}:
         return ""
     if rest[0] != "api":
         return "gh " + " ".join(rest[:2]) if len(rest) > 1 and rest[1] not in GH_READ and not re.search(r"-(list|view)$", rest[1]) else ""
@@ -271,13 +297,34 @@ def _web(words):
     return "a web request that sends data" if sends and not (urls and all(LOCAL.fullmatch(u) for u in urls)) else ""
 
 
+def _copy(words):
+    """scp and rsync, when the last place is on another computer."""
+    to = [w for w in words[1:] if not w.startswith("-")][-1:]
+    return f"{_name(words[0])} to another computer" if to and re.match(r"[\w.@-]{2,}:|rsync://|scp://", to[0]) and "--dry-run" not in words else ""
+
+
+def _other(name, words):
+    if {"--dry-run", "--help", "--version", "-h", "-V"} & {*words}:
+        return ""
+    rest = [w for w in words[1:] if not w.startswith("-")]
+    starts = [rest, rest[1:]] if len(words) > 2 and words[1].startswith("-") and "=" not in words[1] else [rest]  # the first option may have a value
+    fits = PROGRAMS[name] if name == "ssh" else rf"(?:{PROGRAMS[name]})(?![\w-])"
+    return next((f"{name} {' '.join(x)[:40]}".strip() for x in starts if re.match(fits, " ".join(x))), "")
+
+
 def outgoing(text, cwd="", deep=0):
     """What of this shell text leaves the computer, in a few words, or ""."""
     if deep > 5:
         raise ValueError("too deep")
-    said = []
+    said, known = [], {}
+    fill = lambda w: re.sub(r"\$(?:\{(\w+)\}|(\w+))", lambda m: known.get(m[1] or m[2], m[0]), w) if known else w
     for words, _, fed in commands(text):
         before, said = said, []
+        words = [*(fill(words[0]).split() or [""] if words and words[0].startswith("$") else map(fill, words[:1])), *map(fill, words[1:])]
+        for w in words[1:] if words[:1] in (["export"], ["local"], ["declare"], ["readonly"]) else words:
+            if not (m := re.fullmatch(r"(?s)([A-Za-z_]\w*)=(.*)", w)):
+                break
+            known[m[1]] = m[2]
         words = _bare(words)
         if not words:
             continue
@@ -303,6 +350,12 @@ def outgoing(text, cwd="", deep=0):
                 found = outgoing(fed or " ".join(before), cwd, deep + 1)
         elif name in ("echo", "printf"):
             said = words[1:]
+        elif name == "cat" and fed:
+            said = [fed]
+        elif name in ("scp", "rsync"):
+            found = _copy(words)
+        elif name in PROGRAMS:
+            found = _other(name, words) or _again(words[words.index("--") + 1:] if "--" in words else [], cwd, deep)
         elif name == "find":
             for i, w in enumerate(words):
                 if w in ("-exec", "-execdir", "-ok") and not found:
@@ -322,8 +375,10 @@ def _again(words, cwd, deep):
 def tool(name):
     """The writing word in the name of a connection's tool, or ""."""
     words = [w.lower() for w in re.findall(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+", name.rpartition("__")[2])]
+    if BROWSER.search(name):
+        return next((w for w in words if w in ("upload", "send", "submit")), "")
     first = next((w for w in words if w in READS or w in WRITES), "")
-    return first if first in WRITES else next((w for w in words if w in ALWAYS), "")
+    return first if first in WRITES else next((w for w in words if w in (ALWAYS if first else NOUNS)), "")
 
 
 def _secret(path, state, cwd):

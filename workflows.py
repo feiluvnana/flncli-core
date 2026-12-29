@@ -513,6 +513,10 @@ def _change(id_, change):
             GRANTS.chmod(0o600)
 
 
+def _elsewhere(where):
+    return {p.as_posix(): _print(p) for p in outside(read(where))}
+
+
 def turn_on(id_, shown):
     """Only the page calls this, for a click of the user. `shown` is the hash of what the page showed."""
     where = folder(id_)
@@ -529,13 +533,17 @@ def turn_on(id_, shown):
     for f in files(where):
         (YES / id_ / f.relative_to(where)).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(f, YES / id_ / f.relative_to(where))
+    system.save(YES / f"{id_}.json", json.dumps(_elsewhere(where)))
 
 
 def since(id_, where):
-    """What changed since the last yes, as a diff."""
+    """What changed since the last yes, as a diff. "" when a diff would not show all of it: then the page shows the whole text."""
+    if system.stored(YES / f"{id_}.json") != _elsewhere(where):
+        return ""
     texts = lambda top: {f.relative_to(top).as_posix(): f.read_text(errors="replace").splitlines() for f in files(top)} if top.is_dir() else {}
     old, new = texts(YES / id_), texts(where)
-    return "\n".join(x for n in sorted({*old, *new}) for x in difflib.unified_diff(old.get(n, []), new.get(n, []), n, n, lineterm="", n=2))[:60_000] if old else ""
+    out = "\n".join(x for n in sorted({*old, *new}) for x in difflib.unified_diff(old.get(n, []), new.get(n, []), n, n, lineterm="", n=2)) if old else ""
+    return out if len(out) < 60_000 else ""
 
 
 def turn_off(id_):

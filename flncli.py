@@ -255,8 +255,10 @@ def main():
         role = (f"{text[:at].rstrip()}\n{more}\n{text[at:]}" if more else text).replace("{flows}", "\n".join(f"- `{k}`: {f.get('file') or 'the skill ' + f['skill']}" for k, f in flows.items())).replace("{models}", sizes).replace("{helpers}", agents.helper_names(name)).replace("{max_helpers}", str(agents.setting("max_helpers", 4))).replace("{languages}", ", ".join(config.setting("languages"))).replace("{core}", str(HOME)).replace("{home}", str(config.ROOT))
         role += f"\n## What the user taught you\n\n{board.learned()}" if board.learned().strip() else ""
         words = " ".join(args) or (flows[flow].get("default", "") if cmd == flow else cmd)
+        if goes_on := "FLNCLI_SINCE" in os.environ:  # a fresh chat after a long one. It starts no sweep by itself
+            words = "what is open. `flncli board resume` says it. This chat goes on after a long one, so start no new search"
         prompt = agents.ask(name, flow, words)
-        if words and words in (*(flows[flow].get("modes") or []), flows[flow].get("default")):
+        if not goes_on and words in (*(flows[flow].get("modes") or []), flows[flow].get("default")):
             prompt += "\n\n" + board.sweep_note(words)
             board.sweep_starts(words)
         stats.log("chat", agent=name, id=ids[-1] if ids else "", flow=flow)

@@ -9,7 +9,8 @@ import slack
 import system
 
 TOOL = "mcp__claude_ai_Google_Calendar__list_events"
-SHOWN = config.STATE / "calendar" / "shown.json"  # {"at": the last look, "asks": {ref of an open invitation: {"url", "start"}}}
+SHOWN = config.STATE / "calendar" / "shown.json"  # {"at": the last look, "asks": {ref of an open invitation: {"url", "start"}}, "over": {ref: {"url", "at"}}}
+KEPT = 5  # days that a closed invitation is said again. The look that found it may have been by a command, or the page was down
 HOURS = 4  # between two looks. The first of a day comes with the start of work
 ASK = "Load {tool} with ToolSearch, then call it exactly once with this input:\n{input}\nThen answer only: done"
 
@@ -42,6 +43,13 @@ def _start(x):
     return str(at.get("date") or ""), ""
 
 
+def _past(x, now):
+    try:
+        return datetime.datetime.fromisoformat(str((x.get("end") or {}).get("dateTime")).replace("Z", "+00:00")).timestamp() < now.timestamp()
+    except ValueError:  # a whole day
+        return False
+
+
 def _name(x):
     text = " ".join("".join(c if c.isprintable() else " " for c in str(x.get("summary") or "No title")).split())
     return text if len(text) <= 120 else text[:119] + "…"
@@ -60,14 +68,14 @@ def read():
         return None
     today = now.date()
     soon = next((d for n in range(1, 31) if loader.working(d := today + datetime.timedelta(days=n))), today)
-    events = [x for x in _events(now, now + datetime.timedelta(days=max(loader.setting("calendar.ahead"), (soon - today).days + 1))) if x.get("status") != "cancelled" and x.get("eventType", "DEFAULT") == "DEFAULT"]
+    events = [x for x in _events(now.replace(hour=0, minute=0, second=0, microsecond=0), now + datetime.timedelta(days=max(loader.setting("calendar.ahead"), (soon - today).days + 1))) if x.get("status") != "cancelled" and x.get("eventType", "DEFAULT") == "DEFAULT"]
     rows, asks, days = [], {}, {today.isoformat(): [], soon.isoformat(): []}
     for x in events:
         try:
             day, clock = _start(x)
         except ValueError:
             continue
-        if _answer(x) == "needsAction":
+        if _answer(x) == "needsAction" and not _past(x, now):
             by = x.get("organizer") if isinstance(x.get("organizer"), dict) else {}
             series = bool(x.get("recurringEventId"))  # many never answer one, so it is only offered, and once for all its days
             ref = "cal-" + hashlib.sha256((f"{_name(x)} {by.get('email')}" if series else str(x["id"])).encode()).hexdigest()[:10]
@@ -80,8 +88,10 @@ def read():
     for day, found in days.items():
         if found:
             title = f"Meetings on {day}: {' · '.join(sorted(found)[:8])}" + (f" and {len(found) - 8} more" if len(found) > 8 else "")
-            rows.append({"id": f"day:{day}", "kind": "fyi", "from": "Calendar", "ref": f"cal-{day}", "title": title, "url": "", "sig": title})
-    over = [{"id": f"over:{ref}", "ref": ref, "url": x["url"], "settled": "Answered, moved away or over"} for ref, x in old.get("asks", {}).items() if ref not in asks]
-    system.save(SHOWN, json.dumps({"at": now.timestamp(), "asks": asks}))
-    return rows + over
+            rows.append({"id": f"day:{day}", "kind": "fyi", "from": "Calendar", "ref": f"cal-{day}", "title": title, "url": "", "sig": title, "day": day})
+    gone = {ref: {"url": x["url"], "at": now.timestamp()} for ref, x in old.get("asks", {}).items()}
+    gone |= {ref: x for ref, x in old.get("over", {}).items() if now.timestamp() - x["at"] < KEPT * 86400}
+    gone = {ref: x for ref, x in gone.items() if ref not in asks}
+    system.save(SHOWN, json.dumps({"at": now.timestamp(), "asks": asks, "over": gone}))
+    return rows + [{"id": f"over:{ref}", "ref": ref, "url": x["url"], "settled": "Answered, moved away or over"} for ref, x in gone.items()]
 

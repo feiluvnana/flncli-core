@@ -13,6 +13,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from home import CORE, ROOT  # noqa: E402
+import agents  # noqa: E402
 import board  # noqa: E402
 import config  # noqa: E402
 import helpers  # noqa: E402
@@ -170,6 +171,31 @@ class Terminal(unittest.TestCase):
         self.see("SHELL ended code 3")
 
 
+class Words(unittest.TestCase):
+    def test_a_fresh_chat_starts_no_sweep(self):
+        import flncli
+        got = []
+        flows = {"work": {"name": "Work", "file": "flows/work.md", "modes": {"morning": "What I must do today"}, "default": "morning"}}
+        with mock.patch.dict(config.CFG, {"flows": flows}), mock.patch.object(flncli, "agents", agents, create=True), mock.patch.object(flncli, "open_page", lambda *a: None), mock.patch.object(session, "possible", lambda n: True), \
+             mock.patch.object(session, "run", lambda line, *a: got.append(" ".join(line))), mock.patch.object(system, "become", lambda *a: None), mock.patch.object(board, "sweep_starts") as swept, mock.patch.object(sys, "argv", ["flncli.py", "--agent", "fake"]):
+            flncli.main()
+            self.assertIn("for: morning", got[-1])
+            swept.assert_called_once()
+            with mock.patch.dict(os.environ, {"FLNCLI_SINCE": "5"}):
+                flncli.main()
+        swept.assert_called_once()
+        self.assertNotIn("morning", got[-1].partition("Follow it for")[2])
+        self.assertIn("flncli board resume", got[-1])
+
+
+class Last(unittest.TestCase):
+    def test_a_question_anywhere_in_the_last_words_is_open(self):
+        path = Path(tempfile.mkdtemp()) / "c.jsonl"
+        for text, done in (("Which one?\n1. Merge\n2. Keep both", False), ("Shall I drop it, or keep it? Tell me and I go on.", False), ("どちらですか？ 教えてください", False), ("Done. See https://example.com/a?b=1 for it.", True), ("All is done.", True)):
+            path.write_text(json.dumps({"type": "assistant", "message": {"stop_reason": "end_turn", "content": [{"type": "text", "text": text}]}}) + "\n")
+            self.assertIs(session.used(path)[1], done, text)
+
+
 @unittest.skipIf(system.WINDOWS, "Windows starts the agent directly")
 class When(unittest.TestCase):
     """The old chat stays unless everything is clear."""
@@ -230,6 +256,8 @@ class When(unittest.TestCase):
         (team / "agent-1.jsonl").write_text(json.dumps({"type": "user", "timestamp": "2030-01-01T00:00:00Z", "message": {"content": "Do AB-1"}}) + "\n")
         self.assertEqual(self.why(), "a helper runs")
         os.utime(team / "agent-1.jsonl", (time.time() - 3600,) * 2)
+        self.assertEqual(self.why(), "a helper runs")  # it may wait for a yes in the terminal
+        os.utime(team / "agent-1.jsonl", (time.time() - 13 * 3600,) * 2)
         self.assertEqual(self.why(), "")
         self.holds = ["AB-1"]
         self.assertEqual(self.why(), "an Allow is not used yet")

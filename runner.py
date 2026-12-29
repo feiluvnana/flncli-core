@@ -955,6 +955,9 @@ def put_away(days=30):
         if r["state"] != "open" and "" < r["ended"] < old and not (config.STATE / f"{r['key']}.json").exists():
             to = config.STATE / "archive" / "runs" / r["key"]
             to.parent.mkdir(parents=True, exist_ok=True)
+            n = 2
+            while to.exists():  # the same day of another year
+                to, n = to.with_name(f"{r['key']}~{n}"), n + 1
             os.replace(path(r["key"]), to)
             SHORT.pop(path(r["key"]) / "run.json", None)
             out.append(f"{r['key']}: this run is in the archive now")

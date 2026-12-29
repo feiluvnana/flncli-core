@@ -2492,6 +2492,11 @@ def chat_id():
     return os.environ.get("CLAUDE_CODE_SESSION_ID", "")
 
 
+def own(batch):
+    """Did this chat get these events? After /clear it has another id, but it is still the same process."""
+    return batch.get("chat") == chat_id() or bool(os.environ.get(system.CHAT)) and batch.get("process") == os.environ[system.CHAT]
+
+
 def overdue(events):
     """Did one of the quiet events wait long enough to wake a chat by itself?"""
     was, at = notes_of(WAITED, {}), time.time()
@@ -2583,7 +2588,7 @@ def keep(events, seen):
     """Keep what `wait` printed until `flncli board events` reads it. seen: the chat ran it in the foreground, so it has it already."""
     if events and events[0]["type"] != "replaced":
         with system.lock(SD / ".lock"):
-            system.save(READ_LATER, json.dumps([*notes_of(READ_LATER, []), {"chat": chat_id(), "at": now(), "seen": seen, "events": events}][-20:], ensure_ascii=False))
+            system.save(READ_LATER, json.dumps([*notes_of(READ_LATER, []), {"chat": chat_id(), "process": os.environ.get(system.CHAT, ""), "at": now(), "seen": seen, "events": events}][-20:], ensure_ascii=False))
 
 
 def slim(x, key="", most=1200):
@@ -2599,7 +2604,7 @@ def events(again=False):
     """What the finished `wait` of this chat returned, each time once. `wait` may already run again: what it finds stays for its own end."""
     with system.lock(SD / ".lock"):
         kept = notes_of(READ_LATER, [])
-        mine = [b for b in kept if b.get("chat") == chat_id()]
+        mine = [b for b in kept if own(b)]
         new = [b for b in mine if not b.get("seen")] or mine[-1:] * again
         for b in new:
             b["seen"] = True
@@ -2707,7 +2712,7 @@ def resume_short():
     if loose:
         print("Other helpers at work: " + ", ".join(loose[:8]))
     print(*(f"`{m}` ended at {done}" for m, (done, _) in swept_today().items()), "`wait` is running" if age(LISTEN) < 10 else "`wait` is not running: start `flncli board wait` in the background",
-          *(["Events you have not read: run `flncli board events`"] if any(b.get("chat") == chat_id() and not b.get("seen") for b in notes_of(READ_LATER, [])) else []),
+          *(["Events you have not read: run `flncli board events`"] if any(own(b) and not b.get("seen") for b in notes_of(READ_LATER, [])) else []),
           "One item: `flncli board show KEY --short`. Only Allow on the page or a clear yes in the terminal lets something leave this computer", sep="\n")
 
 
@@ -2716,6 +2721,20 @@ def resume():
     teams, items, used = [helpers.look(back) for back in range(4)], open_items(), 0  # this chat has none yet, so they are of the chats before it
     (SD / guard.FAILED).unlink(missing_ok=True)
     n = len(items)
+    # first, because it is said only once and the end of a long output does not reach the chat
+    old = load(SD / "news.json")
+    day = (datetime.datetime.now().astimezone() - datetime.timedelta(days=1)).isoformat()
+    left = [e for e in old.get("inbox", []) if old.get("open_from", 9e9) <= e["seq"] <= old.get("seen", 0) and e["at"] > day]
+    for e in left[-10:]:
+        n += 1
+        text = [f"## Read by a chat at {e['at'][11:16]}, maybe not handled: {e['type']} {e.get('mode', '')}"]
+        for x in e.get("items", []):
+            text.append(" | ".join([x.get("key", ""), x["kind"], " ".join(x["title"].split())[:120], *([] if (SD / f"{x.get('key', '-')}.json").exists() else [x["url"]])]))
+        print("\n".join(text))
+        used += sum(map(len, text))
+    if left:  # a later chat does not see these again
+        with locked("news") as s:
+            s.pop("open_from", None)
     for c in items:
         text = [f"## {c['key']} | {c.get('stage')} | {c.get('action')} | last change {c.get('updated')}"]
         if used > ROOM:  # a longer text would not reach the chat
@@ -2742,17 +2761,6 @@ def resume():
         print("\n".join(["## Said in the terminal to an older chat. It is no yes to send something now", *talk]))
     if done := swept_today():
         print("\n".join(f"`{m}` was done today and ended at {at}. Look only at what came since {since}" for m, (at, since) in done.items()))
-    old = load(SD / "news.json")
-    day = (datetime.datetime.now().astimezone() - datetime.timedelta(days=1)).isoformat()
-    left = [e for e in old.get("inbox", []) if old.get("open_from", 9e9) <= e["seq"] <= old.get("seen", 0) and e["at"] > day]
-    for e in left[-10:]:
-        n += 1
-        print(f"## Read by a chat at {e['at'][11:16]}, maybe not handled: {e['type']} {e.get('mode', '')}")
-        for x in e.get("items", []):
-            print(" | ".join([x.get("key", ""), x["kind"], " ".join(x["title"].split())[:120], *([] if (SD / f"{x.get('key', '-')}.json").exists() else [x["url"]])]))
-    if left:  # a later chat does not see these again
-        with locked("news") as s:
-            s.pop("open_from", None)
     rest = lambda rows: [*(f"{c['key']} | {c.get('title')}" for c in rows[:10]), *([f"and {len(rows) - 10} more in `flncli board list`"] if len(rows) > 10 else [])]
     if loader.has("challenge") and (without := [c for c in map(load, sorted(SD.glob("*.json"))) if challenge.wanted(c)]):
         print("\n".join([f"## Finished, without questions: {len(without)}", *rest(without), WANTED]))

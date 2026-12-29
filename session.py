@@ -22,6 +22,7 @@ EVERY = 15  # seconds between two looks
 TYPED = 10 * 60  # seconds without a key press
 SILENT = 2 * 60  # seconds without a new line in the chat
 APART = 30 * 60  # seconds between two fresh chats
+KILLED = 12 * 3600  # seconds without a sign after which a helper that never said its last word does not run any more
 CLEAN = "\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l\x1b[?1004l\x1b[?2004l\x1b[<u\x1b[>4;0m\x1b[?25h\x1b[0m"  # mouse, focus, paste and keyboard modes off, cursor on
 
 
@@ -54,7 +55,7 @@ def used(path):
     if not last or last["type"] != "assistant" or last["message"].get("stop_reason") != "end_turn":
         return tokens, False
     said = "".join(x.get("text") or "" for x in last["message"].get("content") or [] if isinstance(x, dict) and x.get("type") == "text")
-    return tokens, not re.search(r"[?？]\W*$", said.strip())  # a question to the user is still open
+    return tokens, not re.search(r"\?(?!\w)|？", said)  # a question to the user may still be open
 
 
 def listens(chat):
@@ -85,7 +86,7 @@ def why_not(chat, since=0, terminal=0):
             return "the user typed"
         if not listens(chat):
             return "the chat does not listen"
-        if any(not h["ended"] for h in helpers.look(chat=chat)):
+        if any(not h["finished"] and time.time() - board.watch.when(h["at"]) < KILLED for h in helpers.look(chat=chat)):  # a silent one may wait for a yes in the terminal
             return "a helper runs"
         if any(board.unread(board.load(p)) for p in board.SD.glob("*.json") if p.name != "improve.json") or any(b.get("chat") == chat and not b.get("seen") for b in board.notes_of(board.READ_LATER, [])):
             return "something is not read yet"

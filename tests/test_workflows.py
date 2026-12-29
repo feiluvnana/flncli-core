@@ -5,6 +5,7 @@ import os
 import re
 import shutil
 import sys
+import tempfile
 import time
 import unittest
 from pathlib import Path
@@ -629,6 +630,22 @@ class Later(Base):
         (where / "count.py").write_text(COUNT + "# more\n")
         self.assertIn("+# more", workflows.describe("report", text=True)["changed"])
 
+    def test_a_diff_that_leaves_something_out_is_none(self):
+        other = Path(tempfile.mkdtemp()) / "send.py"
+        other.write_text("print(1)\n")
+        where = self.make({**SAY, "run": [str(other)]})
+        self.on()
+        d = json.loads((where / workflows.FILE).read_text())
+        (where / workflows.FILE).write_text(json.dumps({**d, "about": "other words"}))
+        self.assertIn("other words", workflows.describe("report", text=True)["changed"])
+        other.write_text("print(2)\n")
+        got = workflows.describe("report", text=True)
+        self.assertEqual((got["on"], got["changed"]), ("changed", ""))  # the page then opens the whole text
+        self.assertIn("print(2)", json.dumps(got["files"]))
+        self.on()
+        (where / "long.txt").write_text("a line\n" * 20_000)
+        self.assertEqual(workflows.describe("report", text=True)["changed"], "")
+
     def test_a_source_that_answers_late_brings_no_old_things(self):
         self.make({**LOOK, "how": []}, when=[{"news": {"from": "Tracker"}}])
         self.on()
@@ -906,6 +923,9 @@ class Attacked(Base):
         self.assertEqual(len(runner.put_away()), 3)  # the last ten stay, and the open one
         self.assertEqual((len(list(runner.DIR.glob("*/run.json"))), len(runner.listing()[0]["last"])), (11, 10))
         self.assertTrue((config.STATE / "archive" / "runs" / "report-0101-0001" / "run.json").exists())
+        shutil.copytree(config.STATE / "archive" / "runs" / "report-0101-0001", runner.DIR / "report-0101-0001")  # a key has no year
+        self.assertEqual(len(runner.put_away()), 1)
+        self.assertTrue((config.STATE / "archive" / "runs" / "report-0101-0001~2" / "run.json").exists())
         shutil.rmtree(config.STATE / "archive" / "runs")
 
     def test_news_that_comes_and_goes_while_a_run_is_open(self):
