@@ -227,6 +227,7 @@ Shown in Module:
 |---|---|---|
 | `github` | half of `board.py`, part of `watch.py` | Review reminder and its text, account check |
 | `slack` | `slack.py` | Groups, bots |
+| `calendar` | new | How many days ahead. Reads through the claude.ai connection of Google Calendar, a few times a day, with a tool that can only list |
 | `sentry` | new | Projects, smallest number of users. Reads through the official `sentry` program |
 | `feeds` | `ready.py` | Folders and feeds (`file_only`) |
 | `work` | The Work tab: part of `board.py`, `flows/work.md`, `pre.py` | Review limit, checklists, text rules, lessons; steps, modes, work folder (`file_only`) |

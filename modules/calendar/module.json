@@ -1,0 +1,13 @@
+{
+  "title": "Calendar",
+  "about": "Invitations you have not answered, and the meetings of today and your next workday. Read only: it never answers for you. Needs the Google Calendar connection of your claude.ai account.",
+  "icon": "calendar",
+  "on": false,
+  "programs": ["claude"],
+  "talks": [["Google Calendar", "through your claude.ai connection. It can only list events"], ["claude", "a small model makes the one call"]],
+  "seconds": {"read": 170},
+  "settings": {
+    "ahead": {"type": "number", "label": "Look for invitations this many days ahead", "help": "One that is further away comes when it is near.", "min": 1, "max": 60, "default": 14},
+    "every": {"default": 300}
+  }
+}
