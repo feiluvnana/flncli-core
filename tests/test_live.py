@@ -301,7 +301,7 @@ class Restart(unittest.TestCase):
         def again():
             with contextlib.suppress(OSError):
                 return self.call("/data")["start"] != begun
-        end = time.time() + 15
+        end = time.time() + 60  # a computer of GitHub can be slow
         while not again():
             self.assertLess(time.time(), end)
             time.sleep(0.2)

@@ -260,7 +260,7 @@ class Leave(Case):
         node = lambda n, *events: {"number": n, "title": f"Work {n}", "url": f"https://github.com/team/shop/pull/{n}", "repository": {"nameWithOwner": "team/shop"}, "timelineItems": {"nodes": list(events)}}
         rows = [node(1, event("IssueComment", "bo"), event("IssueComment", "bo"), event("IssueComment", "helper", bot=True), event("PullRequestReview", "cy", state="APPROVED")),
                 node(2, event("MergedEvent", "me"), event("ClosedEvent", "me")), node(3, event("ClosedEvent", "bo"), event("MergedEvent", "bo")),
-                node(4, event("IssueComment", "bo", "2027-01-05T08:00:00Z")),
+                node(4, event("IssueComment", "bo", AT("2027-01-05T12:00").isoformat())),
                 node(5, event("ProjectV2ItemStatusChangedEvent", "bo", status="Ready"), event("ProjectV2ItemStatusChangedEvent", "mover", bot=True, status="Done"), event("AssignedEvent", "bo", assignee={"login": "me"}), event("AssignedEvent", "bo", assignee={"login": "cy"}))]
         lists = lambda n: {"totalCount": len(n), "nodes": n, "pageInfo": {"hasNextPage": False, "endCursor": None}}
         github = ({**{k: [] for k in ("open", "merged", "merged_on", "asked", "issues", "closed")}, "me": "me"}, {"viewer": {"login": "me"}, "open": lists(rows[:4]), "assigned": lists(rows[3:])})
