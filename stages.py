@@ -24,7 +24,7 @@ def tally(c):
         tries.setdefault(q["again"] if q.get("again") in ids else first, []).append(q)
     done = [t for t in tries.values() if any(q.get("verdict") in challenge.MARKS for q in t)]
     return {"total": len(tries), "open": len(tries) - len(done),
-            "right": sum(any(q.get("verdict") == "pass" for q in t) for t in done), "first": sum(t[0].get("verdict") == "pass" for t in done)}
+            "right": sum(any(q.get("verdict") == "pass" for q in t) for t in done), "first": ch["rounds"][0]["right"] if ch.get("rounds") else sum(t[0].get("verdict") == "pass" for t in done)}
 
 
 def _quiz(c, past):

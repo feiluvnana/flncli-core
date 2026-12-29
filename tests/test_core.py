@@ -682,6 +682,9 @@ class Page(unittest.TestCase):
         self.assertEqual((self.call("/quiz?OLD-7")["challenge"]["items"][0]["why"], row()["tally"]["open"]), ("It is so", 1))
         self.call("/act", {"type": "next", "key": "OLD-7"})
         self.assertEqual(self.call("/quiz?OLD-7")["challenge"]["current"], "q2")
+        self.call("/act", {"type": "answer", "key": "OLD-7", "id": "q2", "pick": "No"})
+        self.call("/act", {"type": "redo", "key": "OLD-7", "how": "missed"})
+        self.assertEqual((row()["tally"]["open"], self.call("/quiz?OLD-7")["challenge"]["current"]), (1, "q2"))
         self.assertFalse((board.SD / "OLD-7.json").exists())  # it does not come back to the list
         with self.assertRaises(urllib.error.HTTPError):
             self.call("/act", {"type": "note", "key": "OLD-7", "text": "Hello"})

@@ -2,7 +2,7 @@
 
 Every question has choices. The page marks a click here at once, so no model reads an answer. An answered question stays on
 its task with the explanation. A missed one is not asked again. One that is not answered stays open for as long as the user
-likes, also when the task is finished or in the archive.
+likes, also when the task is finished or in the archive. The user can take all of them again, or only the missed ones.
 """
 import datetime
 import random
@@ -43,9 +43,9 @@ def view(item):
     if _items(item):
         item["challenge"]["items"] = [q for q in _items(item) if q.get("question")]
     for q in _items(item):
-        shuffle(item["key"], q)
+        shuffle(item["key"], q, len(item["challenge"].get("rounds") or []))
         if hidden(q):
-            for k in ANSWER:
+            for k in (*ANSWER, "answers"):  # what was picked the last time would give it away
                 q.pop(k, None)
 
 
@@ -77,6 +77,18 @@ def go_on(item):
         item["challenge"]["current"] = after[0]["id"]
 
 
+def redo(item, missed, at):
+    """Open the questions again, all or only the `missed` ones. How it went before stays in `rounds`, and every click in `answers`."""
+    items = [q for q in _items(item) if q.get("choices")]
+    again = [q for q in items if not missed or q.get("verdict") != "pass"]
+    if left(item) or not again:
+        raise ValueError("there is nothing to take again")
+    item["challenge"].setdefault("rounds", []).append({"at": at, "right": sum(q["verdict"] == "pass" for q in items), "total": len(items)})
+    for q in again:
+        del q["verdict"]
+    item["challenge"]["current"] = again[0]["id"]
+
+
 def result(item):
     """How it went, once all are answered. Passed: 80% right."""
     items = [q for q in _items(item) if q.get("choices")]
@@ -86,10 +98,10 @@ def result(item):
             "missed": [{"id": q["id"], "aspect": q.get("aspect", ""), "question": q["question"]} for q in missed]}
 
 
-def shuffle(key, q):
-    """Another order than written, the same one each time the page is drawn, also after the click."""
+def shuffle(key, q, rounds=0):
+    """Another order than written, the same one each time the page is drawn, also after the click. Taken again, it is another one."""
     if q.get("choices"):
-        q["choices"] = random.Random(f"{key}:{q['id']}").sample(q["choices"], len(q["choices"]))
+        q["choices"] = random.Random(f"{key}:{q['id']}" + (f":{rounds}" if rounds else "")).sample(q["choices"], len(q["choices"]))
 
 
 def complete(items, was):
@@ -110,5 +122,5 @@ def complete(items, was):
 
 def answered(item):
     """The challenge with only its answered questions, or None. They stay on the task when the open ones are taken away."""
-    done = [q for q in _items(item) if not hidden(q)]
-    return {"items": done} if done else None
+    done = [q for q in _items(item) if not hidden(q) or q.get("answers")]
+    return {**{k: v for k, v in item["challenge"].items() if k == "rounds"}, "items": done} if done else None

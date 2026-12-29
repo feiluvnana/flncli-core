@@ -10,6 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import home  # noqa: E402, F401
 import board  # noqa: E402
 import challenge  # noqa: E402
+import stages  # noqa: E402
 
 AT = "2030-01-01T10:00:00+09:00"
 
@@ -56,6 +57,27 @@ class Challenge(unittest.TestCase):
         self.assertTrue(over)
         self.assertEqual((challenge.left(s), s["challenge"]["current"]), ([], "q5"))
         self.assertEqual(challenge.result(s), {"passed": True, "right": "4/5", "missed": [{"id": "q2", "aspect": "Empty", "question": "What does line 2 return?"}]})
+
+    def test_the_user_can_take_them_again(self):
+        s = task(3)
+        for i in range(1, 4):
+            if i == 2:
+                self.assertRaises(ValueError, challenge.redo, s, False, AT)  # not while some are open
+            challenge.answer(s, f"q{i}", "`1`" if i == 2 else "`0`", AT)
+        challenge.redo(s, True, AT)
+        self.assertEqual(([q["id"] for q in challenge.left(s)], s["challenge"]["current"]), (["q2"], "q2"))
+        self.assertEqual(s["challenge"]["rounds"], [{"at": AT, "right": 2, "total": 3}])
+        self.assertEqual(len(challenge.answered(s)["items"]), 3)  # one that is open again is never thrown away
+        seen = json.loads(json.dumps(s))
+        challenge.view(seen)
+        self.assertFalse({"right", "why", "answers"} & set(seen["challenge"]["items"][1]))  # the page cannot give it away
+        self.assertTrue(challenge.answer(s, "q2", "`0`", AT))
+        self.assertEqual([a["verdict"] for a in s["challenge"]["items"][1]["answers"]], ["wrong", "pass"])
+        t = stages.tally(s)
+        self.assertEqual((t["right"], t["first"], t["open"]), (3, 2, 0))
+        self.assertRaises(ValueError, challenge.redo, s, True, AT)  # nothing is missed any more
+        challenge.redo(s, False, AT)
+        self.assertEqual(len(challenge.left(s)), 3)
 
     def test_under_80_percent_is_not_passed(self):
         s = task(4)

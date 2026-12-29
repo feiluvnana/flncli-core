@@ -39,6 +39,15 @@ class Page(unittest.TestCase):
         self.assertIn('data-pickq="q1"', page)
         self.assertIn('data-k="quiz:W-9"', all_)
 
+    def test_answered_questions_can_be_taken_again(self):
+        q = lambda i, v: {**Q, "id": f"q{i}", "verdict": v, "right": "`0`", "why": "So", "remember": "It"}
+        draw = lambda *v: run("sel='quiz:W-1';return detail()", ALL, items=[task("W-1", tally={"total": 2, "open": 0, "right": v.count("pass"), "first": 0}, challenge={"items": [q(i, x) for i, x in enumerate(v)], "rounds": [{"at": "2030-01-02T10:00", "right": 1, "total": 2}]})])
+        self.assertIn('data-redo="all"', draw("pass", "wrong"))
+        self.assertIn('data-redo="missed"', draw("pass", "wrong"))
+        self.assertIn("(2030-01-02)", draw("pass", "wrong"))
+        self.assertNotIn('data-redo="missed"', draw("pass", "pass"))
+        self.assertNotIn("data-redo", run("sel='quiz:W-1';return detail()", ALL, items=[task("W-1")]))
+
     def test_the_count_is_said_in_vietnamese(self):
         words = json.loads((Path(home.CORE) / "lang" / "vi.json").read_text(encoding="utf-8"))
         self.assertEqual(words.get("{0} not answered"), "{0} câu chưa trả lời")  # without its own line, "{0} answered" was used for it

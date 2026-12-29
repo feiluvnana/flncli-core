@@ -122,7 +122,7 @@ Every finished item gets questions. They never block it: put them, and go on wit
 
 Every question has choices. It needs `question`, `choices`, `right` (exactly one of the choices), `why` and `remember`. Send all questions at once.
 The page mixes the choices, marks a click at once and shows `why` and `remember`. This needs no agent. Until then the page does not get the answer. `question`, `choices`, `why` and `remember` are markdown; HTML is shown as plain text.
-A missed question is not asked again. Answered questions stay on the item; `"challenge": null` removes only the open ones.
+A missed question is not asked again by itself. The user can take all of them again, or only the missed ones; `rounds` keeps how it went before, and you get no event. Answered questions stay on the item; `"challenge": null` removes only the open ones.
 
 ### The test environment
 

@@ -1015,7 +1015,7 @@ LOST = {True: "flncli was restarted before this was marked as sent. It may have 
         False: "flncli was restarted before your assistant saw your yes, so nothing went out. Allow it again"}
 OFF = "This part is off. Turn it on in Settings, Tools"
 PARTS = {"/daily": "daily", "/chats": "chat", "/chat": "chat", "/memory": "memory", "/memory/entry": "memory",  # what answers only while its module is on
-         "memory_ask": "memory", "memory_undo": "memory", "answer": "challenge", "next": "challenge", "/quiz": "challenge"}
+         "memory_ask": "memory", "memory_undo": "memory", "answer": "challenge", "next": "challenge", "redo": "challenge", "/quiz": "challenge"}
 
 
 def give_back(s):
@@ -1510,9 +1510,9 @@ def handler(port, links, gh, owner):
                             system.save(REMINDED, json.dumps({**dict(list(reminded().items())[-200:]), **{r: now() for r in refs}}))
                         return self.send(200, "{}")
                 if not (SD / f"{b['key']}.json").exists():
-                    if b["type"] in ("answer", "next") and load(SD / "archive" / f"{b['key']}.json").get("challenge"):  # its questions can still be taken
+                    if b["type"] in ("answer", "next", "redo") and load(SD / "archive" / f"{b['key']}.json").get("challenge"):  # its questions can still be taken
                         with locked(b["key"], "you", b["type"], SD / "archive") as s:
-                            challenge.answer(s, b["id"], b.get("pick"), now()) if b["type"] == "answer" else challenge.go_on(s)
+                            challenge.answer(s, b["id"], b.get("pick"), now()) if b["type"] == "answer" else challenge.redo(s, b.get("how") == "missed", now()) if b["type"] == "redo" else challenge.go_on(s)
                         return self.send(200, "{}")
                     raise ValueError("unknown item")
                 if b["type"] == "allow" and not self.own_page():
@@ -1564,6 +1564,8 @@ def handler(port, links, gh, owner):
                     elif b["type"] == "answer":
                         if challenge.answer(s, b["id"], b.get("pick"), now()):
                             quiz_over(s)
+                    elif b["type"] == "redo" and s.get("challenge"):
+                        challenge.redo(s, b.get("how") == "missed", now())
                     elif b["type"] == "next" and s.get("challenge"):
                         challenge.go_on(s)
                     elif b["type"] == "close" and s.get("stage") != "done":
