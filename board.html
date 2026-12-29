@@ -487,7 +487,7 @@ const answers=q=>(q.answers||[]).filter(a=>a.pick==null&&a.text&&!/^I don't know
 const over=q=>["pass","partial","wrong"].includes(q.verdict);
 // the challenge of one task. It is optional: nothing waits for it, and what is not answered stays for later
 const quiz=i=>{const c=i.challenge;if(!c?.items?.length)return"";const qs=c.items,ok=i.tally.right,total=i.tally.total,open_=qs.filter(q=>!over(q)),can=q=>over(q)||q.choices?.length,cur=qs.find(q=>q.id===c.current&&can(q))||open_.find(can)||open_[0],rest=qs.filter(q=>q!==cur&&over(q));
- let h=`<p class="sub"><span>${ok} of ${total} right</span>${open_.length?` · <span>${open_.length} not answered</span>`:""}</p><div class="meter"><i style="width:${100*ok/total}%"></i></div>${open_.length?`<p class="sub">Take them whenever you like. They stay here until you answer.</p>`:""}`;
+ let h=`<p class="sub">${[open_.length<qs.length&&`${ok} of ${total} right`,open_.length&&`${open_.length} not answered`].filter(Boolean).map(x=>`<span>${x}</span>`).join(" · ")}</p><div class="meter"><i style="width:${100*ok/total}%"></i></div>${open_.length?`<p class="sub">Take them whenever you like. They stay here until you answer.</p>`:""}`;
  if(cur){const n=qs.indexOf(cur)+1,ended=over(cur);
   h+=`<section class="q"><header><b>Question ${n} of ${qs.length}</b><span class="tag">${esc(cur.aspect||"Question")}</span>${ended?`<span class="tag ${esc(cur.verdict)}">${VERDICT[cur.verdict]}</span>`:""}</header><div><div class="ask" data-raw>${md(cur.question)}</div>${snip(cur)}`+
   (ended?settled(cur)+answers(cur)+expected(cur)+`<div class="btns">${open_.length?`<button class="primary" data-next>Next question</button>`:`<span class="sub">That was the last question.</span>`}</div>`

@@ -1,6 +1,8 @@
 """The questions on the page, drawn in node with made-up data: they stay open, and nothing offers to throw them away."""
+import json
 import shutil
 import unittest
+from pathlib import Path
 
 import home  # noqa: F401  a made-up setup, before the program is imported
 from test_page_modules import ALL, run
@@ -36,6 +38,12 @@ class Page(unittest.TestCase):
         self.assertNotIn("data-pickq", wait)
         self.assertIn('data-pickq="q1"', page)
         self.assertIn('data-k="quiz:W-9"', all_)
+
+    def test_the_count_is_said_in_vietnamese(self):
+        words = json.loads((Path(home.CORE) / "lang" / "vi.json").read_text(encoding="utf-8"))
+        self.assertEqual(words.get("{0} not answered"), "{0} câu chưa trả lời")  # without its own line, "{0} answered" was used for it
+        page = run("sel='quiz:W-1';return detail()", ALL, items=[task("W-1")])
+        self.assertNotIn("0 of 1 right", page)  # nothing is answered yet, so there is no score
 
 
 if __name__ == "__main__":
