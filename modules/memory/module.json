@@ -1,7 +1,7 @@
 {
   "title": "Memory",
   "about": "What shapes how your assistant works: lessons, flows, its own notes and skills. Ask it here to change them.",
-  "icon": "bulb",
+  "icon": "book",
   "on": true,
   "needs": ["chat"],
   "settings": {

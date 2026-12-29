@@ -314,7 +314,48 @@ class Pages(unittest.TestCase):
     def test_every_page_has_the_same_padding(self):
         css = re.sub(r"/\*.*?\*/", "", PAGE[PAGE.index("<style>") + 7:PAGE.index("</style>")], flags=re.S)
         rules = [(sel.strip(), re.findall(r"padding[^;}]*", body)) for sel, body in re.findall(r"([^{}]+)\{([^{}]*)\}", css) if re.search(r"(^|[\s,>\]])main(\.\w+|\[[^\]]*\])*\s*$", sel) or re.search(r"main>\*$", sel.strip())]
-        self.assertEqual([(s, p) for s, p in rules if p], [("main", ["padding:20px 28px 60px"]), ("main", ["padding:16px"])])
+        self.assertEqual([(s, p) for s, p in rules if p], [("main", ["padding:16px 24px 64px"]), ("main", ["padding:16px"])])
+
+    def test_an_icon_stands_for_one_thing(self):
+        """Every tab, every part of the settings and every tool has its own icon. A tool shares one only with its own page."""
+        icons, tabs, parts = run("return[Object.keys(I),mods().map(m=>[m.id,m.icon]),settingsParts().map(([k,,i])=>[k,i])]", ALL)
+        pages = dict([t for t in tabs if t[0] != "settings"] + parts)
+        self.assertEqual(len(set(pages.values())), len(pages), pages)
+        tools = {f.parent.name: json.loads(f.read_text(encoding="utf-8"))["icon"] for f in Path(board.__file__).parent.glob("modules/*/module.json")}
+        self.assertEqual(len(set(tools.values())), len(tools), tools)
+        self.assertLessEqual({*pages.values(), *tools.values()}, set(icons))
+        self.assertEqual({n for n, i in tools.items() if i in pages.values()}, {"work", "chat", "challenge", "memory"})
+        self.assertEqual((pages["modules"], pages["overview"]), ("tools", "gear"))
+
+    def test_every_icon_that_is_used_exists(self):
+        self.assertEqual(set(re.findall(r'\bic\("(\w+)"', SCRIPT)) - set(run("return Object.keys(I)", ALL)), set())
+
+    def test_the_state_of_a_step_has_a_word_for_a_screen_reader(self):
+        page = run('return stepRows({key:"a",stage:"code",step_list:[{name:"One",state:"past",text:""},{name:"Two",state:"next",text:""}]})', ALL)
+        self.assertEqual(re.findall(r'role="img" aria-label="([^"]+)"', page), ["Done", "Not yet"])
+
+    def test_a_row_does_not_repeat_its_heading(self):
+        page = run('const i={key:"a",title:"Pay the bill",stage:"action",turn:"you",from:"Mail"};return[itemRow(i,"you","Your turn"),itemRow(i,"you"),itemRow({...i,urgent:true},"you","Your turn")]', ALL)
+        self.assertEqual(["Your turn" in p for p in page], [False, True, True])
+        self.assertNotIn(" · ", page[0])
+
+    def test_one_scale_for_sizes_and_distances(self):
+        css = PAGE[PAGE.index("<style>"):PAGE.index("</style>")]
+        self.assertEqual({int(n) for n in re.findall(r"font(?:-size)?:[^;}]*?(\d+)px", css)}, {12, 14, 18, 24})
+        # the odd ones are 2, 4, 6, 8, 12 and 16 less the border of a button or a field, and 25 puts the icons of a talk on its line
+        far = {int(n) for v in re.findall(r"(?<![\w-])(?:padding|margin|gap)[a-z-]*:([^;}]+)", css) for n in re.findall(r"(?<![\d.])(\d+)px", v)}
+        self.assertLessEqual(far, {1, 2, 3, 4, 5, 6, 7, 8, 11, 12, 15, 16, 24, 25, 32, 40, 64})
+
+    def test_every_colour_of_a_text_can_be_read(self):
+        def light(c):
+            c = c if len(c) == 6 else "".join(x * 2 for x in c)
+            r, g, b = (v / 12.92 if v <= .03928 else ((v + .055) / 1.055) ** 2.4 for v in (int(c[i:i + 2], 16) / 255 for i in (0, 2, 4)))
+            return .2126 * r + .7152 * g + .0722 * b
+        for look in re.findall(r":root\{([^}]*)\}", PAGE):
+            c = dict(re.findall(r"--([\w-]+):#([0-9a-f]{6}|[0-9a-f]{3})(?=[;}]|$)", look))
+            for text, under in [(t, u) for t in ("ink", "mute", "bad", "accent") for u in ("bg", "inset", "btn", "header")]:
+                a, b = sorted((light(c[text]), light(c[under])))
+                self.assertGreaterEqual((b + .05) / (a + .05), 4.5, (text, under))
 
 
 if __name__ == "__main__":

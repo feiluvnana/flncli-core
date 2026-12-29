@@ -1,6 +1,6 @@
 {
   "title": "Recaps",
   "about": "Says in plain words what a task, PR, issue or thread is about. A small model reads it, and new work gets this by itself.",
-  "icon": "book",
+  "icon": "note",
   "on": true
 }

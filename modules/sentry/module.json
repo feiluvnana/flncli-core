@@ -1,7 +1,7 @@
 {
   "title": "Sentry",
   "about": "Errors that are assigned to you, and new ones in the projects you choose. Needs the sentry program with a login.",
-  "icon": "alert",
+  "icon": "bug",
   "on": false,
   "programs": ["sentry"],
   "install": {"sentry": {"about": "The official program of Sentry, from cli.sentry.dev.", "darwin": "brew install getsentry/tools/sentry", "linux": "npm install -g sentry", "win32": "npm install -g sentry"}},

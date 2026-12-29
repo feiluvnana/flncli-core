@@ -1,7 +1,7 @@
 {
   "title": "Slack",
   "about": "Reads every new message in your chats and channels, and shows the ones that need you. A small Claude model does it. Needs the Slack connection of your claude.ai account.",
-  "icon": "chat",
+  "icon": "talk",
   "on": false,
   "on_was": "settings.slack_on",
   "programs": ["claude"],

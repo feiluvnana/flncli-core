@@ -1,7 +1,7 @@
 {
   "title": "Usage record",
   "about": "Records how you use flncli so that it can get better for you: what you press, open and decide, when and for how long, the key, list, stage and source of the item, that you searched, which errors you saw, how wide the window was, and how long a text was. Never what you typed, and never the title or text of an item. It stays on this computer. After 90 days only counts are left. Your assistant reads the facts that flncli counts from it.",
-  "icon": "graph",
+  "icon": "pulse",
   "page": "overview",
   "on": true,
   "on_was": "settings.usage_on"

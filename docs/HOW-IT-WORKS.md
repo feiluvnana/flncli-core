@@ -204,7 +204,7 @@ A routine whose link or ticket is that of an open item shows up on it as "A step
 
 ## Without a terminal
 
-The page can do everything that needs you: start, allow, refuse, answer, review, change settings, restart and stop. Two things stay in a terminal window: the chat of the agent itself, and the permission prompts of that agent. "Open the assistant" on the page opens that window. When flncli is stopped, a double-click on its start file brings the page back; the page shows where the file is.
+The page can do everything that needs you: start, allow, refuse, answer, review, change settings, restart and stop. Two things stay in a terminal window: the chat of the agent itself, and the permission prompts of that agent. "Open it" at the top of the page opens that window. When flncli is stopped, a double-click on its start file brings the page back; the page shows where the file is.
 
 ## Safety
 
@@ -320,7 +320,7 @@ One fault never stops the rest:
 
 | You see | Do |
 |---|---|
-| "Your assistant is off" | click "Open the assistant" on the page, or run `flncli`. What you sent is saved |
+| "Your assistant is off" | click "Open it" at the top of the page, or run `flncli`. What you sent is saved |
 | "The page server is not running" | `flncli web` |
 | "Open this page from flncli" | run `flncli web` once in this browser |
 | "No sign from your assistant" or "No news" | look in the terminal: your agent may wait for a permission, or its limit is reached |

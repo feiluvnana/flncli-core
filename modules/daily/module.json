@@ -1,7 +1,7 @@
 {
   "title": "Daily note",
   "about": "Writes a note of what you did, do today and wait for, from what is on the page. No model is used. You copy and send it yourself.",
-  "icon": "clock",
+  "icon": "list",
   "on": true,
   "settings": {
     "form": {"type": "json", "label": "Form of the note", "help": "The headings and how a line looks. Without it: Done, Today and Waiting for others.", "default": {}, "was": "daily"}

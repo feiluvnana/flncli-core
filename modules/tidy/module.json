@@ -1,7 +1,7 @@
 {
   "title": "Tidy up",
   "about": "Asks your assistant, at most once a day, to check what may be out of date. Old data goes to the archive even when this is off.",
-  "icon": "past",
+  "icon": "box",
   "on": true,
   "on_was": "tidy"
 }
