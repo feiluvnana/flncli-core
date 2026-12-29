@@ -3,6 +3,7 @@
 
   flncli board start [--port N]        start the page in the background and print its URL
   flncli board stop                    stop the page this tool started
+  flncli board restart [--now]         start it again. A yes of the user that is not used yet would be lost, so it waits for that first
   flncli board put KEY < patch.json    merge into one item. Lists with ids merge by id; null removes a field
   flncli board explain KEY < notes.json   attach explanations to the changed lines, then print the lines that have none
   flncli board wait [KEY] [--seconds N]   wait for input from the page, print it as JSON
@@ -47,6 +48,7 @@ import chats  # noqa: E402
 import config  # noqa: E402
 import explain  # noqa: E402
 import groups  # noqa: E402
+import helpers  # noqa: E402
 import history  # noqa: E402
 import improve  # noqa: E402
 import loader  # noqa: E402
@@ -77,6 +79,7 @@ KEY_RE = re.compile(r"^[A-Za-z0-9][\w.-]{0,79}$")
 CHAT = "chat"  # the item for talk that is about no other item
 SEND = history.SEND
 ALLOW_HOURS = 12  # an older yes from the page no longer counts
+HOLD = 60  # seconds a restart waits for a yes that is not used yet
 MAX_DIFF = 4_000_000  # larger than this freezes the page
 QUERY = """{viewer{open:pullRequests(states:OPEN,first:30,orderBy:{field:UPDATED_AT,direction:DESC}){nodes{
 number title url isDraft updatedAt createdAt lastEditedAt timelineItems(itemTypes:READY_FOR_REVIEW_EVENT,last:1){nodes{... on ReadyForReviewEvent{createdAt}}} reviewRequests{totalCount} reviewDecision mergeable mergeStateStatus repository{nameWithOwner}
@@ -117,6 +120,8 @@ def locked(key, by="flncli", act=""):
                 state.pop("later", None)
         if by != "agent" and state.get("action") not in (before.get("action"), ASKED):
             state.pop("back", None)  # another step began, so an answer to an old note must not undo it
+        if state.get("turn") != "claude":
+            state.pop("told", None)
         if state.get("stage") != was and state.get("kind") not in ("practice", "news", "chat"):
             stats.log("stage", key=key, was=was, to=state.get("stage"), title=state.get("title", "")[:80], **({"how": state.get("action")} if state.get("stage") == "done" else {}))
         state["updated"] = now()
@@ -512,6 +517,7 @@ class Github:
         self.running = None
         self.improved = 0  # when the last look for something to improve was
         self.allowed = {}  # {item: (mark of the text, when)}: what the user allowed to send, on the page
+        self.leaving = False  # a restart was asked for
         self.data, self.error, self.at = {k: [] for k in ("open", "merged", "merged_on", "asked", "issues", "closed")}, None, None
 
     def token_env(self):
@@ -816,6 +822,10 @@ class Github:
         yes = self.allowed.get(c["key"])
         return bool(yes and c.get("send") and time.time() - yes[1] < ALLOW_HOURS * 3600 and hmac.compare_digest(yes[0], mark(c)))
 
+    def held(self):
+        """The items with a yes that is not used yet. It ends with this process."""
+        return [k for k in list(self.allowed) if (c := load(SD / f"{k}.json")) and self.allows(c)]
+
     @staticmethod
     def pr(n, ref, me):
         # When someone else last wrote. Bots do not count. Replies on lines are reviews on GitHub too
@@ -979,6 +989,9 @@ def learned():
 
 
 ASKED = "Doing what you asked"
+DOING, AGAIN = "Doing what you allowed", "Allow this again if it did not go out"
+LOST = {True: "flncli was restarted before this was marked as sent. It may have gone out: look there first. Allow it again if it did not",  # by: a chat had read the yes
+        False: "flncli was restarted before your assistant saw your yes, so nothing went out. Allow it again"}
 OFF = "This part is off. Turn it on in Settings, Modules"
 PARTS = {"/daily": "daily", "/chats": "chat", "/chat": "chat", "/memory": "memory", "/memory/entry": "memory",  # what answers only while its module is on
          "memory_ask": "memory", "memory_undo": "memory", "answer": "challenge", "next": "challenge", "resume_quiz": "challenge"}
@@ -991,9 +1004,27 @@ def give_back(s):
         s.update({"turn": "you", "action": "", **back})
 
 
-def unanswered(c):
+def unanswered(c, helper=None):
     """A chat read the user's note long ago, and then neither answered nor changed the item."""
-    return "back" in c and not groups.put_off(c) and (progress.of(c, True, False) or {}).get("state") == "stopped"
+    return "back" in c and not groups.put_off(c) and not progress.told(c) and not (helper and not helper["ended"]) and (progress.of(c, True, False, helper=helper) or {}).get("state") == "stopped"
+
+
+def unfinished(c, helper):
+    """The helper of this item ended, and nobody handed the item back."""
+    return not groups.put_off(c) and not progress.told(c) and (progress.of(c, True, False, helper=helper) or {}).get("state") == "idle"
+
+
+def yes_lost():
+    """The page starts. A yes was only in the memory of the last one, so what was allowed and not sent needs it again. Nothing here says yes."""
+    for c in map(load, SD.glob("*.json")):
+        with contextlib.suppress(KeyError, TypeError, AttributeError, ValueError, OSError):  # one bad item must not stop the page
+            e, send = (c.get("inbox") or [{}])[-1], c.get("send")
+            if not send or c.get("turn") != "claude" or c.get("stage") == "done" or e.get("type") != "allow" or any(e.get(k) != send.get(k, "") for k in ("do", "to")):
+                continue
+            with locked(c["key"]) as s:
+                s["inbox"] = [x for x in s["inbox"] if x["type"] != "allow" or x["seq"] <= s.get("seen", 0)]  # no chat needs to read a yes that is gone
+                s.update(turn="you", action=AGAIN, why=LOST[e["seq"] <= s.get("seen", 0)])
+                s.pop("open_from", None)
 
 
 def ask_agent(gh, key, text, **more):
@@ -1109,7 +1140,7 @@ def snapshot(gh):
     prs, items, broken = {p["ref"]: p for p in gh.data["open"]}, [], []
     linked = {r for c in put_away() for r in (same.ref_of(c.get("url")), *([c["pr"]] if isinstance(c.get("pr"), str) else c.get("pr") or []))}
     listening, busy = age(LISTEN) < 10, age(BUSY) < 45 * 60
-    quizzes, talk = loader.has("challenge"), loader.has("chat")
+    quizzes, talk, team = loader.has("challenge"), loader.has("chat"), helpers.look()
     for path in sorted(SD.glob("*.json")):
         c = load(path)
         if not c and path.name not in NO_ITEMS and path.exists() and time.time() - path.stat().st_mtime > 5:
@@ -1124,7 +1155,7 @@ def snapshot(gh):
         c["prs"] = [prs[r] for r in refs if r in prs]
         c.setdefault("turn", "you")
         c["unexplained"] = explain.gaps(c)
-        c["running"] = progress.of(c, listening, busy)
+        c["running"] = progress.of(c, listening, busy, helper=helpers.of(c["key"], team) if c["turn"] == "claude" else None)
         for k in ("inbox", "explain"):  # the page gets the explanations together with the change
             c.pop(k, None)
         if c.get("send"):
@@ -1268,6 +1299,8 @@ def handler(port, links, gh, owner):
             if self.path.startswith(f"/allowed?{owner}&") and self.allowed(False):  # for `flncli board allowed`
                 c = load(SD / f"{key}.json") if KEY_RE.match(key := self.path.partition("&")[2]) else {}
                 return self.send(200, json.dumps({"mark": mark(c) if c and gh.allows(c) else ""}))
+            if self.path == f"/held?{owner}" and self.allowed(False):  # for `flncli board restart`
+                return self.send(200, json.dumps(gh.held()))
             if self.path == "/data" and self.allowed():
                 snap = snapshot(gh)
                 for c in snap["items"]:
@@ -1344,9 +1377,18 @@ def handler(port, links, gh, owner):
                     system.terminal(system.launcher(config.ROOT))
                     return self.send(200, "{}")
                 if b.get("type") == "restart":
-                    self.send(200, "{}")
-                    with open(SD / ".board.log", "a") as log:
-                        system.background([*system.PYTHON, str(HERE), "restart", "--port", str(port)], log)
+                    held, again, gh.leaving = gh.held(), gh.leaving, True
+                    self.send(200, json.dumps({"held": bool(held)}))
+
+                    def leave():  # the page told the user, and `yes_lost` asks again for what is still not sent then
+                        end = time.time() + HOLD
+                        while gh.held() and time.time() < end:
+                            time.sleep(0.5)
+                        with open(SD / ".board.log", "a") as log:
+                            system.background([*system.PYTHON, str(HERE), "restart", "--now", "--port", str(port)], log)
+                        gh.leaving = False
+                    if not again:
+                        threading.Thread(target=leave, daemon=True).start()
                     return None
                 if b.get("type") == "stop":
                     system.launcher(config.ROOT)  # so there is something to double-click to start it again
@@ -1420,11 +1462,13 @@ def handler(port, links, gh, owner):
                         if not s.get("send") or b.get("mark") != mark(s):
                             raise ValueError("this text changed. Read it again")
                         gh.allowed.pop(s["key"], None)
+                        if s.get("why") in LOST.values():
+                            del s["why"]
                         text = said(b.get("text"))
                         if b["type"] == "allow":
                             gh.allowed[s["key"]] = (mark(s), time.time())
                             add_event(s, type="allow", do=s["send"].get("do", ""), to=s["send"].get("to", ""), check=f"flncli board allowed {s['key']}")
-                            s.update(turn="claude", action="Doing what you allowed")
+                            s.update(turn="claude", action=DOING)
                         else:
                             no = s.pop("send")
                             add_event(s, type="deny", do=no.get("do", ""), to=no.get("to", ""), **({"text": text} if text else {}))
@@ -1619,6 +1663,17 @@ def allowed(key):
         return None
 
 
+def held():
+    """The items with a yes that a restart would end."""
+    try:
+        port, key = PIDFILE.read_text().split()
+        direct = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        with direct.open(f"http://127.0.0.1:{port}/held?{key}", timeout=5) as r:
+            return [str(x) for x in json.loads(r.read())]
+    except (OSError, ValueError, TypeError, http.client.HTTPException):  # not running, or from before 1.0.2
+        return []
+
+
 def running(stop=False):
     """(port, version) of the page, if the one this tool started answers. With stop, ask it to end."""
     try:
@@ -1681,7 +1736,7 @@ def given():
 def wait(keys, seconds):
     """Every event is printed once, by one chat. A chat that starts to listen later takes over."""
     BUSY.unlink(missing_ok=True)
-    me, end, known, new, asked = secrets.token_hex(8), time.time() + seconds if seconds else float("inf"), {}, [], {}
+    me, end, known, new, asked, due = secrets.token_hex(8), time.time() + seconds if seconds else float("inf"), {}, [], {}, 0
     if not keys:
         SD.mkdir(parents=True, exist_ok=True)
         LISTEN.write_text(me)
@@ -1707,9 +1762,15 @@ def wait(keys, seconds):
             c = load(path)
             new = [e for e in new if e["key"] != path.stem] + [{"key": path.stem, **e} for e in unread(c)]
             asked[path.stem] = c
-        if not keys:  # `taken` writes down that a chat was told, so it is told again only after another silence
+        if not keys and time.time() >= due:  # `taken` writes down that a chat was told, so it is told once for what the user sent last
+            due, mine = time.time() + 5, {k: c for k, c in asked.items() if c.get("turn") == "claude"}
+            team = helpers.look() if mine else []
+            mine = [(k, c, helpers.of(k, team)) for k, c in mine.items()]
+            new += [{"key": k, "seq": c.get("seen", 0), "at": now(), "type": "unfinished", "title": c.get("title"),
+                     "text": f"The helper of this item ended, and it still says that you work on it. Look at `flncli board show {k}` and at the target first: it may be done already. Then finish it or hand it back, and set `turn`. "
+                             "If something still works on it, leave it" + (f". Answer the user's note with `flncli board reply {k}`" if "back" in c else "")} for k, c, h in mine if unfinished(c, h)]
             new += [{"key": k, "seq": c.get("seen", 0), "at": now(), "type": "unanswered", "title": c.get("title"),
-                     "text": f"You read a note of the user here and it still says that you work on it. Finish it, then answer with `flncli board reply {k}`, which gives it back"} for k, c in asked.items() if unanswered(c)]
+                     "text": f"You read a note of the user here and it still says that you work on it. Finish it, then answer with `flncli board reply {k}`, which gives it back"} for k, c, h in mine if unanswered(c, h)]
         if any(e["type"] != "improve" for e in new):  # that one can wait until the chat is awake anyway
             return sorted(new, key=lambda e: e["at"])
         time.sleep(1)
@@ -1723,6 +1784,8 @@ def taken(events):
             s.setdefault("open_from", min(e["seq"] for e in events if e.get("key") == key))  # unfinished until the item leaves the assistant
             s["seen_at"] = now()
             s["seen"] = max([s.get("seen", 0), *(e["seq"] for e in events if e.get("key") == key)])
+            if any(e.get("key") == key and e["type"] in ("unanswered", "unfinished") for e in events):
+                s["told"] = s["seen"]
             s["inbox"] = s.get("inbox", [])[-50:] if not unread(s) else s["inbox"][-250:]
 
 
@@ -1740,7 +1803,7 @@ def brief(c):
     """An item for the assistant without what it does not need again: read events, marked answers, notes on the change."""
     c, start_ = copy.deepcopy(c), min(c.get("open_from", 9e9), c.get("seen", 0) + 1)
     events, notes = [e for e in c.pop("inbox", []) if e["seq"] >= start_], c.pop("explain", [])
-    for k in ("seq", "seen", "cseq", "was", "since", "open_from", "seen_at"):
+    for k in ("seq", "seen", "cseq", "was", "since", "open_from", "seen_at", "told"):
         c.pop(k, None)
     ch = c.get("challenge") or {}
     ch["items"] = [{k: q[k] for k in ("id", "aspect", "verdict") if q.get(k)} for q in ch.get("items", [])]  # the page asks and marks them
@@ -1752,7 +1815,7 @@ def brief(c):
 
 def resume():
     """What a new chat needs to continue: unfinished work of the chat before it, with what the user last sent."""
-    n = 0
+    n, teams = 0, [helpers.look(back) for back in range(4)]  # this chat has none yet, so they are of the chats before it
     for c in map(load, sorted(SD.glob("*.json"))):
         if c.get("turn") != "claude" or c.get("stage") == "done" or groups.put_off(c) or c.get("fyi") and "back" not in c:
             continue
@@ -1762,6 +1825,12 @@ def resume():
         read_ = [e for e in c.get("inbox", []) if c.get("open_from", 9e9) <= e["seq"] <= c.get("seen", 0)]
         if read_:
             print("A chat read this and may not have finished it: " + json.dumps(read_[-10:], ensure_ascii=False))
+            if c.get("send") and any(e["type"] == "allow" for e in read_):
+                print("The user allowed `send`. It may already have gone out: look at the target before you send")
+        back, h = next(((back, h) for back, team in enumerate(teams) if (h := helpers.of(c["key"], team))), (0, None))
+        if h:
+            print(f"Its last helper {'ended' if h['finished'] else 'works on it, so leave it' if not back and not h['ended'] else 'was stopped'}. Last sign at {h['at'][:16].replace('T', ' ')}: {h['doing']}"
+                  + (". That is just now, so the older chat may still be open: wait until it is silent" if back and not h["finished"] and progress.minutes(h["at"]) < 3 else ""))
         if "back" in c:
             print(f"The user wrote a note here. Answer with `flncli board reply {c['key']}`, which gives the item back")
     old = load(SD / "news.json")
@@ -1775,7 +1844,7 @@ def resume():
     if left:  # a later chat does not see these again
         with locked("news") as s:
             s.pop("open_from", None)
-    print(f"{n} unfinished. Check what is already done before you repeat anything" if n else "Nothing unfinished")
+    print(f"{n} unfinished. Continue each one from its note, never from the start: check what is already done before you repeat anything" if n else "Nothing unfinished")
 
 
 def news():
@@ -1808,6 +1877,7 @@ def main():
     ap.add_argument("--all", action="store_true", help="show: also what was read, marked and explained before")
     ap.add_argument("--seconds", type=int, default=0, help="wait: give up after this long and print []")
     ap.add_argument("--port", type=int, default=8770)
+    ap.add_argument("--now", action="store_true", help="restart: also when a yes of the user is not used yet. That yes is lost")
     a = ap.parse_args()
     need = {"put": 1, "show": 1, "sent": 2, "learn": 1, "pre": 1, "text": 1, "explain": 1, "allowed": 1, "said": 2, "reply": 1, "history": 1}.get(a.cmd, 0)
     if len(a.args) != need and not (a.cmd == "said" and len(a.args) == 3 or a.cmd == "wait" and len(a.args) == 1):
@@ -1825,6 +1895,11 @@ def main():
             r = running(stop=True)
             print("Stopped" if r else "Not running")
         elif a.cmd == "restart":
+            end = time.time() + HOLD
+            while (open_ := [] if a.now else held()) and time.time() < end:
+                time.sleep(1)
+            if open_:
+                sys.exit(f"Not restarted. The user allowed something that is not sent yet ({', '.join(open_)}), and a restart ends that yes. Send it first, or let the user take it back. `flncli board restart --now` restarts anyway, and the page asks the user again")
             running(stop=True)
             for _ in range(50):
                 if free(a.port):
@@ -1838,6 +1913,7 @@ def main():
             threading.Thread(target=gh.loop, daemon=True).start()
             threading.Thread(target=menu_loop, args=(a.port, gh, links), daemon=True).start()
             services.begin()
+            yes_lost()
             try:
                 Server(("127.0.0.1", a.port), handler(a.port, links, gh, owner)).serve_forever()
             finally:
@@ -1981,8 +2057,14 @@ def main():
             with locked(key, "agent", "sent") as s:
                 s.pop("send", None)
                 s["sent"] = now()
+                if s.get("why") in LOST.values():
+                    del s["why"]
+                if over := not unread(s) and s.get("stage") != "done" and (s.get("turn"), s.get("action")) in (("claude", DOING), ("you", AGAIN)):
+                    s.update(turn="others", action="Sent. Waiting for an answer")
+                    s.pop("open_from", None)
+                mine = s.get("turn") == "claude"
             history.add(c, [{"at": now(), "by": "agent", "kind": "sent", "what": what, **{k: (c.get("send") or {}).get(k) for k in (*SEND, "why") if (c.get("send") or {}).get(k)}}])
-            print("ok")
+            print("ok. The item now waits for others. If you have more to do on it, put \"turn\": \"claude\"" if over else "ok. The item still says that you work on it: finish it, or hand it back with `put`" if mine else "ok")
         elif a.cmd == "said":
             c, (said_, *reply) = read(a.args[0]), a.args[1:]
             history.add(c, [{"at": now(), "by": who, "kind": kind, "text": x.strip(), "terminal": True} for who, kind, x in zip(("you", "agent"), ("said", "replied"), (said_, *reply)) if x.strip()])

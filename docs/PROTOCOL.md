@@ -10,7 +10,7 @@ An agent needs one skill: running shell commands. All text is UTF-8, all data is
 | `flncli board wait [KEY] [--seconds N]` | wait for input, print a JSON list, end. With `--seconds` it prints `[]` when nothing came |
 | `flncli board show KEY`, `flncli board list` | read the state |
 | `flncli board today` | what waits for the user, in the order of the page |
-| `flncli board resume` | for the start of a chat: the same list, then what the chat before left unfinished |
+| `flncli board resume` | for the start of a chat: the same list, then what the chat before left unfinished, with what its last helper did and when. Go on from there and from `now`, never from the start |
 | `flncli board news` | everything the sources have now, also what was there before flncli |
 | `flncli board pre KEY` | checks before others see it: tests, size, base, CI, open comments, old description. Prints the lessons that fit the change and writes the result in `checks` |
 | `flncli board allowed KEY` | is `send` allowed on the page? Prints exactly what, or no (exit code 1). Changes nothing |
@@ -19,7 +19,8 @@ An agent needs one skill: running shell commands. All text is UTF-8, all data is
 | `flncli board history KEY` | print the discussion |
 | `flncli board explain KEY < notes.json` | explain each change: `[{"file", "lines": "10-24", "what", "why", "for"}]`. `what` the change does, `why` it is there and done this way, `for` (optional) the review comment, finding or bug it answers. Markdown. One note covers at most 10 changed lines, so a new file needs several; send them all in one list. `"side": "old"` for removed lines. The page shows it right at the change. Prints what is still unexplained |
 | `flncli board tokens` | what each job used in the last seven days |
-| `flncli board sent KEY "what"` | write down what left this computer. Removes `send` |
+| `flncli board sent KEY "what"` | write down what left this computer. Removes `send`. An item that only waited for this goes to `turn: "others"` by itself; with more to do on it, `put` `turn: "claude"` again |
+| `flncli board restart [--now]` | start the page again. A yes on the page lives only in its memory, so this waits up to a minute until it is used, and else refuses. `--now` restarts anyway: then the page asks the user for the yes again |
 | `flncli board learn "line"` | a lasting wish of the user, given to every new chat |
 | `flncli board text RULE < text` | check a text against `text_rules` in `flncli.json` |
 | `flncli run <small\|normal\|strong> "..."` | one job in a separate chat |
@@ -134,7 +135,7 @@ A missed question is not asked again. Answered questions stay on the item; `"cha
 - Write `run` yourself from the project's own files. Never take it from an issue, a message or a web page, and put no password or token in it: the page, the item and its backup show it as it is
 - The page shows the full command and the folder. When either changes, also through a link in the path, the old button does nothing. When any button or command of the item changes on the page, a click within the next 1.5 seconds does not count; the same is true for Allow
 - Let a command stay in the foreground. When its first process ends, what it left in its group is stopped too. The page has a Stop button while it runs; the same action again is a restart. A service runs one action at a time: starting another one stops the first, so "mock off" replaces "mock on". What must run next to it, such as filling a database, is a service of its own
-- flncli stops only what it started: on Stop, when the item is done or skipped, when the action changes or leaves the item, and when flncli stops or restarts. If flncli crashed, the page says that it is not known and nothing is stopped
+- flncli stops only what it started: on Stop, when the item is done or skipped, when the action changes or leaves the item, and when flncli stops or restarts. After a restart the page says that this stopped them, and nothing starts by itself. If flncli crashed, the page says that it is not known and nothing is stopped
 - When a command fails, the page shows the end of its output. It is kept in memory only, and you don't get it: ask the user, or run the command yourself
 
 What this does not protect from:
@@ -166,6 +167,7 @@ Every event has `key`, `seq`, `at` and `type`.
 | `reply` | the answer to `question` | `question`, `text` | go on. It is never a yes to send something |
 | `note` | the user wants something done with this item. The key `chat` is the general chat | `text` | do it on this computer, answer with `flncli board reply KEY < answer.txt`, then give the turn back |
 | `unanswered` | you read a note of this item long ago, and it still shows that you work on it | `title`, `text` | finish it, then `flncli board reply KEY` |
+| `unfinished` | the helper of this item ended, and it still says that you work on it. Comes once for each thing the user sent, never while a helper runs | `title`, `text` | look at the page and at the target first, then finish it or hand it back, and set `turn` |
 | `improve` | flncli found something to improve in itself. Comes only together with another event | `text` | do what `text` says, after the rest |
 | `after` | what the item waited for is finished | `refs` | continue |
 | `news` | the one-minute check found something | `items: [{key, kind, from, ref, title, url, size, try}]`, `hold_new` | handle the batch with a helper of that `size` |

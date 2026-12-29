@@ -1,21 +1,24 @@
 """What is running right now, from real state only: events nobody has read, whose turn it is, and whether a chat listens or works.
 
-A state is {"state", "name", "since", "step"}:
+A state is {"state", "name", "since", "step"}, and "last" (its last sign of life) and "key" when a helper is seen at work:
   waiting  sent, and an assistant is there to pick it up
   working  the assistant picked it up
   off      sent, but no assistant is running, so nothing happens until one is opened
   stopped  picked up long ago without any news
-Only the first two are progress. The page never shows a spinner for the other two."""
+  idle     its helper ended, and nobody handed the item back
+Only the first two are progress. The page never shows a spinner for the others."""
 import datetime
 import json
 
-QUIET = 45  # minutes without news before the page says that it stopped
+QUIET = 15  # minutes without news before the page says that it stopped, when no helper can be seen (helpers.py)
+SILENT, LEFT = 10, 2  # minutes without a sign of a helper that runs, and after one ended without handing the item back
 NAMES = {"waiting": "Sent. Your assistant picks it up next", "working": "Your assistant is working on it",
-         "off": "Saved. Your assistant is off, so nobody works on it", "stopped": "No news from your assistant"}
+         "off": "Saved. Your assistant is off, so nobody works on it", "stopped": "No news from your assistant",
+         "idle": "The work ended without handing this back. Your assistant is asked to finish it"}
 
 
-def state(kind, since, step="", name=""):
-    return {"state": kind, "name": name or NAMES[kind], "since": since or "", "step": step or ""}
+def state(kind, since, step="", name="", **more):
+    return {"state": kind, "name": name or NAMES[kind], "since": since or "", "step": step or "", **more}
 
 
 def minutes(at, now=None):
@@ -25,16 +28,31 @@ def minutes(at, now=None):
         return 0
 
 
-def of(c, listening, busy, now=None):
-    """The state of one item, or None when it is not with the assistant. listening: a chat waits for events. busy: a chat took events and works."""
+def told(c):
+    """The assistant was reminded of this item, and nothing new came from the user since."""
+    return c.get("told", -1) == c.get("seen", 0)
+
+
+def of(c, listening, busy, now=None, helper=None):
+    """The state of one item, or None when it is not with the assistant. listening: a chat waits for events. busy: a chat took events and works.
+    helper: what helpers.of says about the item."""
     if c.get("turn") != "claude" or c.get("stage") == "done":
         return None
     pending = [e for e in c.get("inbox") or [] if e.get("seq", 0) > c.get("seen", 0)]
     if not (listening or busy):
-        return state("off", pending[0].get("at") if pending else c.get("updated"))
+        return state("off", pending[0].get("at")) if pending else state("off", c.get("updated"), name="Interrupted, continues when your assistant is open")
     if pending:
         return state("waiting", pending[0].get("at"), name="" if listening else "Sent. Your assistant finishes something else first")
     news = max(str(c.get("updated") or ""), str(c.get("seen_at") or ""))
+    if helper and helper["at"] < str(c.get("seen_at") or "") and (helper["ended"] or minutes(helper["at"], now) >= SILENT) and not told(c):
+        helper = None  # that one was for an earlier step
+    if helper:
+        quiet = minutes(max(news, helper["at"]), now)
+        if helper["ended"]:  # at first the assistant still reads its answer
+            return state("idle", helper["at"]) if quiet >= LEFT else state("working", helper["since"], c.get("action"))
+        if quiet >= SILENT:
+            return state("stopped", "", helper["doing"], f"No sign from your assistant for {minutes(helper['at'], now)} min")
+        return state("working", helper["since"], helper["doing"], last=helper["at"], key=c.get("key"))
     if minutes(news, now) >= QUIET:
         return state("stopped", news)
     asked = next((e for e in reversed(c.get("inbox") or []) if e.get("type") in ("note", "reply")), None) if c.get("key") == "chat" else None

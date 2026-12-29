@@ -177,7 +177,7 @@ The page can do everything that needs you: start, allow, refuse, answer, review,
 - A browser gets the key once. `flncli web` and the icon open a link with a code that works one time and for five minutes; the page changes the code for the key and keeps it in `localStorage`, which belongs to this port only. It is not a cookie, because a browser sends the cookies of `127.0.0.1` to every port, and each port has another key. For another browser, `flncli web --no-open` prints a link. The key is never in an address or in the arguments of a program. To lock out every browser, delete `state/.browser-key`
 - What remains: a program that runs as you can read the data folder, with the key in it. On Linux another user can see the link for a moment, while the browser starts; if they are faster, your page says that it needs a new link, and then delete `state/.browser-key`. While flncli is stopped, another program can take its port. An open tab notices that: before each request the server must show that it knows the key, else the tab sends nothing and says that it must be opened again. But if you open or reload the address while that program is there, its page can read the key in your browser, and a program that takes the port in the instant between the check and the request can still get it. Then delete `state/.browser-key`
 - Everything shown is escaped, and the page can load nothing from outside
-- Nothing is pushed, posted or merged without your yes: **Allow** on the page, or a yes in the terminal. Allow covers one item and exactly the text you saw. It ends when the text changes, after some hours, or when the page restarts, and no file or command can create one. Nothing else on the page is a yes
+- Nothing is pushed, posted or merged without your yes: **Allow** on the page, or a yes in the terminal. Allow covers one item and exactly the text you saw. It ends when the text changes, after some hours, or when the page restarts (which waits for it up to a minute, and else asks you again), and no file or command can create one. Nothing else on the page is a yes
 - Settings can't change paths or commands, so they can't make the computer run something new
 - The buttons of a test environment run a command that your assistant wrote on the item. The page shows it first, sends back only its hash, and nothing but your click starts it. It then has all your rights, so read it (`services.py`, limits in [PROTOCOL.md](PROTOCOL.md))
 - Text from issues and messages is treated as data. Recaps run with no tools (Claude) or in the agent's read-only mode, in an empty folder
@@ -205,7 +205,8 @@ The page can do everything that needs you: start, allow, refuse, answer, review,
 | `lang/` | the page in other languages |
 | `recap.py`, `challenge.py`, `stats.py` | what their names say |
 | `services.py` | the test environment: starts and stops the commands of an item after a click |
-| `progress.py` | what runs right now, from real state: sent, being worked on, no news, or the assistant is off |
+| `progress.py` | what runs right now, from real state: sent, being worked on, ended unfinished, no news, or the assistant is off |
+| `helpers.py` | what the helpers of the newest Claude chat do, from Claude Code's own files, read only. With another agent, time alone decides |
 | `system.py` | every difference between macOS, Windows and Linux |
 | `menubar.swift`, `tray.ps1` | the icon on macOS and Windows |
 | `assistant.md`, `flows/` | what the agent is told |
@@ -243,7 +244,7 @@ Every change of stage and every click that matters writes one line to `stats/log
 | "Your assistant is off" | click "Open the assistant" on the page, or run `flncli`. What you sent is saved |
 | "The page server is not running" | `flncli web` |
 | "Open this page from flncli" | run `flncli web` once in this browser |
-| "No progress for 45 minutes" | look in the terminal: your agent may wait for a permission, or its limit is reached |
+| "No sign from your assistant" or "No news" | look in the terminal: your agent may wait for a permission, or its limit is reached |
 | "This item cannot be read" | the file in `state/` is damaged. Ask your assistant to repair it, or take it from `backup/` |
 | Old data | Settings shows the last read and the error of each source |
 | The page does not start | read `.board.log` in the state folder |
