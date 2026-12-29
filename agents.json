@@ -1,6 +1,6 @@
 {
   "claude": {
-    "chat": ["claude", "--model", "{model}", "--autocompact", "100000", "{session}", "--allowedTools", "{allow}", "--agents", "{helpers}", "--agent", "{main}", "--append-system-prompt", "{role}", "{prompt}"],
+    "chat": ["claude", "--model", "{model}", "--autocompact", "150000", "{session}", "--allowedTools", "{allow}", "--agents", "{helpers}", "--agent", "{main}", "--append-system-prompt", "{role}", "{prompt}"],
     "new": ["--session-id", "{id}"],
     "job": ["claude", "-p", "--output-format", "json", "--model", "{model}", "--disallowedTools", "Edit,Write,NotebookEdit,Agent", "--append-system-prompt", "{role}", "{prompt}"],
     "text": ["claude", "-p", "--output-format", "json", "--model", "{model}", "--max-budget-usd", "0.10", "--no-session-persistence", "--tools", "", "--strict-mcp-config", "--setting-sources", "", "--system-prompt", "{role}", "{prompt}"],

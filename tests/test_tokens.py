@@ -60,6 +60,11 @@ class Tokens(unittest.TestCase):
         self.assertNotRegex(role, r"\{(flows|models|helpers|languages|core|home)\}")
         self.assertIn(", ".join(config.setting("languages")), role)
 
+    def test_helpers_have_room_to_work(self):
+        """The helpers of the chat get its limit. One starts with up to 45k tokens, and at 100k it was compacted again and again until it stopped."""
+        chat = agents.ALL["claude"]["chat"]
+        self.assertGreaterEqual(int(chat[chat.index("--autocompact") + 1]), 150_000)
+
     def test_every_start_is_a_new_chat(self):
         seen = []
         for _ in range(2):
