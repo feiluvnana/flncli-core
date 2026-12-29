@@ -4,6 +4,7 @@ import json
 import sys
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import home  # noqa: E402, F401
@@ -89,6 +90,18 @@ class Improve(unittest.TestCase):
         self.assertLess(cost[1], cost[2])
         self.assertEqual(cost[3], cost[4])
         self.assertEqual({improve._family(m) for m in ("haiku", "claude-haiku-4-5", "us.anthropic.claude-haiku-4-5-v1:0")}, {"haiku"})
+
+    def test_off_asks_nothing_but_errors_are_still_kept(self):
+        config.LEARNED.write_text("- Fewer buttons\n")
+        for off in ({"improve": False}, {"modules": {"improve": {"on": False}}}):
+            with mock.patch.dict(config.CFG, off):
+                self.assertFalse(improve.start())
+                try:
+                    config.save({"nope": 1})
+                except ValueError as e:
+                    improve.crash(e)
+        self.assertEqual([x["kind"] for x in stats._lines(stats.LOG)], ["crash", "crash"])
+        self.assertTrue(improve.start())
 
 
 if __name__ == "__main__":

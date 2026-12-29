@@ -124,6 +124,31 @@ class Recap(unittest.TestCase):
         self.assertEqual(kept["title:English"], "Alex asks to check the login screen")
         self.assertIn("in English", self.model.call_args.args[2])
 
+    def test_off_makes_and_shows_nothing_and_keeps_what_was_made(self):
+        x, new = self.item(), self.item(note="n")
+        recap.batch([x])
+        made = recap.get(x["key"])
+        with mock.patch.dict(config.CFG, {"modules": {"recap": {"on": False}}}):
+            self.assertEqual((recap.get(x["key"]), recap.readable(PR), recap.batch([new])), ({}, False, {}))
+            with self.assertRaisesRegex(ValueError, "Recaps are off"):
+                recap.start(new["key"], new, "recap", "English", None)
+        self.assertEqual((self.model.call_count, len(self.asked)), (1, 1))
+        self.assertEqual((recap.get(x["key"]), recap.readable(PR)), (made, True))
+
+    def test_turned_off_during_a_round_it_stops_after_the_running_one(self):
+        on = {"modules": {}}
+
+        def answer(*_):
+            on["modules"]["recap"] = {"on": False}
+            return ANSWER
+        self.model.side_effect = answer
+        items = [self.item(), self.item(note="n")]
+        with mock.patch.dict(config.CFG, on):
+            self.assertEqual(len(recap.batch(items)), 1)
+        self.assertEqual(self.model.call_count, 1)
+        self.assertEqual([bool(recap.get(i["key"]).get("recap:Vietnamese")) for i in items], [True, False])  # the running one is kept
+        self.assertEqual(recap._busy, set())
+
 
 if __name__ == "__main__":
     unittest.main()

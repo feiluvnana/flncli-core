@@ -12,7 +12,7 @@
   notes of the hunt     older than HUNT days; recaps older than RECAPS days
 
 What no rule can decide (is this text still true?) is only listed. The assistant is asked to look at it with one
-small helper, at most once a day. "tidy": false in the config turns the asking off.
+small helper, at most once a day. With the module `tidy` off it is not asked; the rules still run.
 """
 import datetime
 import json
@@ -21,6 +21,7 @@ import re
 
 import config
 import groups
+import loader
 import system
 
 ASK = "Also, when what waits is handled: some of what flncli shows may be out of date. Start one small helper for it: it runs `flncli tidy`, checks each listed item at its source and corrects only what it verified."
@@ -216,7 +217,7 @@ def run():
 
 def check():
     """What no rule can decide: text that may no longer be true."""
-    daily = JAPANESE.search(config.CFG.get("daily", {}).get("today", ""))
+    daily = loader.on("daily") and JAPANESE.search(loader.setting("daily.form").get("today", ""))
     out = []
     for c in _items():
         key, stage, age = c["key"], c.get("stage"), _age(c.get("updated"))
@@ -235,7 +236,7 @@ def check():
 
 def start():
     """True when the assistant should be asked to look, at most once a day."""
-    if config.CFG.get("tidy") is False:
+    if not loader.on("tidy"):
         return False
     path = config.STATE / "tidy.json"
     try:

@@ -1,0 +1,1 @@
+- Daily note: `daily` is the item's line in it, `daily_group` its heading
