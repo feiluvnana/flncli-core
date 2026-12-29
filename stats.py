@@ -41,8 +41,8 @@ USES = {
     "fold:set": "Open a settings part", "fold:mem": "Open a memory change", "fold:about": "Open a part of About",
     "k": "Open something from a list", "mod": "Change the tab", "link": "Open a link", "fill": "Take a suggested text", "csave": "Save a comment", "ccancel": "Cancel a comment", "un": "Delete a comment",
     "do": "Start or stop the assistant or flncli", "svc": "Start or stop a test environment", "pastmore": "Show more past chats",
-    "wfon": "Turn a workflow on", "wfoff": "Turn a workflow off", "wfrun": "Start a workflow", "wfstep": "Go on with a step of a workflow", "wfalways": "Allow a step of a workflow every time", "wffix": "Let the assistant correct a workflow",
-    "fold:wff": "Open a file of a workflow", "fold:wfr": "Open what a run did", "fold:wfs": "Open what a step asks"}
+    "wfon": "Turn a workflow on", "wfoff": "Turn a workflow off", "wfrun": "Start or try a workflow", "wfstep": "Go on with a step of a workflow", "wfalways": "Allow a step of a workflow every time", "wffix": "Let the assistant correct a workflow",
+    "fold:wff": "Open a file of a workflow", "fold:wfr": "Open what a run did", "fold:wfw": "Open what a workflow runs", "fold:wfd": "Open the details of a workflow", "fold:wfm": "Open More on a run"}
 
 
 LENGTHS = ("0", "1-20", "21-100", "101-400", "400+")  # all that is ever known about a text

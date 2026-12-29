@@ -245,7 +245,7 @@ def told(x):
 
 def gaps(c):
     """What an item does not explain yet: what the assistant did, why the user must act, why a text is worth sending."""
-    if c.get("kind") in ("practice", "news") or c.get("auto") or c.get("skipped") or c.get("stage") == "candidate" or c["key"].startswith("routine-"):
+    if c.get("kind") in ("practice", "news") or c.get("run") or c.get("auto") or c.get("skipped") or c.get("stage") == "candidate" or c["key"].startswith("routine-"):
         return []
     did, why, send, reply, found = WHERE
     done, out = c.get("stage") == "done", []
