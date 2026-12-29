@@ -72,6 +72,8 @@ main h3{font-size:14px;font-weight:600;margin:24px 0 8px}
 .next>.ic{width:40px;height:40px;border-radius:6px;display:grid;place-items:center;color:#fff;background:#59636e}.next>.ic svg{width:24px;height:24px}
 .next.you>.ic{background:#bc4c00}.next.claude>.ic{background:#0969da}.next.skipped>.ic{background:#59636e}.next.done>.ic{background:#8250df}
 .box{border:1px solid var(--line);border-radius:6px;overflow:clip}
+/* the distance between blocks: every block brings its own, so none ever touches the next one */
+:not(.next)>.box{margin:12px 0}div.ask{margin:16px 0}summary+.row,summary+textarea{margin-top:8px}.row>.tag+div{margin-top:6px}p>.tag{margin-block:2px}
 .next.you .box,.box.you{border-color:var(--you)}
 .box>div{padding:14px 16px;border-top:1px solid var(--line)}.box>div:first-child{border-top:0}
 .box>.bh{background:var(--inset);padding:9px 16px;font-weight:600;display:flex;gap:8px;align-items:center;flex-wrap:wrap}.box.you>.bh{background:var(--warn-bg)}
