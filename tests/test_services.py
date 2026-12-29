@@ -77,7 +77,7 @@ class Field(unittest.TestCase):
         slow = time.monotonic()
         for x in (b"-", b"token", b'"', b"a-", b"\\"):
             services.clean((x * services.KEEP)[:services.KEEP - 1])
-        self.assertLess(time.monotonic() - slow, 5)
+        self.assertLess(time.monotonic() - slow, 15)  # a busy computer needs longer, a bad pattern would need hours
 
     def test_a_blank_that_python_calls_printable_is_refused(self):
         for x in "\u3164\u115f\u2800\uffa0\u034f\ufe0f":

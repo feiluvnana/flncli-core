@@ -53,7 +53,8 @@
   "Start or stop the assistant or flncli": "Bật hoặc tắt trợ lý hay flncli",
   "Start or stop a test environment": "Bật hoặc tắt môi trường chạy thử",
   "Show more past chats": "Xem thêm phiên cũ",
-  "Open a module": "Mở một module",
+  "Open a tool": "Mở một công cụ",
+  "Mark news as seen": "Đánh dấu tin đã xem",
   "Open the draft before": "Mở bản nháp trước đó",
   "Open the steps that were tried": "Mở các bước đã thử",
   "Open the checks that passed": "Mở các kiểm tra đã đạt"
