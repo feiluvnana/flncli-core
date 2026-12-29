@@ -5,7 +5,7 @@
 
   old practice          the files of the separate practice of before 1.0.1 go to state/archive/practice as they are
   daily note            a note of an earlier day that was never closed is closed
-  finished items        stage done but still somebody's turn: closed. The `now` line of a finished item is removed
+  finished items        stage done but still somebody's turn: closed. The `now` line and the unsent `send` of a finished item are removed
   history               only the newest HISTORY lines of an item stay
   doubles               two open items about the same PR, ticket or Slack thread become one. The other goes to the archive,
                         and its text, links and history go to the one that stays
@@ -111,9 +111,20 @@ def _empty():
     return out
 
 
+def _no_item(path):
+    """Is this file of the archive from the old practice, and not a finished item with such a name?"""
+    import board
+    try:
+        c = json.loads(path.read_text())
+    except (OSError, ValueError):
+        return False
+    return not isinstance(c, dict) or "key" not in c or board.old_practice(c)
+
+
 def _practice():
     """The separate practice of before 1.0.1 is gone. Its files go to the archive as they are, and never over an older one there."""
     files = [p for p in (config.STATE / "practice.json", *(config.STATE / "practice").glob("*.json")) if p.exists()]
+    files += [p for p in (config.STATE / "archive").glob("practice*.json") if _no_item(p)]
     if not files:
         return []
     with system.lock(config.STATE / ".lock"):
@@ -136,7 +147,7 @@ def _changes(c, today):
     elif c.get("stage") == "done" and _age(c.get("updated")) > DONE:
         if c.get("turn") != "done":
             new["turn"] = "done"
-        for k in ("now", "nudge"):
+        for k in ("now", "nudge", "send"):
             if c.get(k):
                 new[k] = None
     return new
@@ -223,6 +234,8 @@ def check():
         key, stage, age = c["key"], c.get("stage"), _age(c.get("updated"))
         if stage == "done" or groups.put_off(c):
             continue
+        if c.get("send") and not str(c["send"].get("do") or "").strip():
+            out.append(f"{key}: its `send` has no `do`, so nobody can see what a yes would allow. Write it, or remove `send`")
         if stage == "candidate":
             if age > CANDIDATE:
                 out.append(f"{key}: proposed {int(age)} days ago, still wanted?")

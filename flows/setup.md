@@ -28,7 +28,8 @@ Also settle the languages and the default agent. Slack without a script needs Cl
 | `flncli.json` | `work_dir`, `flows`, `sources`, `commands`, `settings` (fields in the core's README) |
 | `flows/work.md` | their way of working: the first line says what the flow does, then the stages, where to stop, rules, model size for each job. Start from the core's `flows/work.md` |
 | `flows/<name>.md` | one more flow for each different kind of work. Each gets its own tab. `steps` names its stages in their words |
-| `routines`, `days_off`, `daily` | what comes back by the calendar, and how their daily note looks (`docs/EXTEND.md`, "Routines") |
+| `routines`, `daily` | what comes back by the calendar, and how their daily note looks (`docs/EXTEND.md`, "Routines") |
+| `modules` | `hours`: their working days, hours and holidays (`docs/EXTEND.md`, "Routines") |
 | `watch` | folders and feeds to follow, without a script |
 | `lessons.md` | what they learned from earlier mistakes, with `when:` lines, so it shows only where it fits. Start with what you know, even if that is two lines |
 | `sources.py` | one read-only function for each place that has an API. The first line of its docstring appears on the About page. Leave it out if GitHub and Slack are enough |

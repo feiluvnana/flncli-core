@@ -60,7 +60,8 @@ Your agent writes it. `{}` is enough to start.
 | `work_dir` | where your agent works, such as your code folder (default: your flncli folder) |
 | `flows` | your ways of working. `{"work": {"file": "flows/work.md", "default": "morning", "modes": {"morning": "What I must do today"}}}` |
 | `watch` | folders and feeds to follow, without a script |
-| `routines`, `days_off`, `daily` | what comes back by the calendar, your holidays, the form of the daily note |
+| `routines`, `daily` | what comes back by the calendar, the form of the daily note |
+| `modules` | settings of the modules, such as your working days, hours and holidays: `{"hours": {"days_off": ["2030-01-01"]}}`. You can also set them on the page. The older `days_off` outside `modules` still works |
 | `lessons`, `checklists`, `limits`, `text_rules`, `reminder`, `follow_up` | what to check before others see your work |
 | `sources` | a Python file with your own sources of news |
 | `commands` | your own commands: `{"collect": ["python3", "scripts/collect.py"]}`. They run in your flncli folder |

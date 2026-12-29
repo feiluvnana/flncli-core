@@ -17,7 +17,7 @@ An agent needs one skill: running shell commands. All text is UTF-8, all data is
 | `flncli board reply KEY < answer.txt` | answer the user in the discussion of the item |
 | `flncli board said KEY "their words" ["your answer"]` | keep what was said in the terminal in that discussion |
 | `flncli board history KEY` | print the discussion |
-| `flncli board explain KEY < notes.json` | explain each change: `[{"file", "lines": "10-24", "what", "why", "for"}]`. `what` the change does, `why` it is there and done this way, `for` (optional) the review comment, finding or bug it answers. Markdown. `"side": "old"` for removed lines. The page shows it right at the change. Prints what is still unexplained |
+| `flncli board explain KEY < notes.json` | explain each change: `[{"file", "lines": "10-24", "what", "why", "for"}]`. `what` the change does, `why` it is there and done this way, `for` (optional) the review comment, finding or bug it answers. Markdown. One note covers at most 10 changed lines, so a new file needs several; send them all in one list. `"side": "old"` for removed lines. The page shows it right at the change. Prints what is still unexplained |
 | `flncli board tokens` | what each job used in the last seven days |
 | `flncli board sent KEY "what"` | write down what left this computer. Removes `send` |
 | `flncli board learn "line"` | a lasting wish of the user, given to every new chat |
@@ -89,7 +89,7 @@ When you answer a message of the user with `board reply` and put no other `turn`
 | `why` | why it is the user's turn |
 | `question` | `{"text", "options": []}`: something only the user can decide. Comes back as `reply` |
 | `daily`, `daily_group` | the item's line in the daily note, and its heading |
-| `skipped` | `true`: the user does not want this item, for example a review. It is under Skipped, apart from Done, and does not count as done. News about it is dropped before you see it, and it is never in the daily note. Set it only when the user says so; `null` brings it back |
+| `skipped` | `true`: the user does not want this item, for example a review. It is under Skipped, apart from Done, and does not count as done. News about it is dropped before you see it, and it is never in the daily note. Set it only when the user says so. Another `stage` is refused while it is skipped. Only when the user asks for it again, `null` brings it back to where it was |
 | `due` | a date, such as `2030-01-31`. After that day the item is urgent |
 | `turn: "others"` | comes back to the user by itself after the days in Settings. Needs `waits_for`, `after` or `pr` |
 | `waits_for` | who or what must answer first, such as `"Mai, about the new texts"`. The list shows it. It goes away with the next `turn` |
@@ -164,6 +164,8 @@ Every event has `key`, `seq`, `at` and `type`.
 | `deny` | don't send it | `do`, `to`, `text` (why, or what to change) | change it, or drop it |
 | `reply` | the answer to `question` | `question`, `text` | go on. It is never a yes to send something |
 | `note` | the user wants something done with this item. The key `chat` is the general chat | `text` | do it on this computer, answer with `flncli board reply KEY < answer.txt`, then give the turn back |
+| `unanswered` | you read a note of this item long ago, and it still shows that you work on it | `title`, `text` | finish it, then `flncli board reply KEY` |
+| `improve` | flncli found something to improve in itself. Comes only together with another event | `text` | do what `text` says, after the rest |
 | `after` | what the item waited for is finished | `refs` | continue |
 | `news` | the one-minute check found something | `items: [{key, kind, from, ref, title, url, size, try}]`, `hold_new` | handle the batch with a helper of that `size` |
 | `scan` | the user picked a suggestion in the text box, or a routine | `mode`, `does` | run that mode of the work flow, or do what `does` says |

@@ -12,7 +12,7 @@ from pathlib import Path
 import config
 
 MAX_FILE = 500_000  # larger than this freezes the page
-MAX_LINES = {"explain_lines": 40, **config.CFG.get("limits", {})}["explain_lines"]  # one note may cover this many changed lines
+MAX_LINES = {"explain_lines": 10, **config.CFG.get("limits", {})}["explain_lines"]  # one note may cover this many changed lines
 GENERATED = re.compile(r"\.(g|gen|freezed|generated)\.\w+$|\.(lock|snap)$|\.min\.(js|css)$|(^|/)(package-lock\.json|pnpm-lock\.yaml|npm-shrinkwrap\.json|go\.sum)$|routes\.g\.")
 
 
@@ -193,7 +193,11 @@ def add(text, repo, old, new):
             first = at[0]
             while sign == "+" and first and rows[first - 1][0] == "-" and rows[first - 1][3] == rows[first][3]:
                 first -= 1  # the removed lines that these replace belong to them
-            at = [n for n in changed(rows) if first <= n <= at[-1]]
+            for start in (first, at[0]):  # too many removed lines get notes of their own ("side": "old")
+                part = [n for n in changed(rows) if start <= n <= at[-1]]
+                if len(part) <= MAX_LINES:
+                    break
+            at = part
             if len(at) > MAX_LINES or len({rows[n][3] for n in at}) > 1:
                 bad.append(f"{label}: {len(at)} changed lines in one note. Explain each part that does one thing by itself, at most {MAX_LINES} lines and not across separate places")
                 continue

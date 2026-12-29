@@ -445,6 +445,14 @@ def hidden(items):
     return {x for c in items if c and (c.get("stage") != "done" or c.get("skipped")) for x in (c.get("url"), *same.mains(c))} - {None, ""}
 
 
+def put_back(s):
+    """An item that was closed or skipped is again where it was. True when it was skipped."""
+    if s.pop("closed_by", "") == "flncli":  # the user overrules it, so it is not closed again
+        s["kept"] = True
+    s.update({"stage": "action", "turn": "you", "action": s["title"][:90], **{k: v for k, v in s.pop("was", {}).items() if v}})
+    return bool(s.pop("skipped", None))
+
+
 def finish(key, why):
     """Close an item, and remember where it was, for `Put back`."""
     with locked(key) as s:
@@ -481,6 +489,7 @@ class Github:
         self.env, self.wake, self.seen = None, threading.Event(), {}
         self.fails, self.sources, self.ready, self.rows, self.slow, self.stuck, self.trouble = {}, {}, False, {}, {}, set(), ""
         self.running = None
+        self.improved = 0  # when the last look for something to improve was
         self.allowed = {}  # {item: (mark of the text, when)}: what the user allowed to send, on the page
         self.data, self.error, self.at = {k: [] for k in ("open", "merged", "merged_on", "asked", "issues", "closed")}, None, None
 
@@ -605,6 +614,7 @@ class Github:
             tidy.run()
         except Exception as e:  # stale data staying a little longer must not stop the round
             improve.crash(e)
+        self.improve()
         try:
             snap = snapshot(self)
             recap.auto(snap["items"] + [{**p, "key": "ask:" + p["ref"]} for p in snap["asked"]], self.env)
@@ -612,6 +622,16 @@ class Github:
             improve.crash(e)
         taken = hidden(map(load, SD.glob("*.json")))
         system.save(watch.ROWS, json.dumps({"at": now(), "rows": self.rows, "asked": [x for x in self.data["asked"] if not {x["url"], x["ref"]} & taken], "open": self.data["open"]}, ensure_ascii=False))
+
+    def improve(self):
+        """A chat that stays open for days gets the request which `flncli` gives a new one. It wakes nobody: `wait` prints it with the next real event."""
+        if age(LISTEN) > 10 or time.time() - self.improved < 3600:
+            return
+        self.improved = time.time()
+        if not any(e["type"] == "improve" for e in unread(load(SD / "news.json"))) and improve.start():
+            with locked("news") as s:
+                s["kind"] = "news"
+                add_event(s, type="improve", text=improve.ASK)
 
     def limited(self, name, read_source, seconds=120):
         """A source that hangs must not stop the others."""
@@ -912,6 +932,11 @@ def give_back(s):
         s.update({"turn": "you", "action": "", **back})
 
 
+def unanswered(c):
+    """A chat read the user's note long ago, and then neither answered nor changed the item."""
+    return "back" in c and not groups.put_off(c) and (progress.of(c, True, False) or {}).get("state") == "stopped"
+
+
 def ask_agent(gh, key, text, **more):
     """The user wants the assistant to do something about any row, also one that has no item yet, or about nothing on the page: `chat`."""
     if key == CHAT and not (SD / f"{CHAT}.json").exists():
@@ -1031,6 +1056,8 @@ def snapshot(gh):
         refs = c.get("pr") or []
         refs = [refs] if isinstance(refs, str) else refs
         linked.update(refs)
+        if groups.group(c) == "skipped":  # it may know the user's own PR by its link only
+            linked.add(same.ref_of(c.get("url")))
         c["prs"] = [prs[r] for r in refs if r in prs]
         c.setdefault("turn", "you")
         c["unexplained"] = explain.gaps(c)
@@ -1376,11 +1403,7 @@ def handler(port, token, gh, owner):
                         s.update(due=date(b["due"])) if b["due"] else s.pop("due", None)
                     elif b["type"] == "reopen" and s.get("stage") == "done":
                         stats.log("reopen", key=b["key"])
-                        was_skipped = s.pop("skipped", None)
-                        if s.pop("closed_by", "") == "flncli":  # the user overrules it, so it is not closed again
-                            s["kept"] = True
-                        s.update({"stage": "action", "turn": "you", "action": s["title"][:90], **{k: v for k, v in s.pop("was", {}).items() if v}})
-                        if was_skipped and s["turn"] == "claude":  # it was told to stop
+                        if put_back(s) and s["turn"] == "claude":  # it was told to stop
                             add_event(s, type="reopen")
                     elif b["type"] == "comment":
                         text = said(b["text"])
@@ -1574,7 +1597,7 @@ def given():
 def wait(keys, seconds):
     """Every event is printed once, by one chat. A chat that starts to listen later takes over."""
     BUSY.unlink(missing_ok=True)
-    me, end, known, new = secrets.token_hex(8), time.time() + seconds if seconds else float("inf"), {}, []
+    me, end, known, new, asked = secrets.token_hex(8), time.time() + seconds if seconds else float("inf"), {}, [], {}
     if not keys:
         SD.mkdir(parents=True, exist_ok=True)
         LISTEN.write_text(me)
@@ -1592,12 +1615,18 @@ def wait(keys, seconds):
             try:
                 at = path.stat().st_mtime_ns
             except OSError:
+                asked.pop(path.stem, None)
                 continue
             if known.get(path) == at:  # read a file again only when it changed
                 continue
             known[path] = at
-            new += [{"key": path.stem, **e} for e in unread(load(path))]
-        if new:
+            c = load(path)
+            new = [e for e in new if e["key"] != path.stem] + [{"key": path.stem, **e} for e in unread(c)]
+            asked[path.stem] = c
+        if not keys:  # `taken` writes down that a chat was told, so it is told again only after another silence
+            new += [{"key": k, "seq": c.get("seen", 0), "at": now(), "type": "unanswered", "title": c.get("title"),
+                     "text": f"You read a note of the user here and it still says that you work on it. Finish it, then answer with `flncli board reply {k}`, which gives it back"} for k, c in asked.items() if unanswered(c)]
+        if any(e["type"] != "improve" for e in new):  # that one can wait until the chat is awake anyway
             return sorted(new, key=lambda e: e["at"])
         time.sleep(1)
     return []
@@ -1641,7 +1670,7 @@ def resume():
     """What a new chat needs to continue: unfinished work of the chat before it, with what the user last sent."""
     n = 0
     for c in map(load, sorted(SD.glob("*.json"))):
-        if c.get("turn") != "claude" or c.get("stage") == "done" or groups.group(c) in ("later", "fyi"):
+        if c.get("turn") != "claude" or c.get("stage") == "done" or groups.put_off(c) or c.get("fyi") and "back" not in c:
             continue
         n += 1
         print(f"## {c['key']} | {c.get('stage')} | {c.get('action')} | last change {c.get('updated')}")
@@ -1649,6 +1678,8 @@ def resume():
         read_ = [e for e in c.get("inbox", []) if c.get("open_from", 9e9) <= e["seq"] <= c.get("seen", 0)]
         if read_:
             print("A chat read this and may not have finished it: " + json.dumps(read_[-10:], ensure_ascii=False))
+        if "back" in c:
+            print(f"The user wrote a note here. Answer with `flncli board reply {c['key']}`, which gives the item back")
     old = load(SD / "news.json")
     day = (datetime.datetime.now().astimezone() - datetime.timedelta(days=1)).isoformat()
     left = [e for e in old.get("inbox", []) if old.get("open_from", 9e9) <= e["seq"] <= old.get("seen", 0) and e["at"] > day]
@@ -1738,6 +1769,12 @@ def main():
                 raise ValueError("nothing saved. send has only do, to, text and why. Only the user can allow it")
             twin = None if (SD / f"{a.args[0]}.json").exists() else same.find({**patch, "key": a.args[0]}, [load(p) for p in SD.glob("*.json")])
             with locked(a.args[0], "agent") as s:
+                if s.get("stage") == "done" and s.get("action") == "Skipped":
+                    s["skipped"] = True  # from before 1.0.1, which had no field for it
+                gone = s.get("stage") == "done" and s.get("skipped")
+                if gone and "skipped" in patch and not patch["skipped"]:
+                    put_back(s)
+                    gone = False
                 if isinstance(ch := patch.get("challenge"), dict) and ch.get("items") and not unfit(patch).get("challenge"):
                     challenge.complete(ch["items"], (s.get("challenge") or {}).get("items"))
                 if "challenge" in patch and not patch["challenge"]:
@@ -1749,8 +1786,12 @@ def main():
                         raise ValueError('nothing saved. send needs do: the action the user allows, such as "Reply on GitHub", "Push the branch and open a PR" or "Set the status to Done"')
                     new["id"] = secrets.token_hex(6)  # another text, so an earlier yes no longer fits
                 if patch.get("skipped"):
+                    if (last := merged.pop("back", None) or s).get("stage", "done") != "done":  # the user may have said it in a note
+                        merged["was"] = {k: last.get(k) for k in ("stage", "turn", "action")}
                     merged.update(stage="done", turn="done", action="Skipped")
                 elif merged.get("stage") != "done":
+                    if gone:
+                        raise ValueError('nothing saved. The user skipped this, so it stays away. Only when the user asks for it again, send "skipped": null as well')
                     merged.pop("skipped", None)
                 if patch.get("turn"):
                     merged.pop("back", None)  # the assistant decided whose turn it is
@@ -1770,6 +1811,8 @@ def main():
                 if s.get("turn") != "claude":
                     s.pop("open_from", None)
                 missing = explain.gaps(s) if s.get("turn") != "claude" else []
+            if patch.get("skipped"):
+                drop_news()
             print("\n".join(["ok", *([f"LOOK  {twin['key']} is already about this ({'finished' if twin.get('stage') == 'done' else 'open'}). Put it there: one item for one piece of work"] if twin else []), *(f"LOOK  not explained: {g} ({explain.WHERE[g]})" for g in missing)]))
         elif a.cmd == "explain":
             new = json.loads(given() or "[]", strict=False)

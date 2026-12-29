@@ -284,6 +284,41 @@ class Page(unittest.TestCase):
         flncli("board", "reply", "W-3", given="A form")
         self.assertEqual(state()[:2], ["done", "done"])
 
+    def test_a_skip_by_the_assistant_stays_until_the_user_asks(self):
+        put = lambda **c: flncli("board", "put", "SK-1", given=json.dumps(c))
+        put(title="Old idea", stage="test", turn="you", action="Try it")
+        self.call("/act", {"type": "note", "key": "SK-1", "text": "Skip this one"})
+        put(skipped=True)
+        self.assertEqual(self.item("SK-1")["group"], "skipped")
+        for bad in ({"stage": "code"}, {"stage": "action", "turn": "you"}):
+            with self.assertRaisesRegex(AssertionError, "The user skipped this"):
+                put(**bad)
+        put(now="Nothing to do")
+        self.assertEqual(self.item("SK-1")["group"], "skipped")
+        put(skipped=None)
+        self.assertEqual([self.item("SK-1").get(k) for k in ("stage", "turn", "action", "skipped", "was")], ["test", "you", "Try it", None, None])
+        put(skipped=True)
+        put(skipped=None, stage="action", action="Decide")
+        self.assertEqual([self.item("SK-1").get(k) for k in ("stage", "turn", "action")], ["action", "you", "Decide"])
+        put(skipped=True)
+        self.call("/act", {"type": "reopen", "key": "SK-1"})  # the button on the page does the same
+        self.assertEqual([self.item("SK-1").get(k) for k in ("stage", "turn", "action")], ["action", "you", "Decide"])
+
+    def test_a_note_that_was_read_and_forgotten_is_named(self):
+        flncli("board", "put", "FG-1", given=json.dumps({"title": "Good to know", "stage": "action", "turn": "you", "action": "Read it", "fyi": True}))
+        self.call("/act", {"type": "note", "key": "FG-1", "text": "Is it still true?"})
+        path = ROOT / "state" / "FG-1.json"
+        flncli("board", "wait", "FG-1", "--seconds", "5")
+        self.assertIn("flncli board reply FG-1", flncli("board", "resume"))
+        c = json.loads(path.read_text())
+        self.assertFalse(board.unanswered(c))  # a chat works on it
+        path.write_text(json.dumps({**c, "updated": "2020-01-01T09:00:00+00:00", "seen_at": "2020-01-01T09:00:00+00:00"}))
+        told = lambda: [e["key"] for e in json.loads(flncli("board", "wait", "--seconds", "2")) if e["type"] == "unanswered"]
+        self.assertEqual(told(), ["FG-1"])
+        self.assertEqual(told(), [])  # said once, not in a circle
+        flncli("board", "reply", "FG-1", given="Yes")
+        self.assertEqual([self.item("FG-1")[k] for k in ("stage", "turn", "action")], ["action", "you", "Read it"])
+
     def test_sent_is_remembered(self):
         flncli("board", "put", "W-4", given=json.dumps({"title": "x", "stage": "ready", "turn": "others", "action": "Waiting", "waits_for": "Mai", "url": "https://github.com/example/shop/pull/7"}))
         self.assertFalse(self.item("W-4").get("sent"))
@@ -492,6 +527,25 @@ class Page(unittest.TestCase):
         with self.assertRaises(AssertionError):
             put(turn="you")
 
+    def test_a_long_new_file_and_a_big_removal_can_be_explained(self):
+        repo = ROOT / "long"
+        repo.mkdir()
+        run = lambda *a: subprocess.run(["git", "-C", str(repo), "-c", "user.name=a", "-c", "user.email=a@example.com", *a], check=True, capture_output=True)
+        run("init", "-b", "main")
+        (repo / "old.py").write_text("".join(f"old_{n}\n" for n in range(25)))
+        run("add", ".")
+        run("commit", "-m", "a")
+        (repo / "old.py").write_text("short\n")
+        (repo / "new.py").write_text("".join(f"line_{n % 50}\n" for n in range(1000)))  # the same code comes again and again
+        flncli("board", "put", "X-2", given=json.dumps({"title": "Long", "stage": "code", "turn": "claude", "repos": [{"name": "r", "dir": str(repo), "base": "main"}]}))
+        tell = lambda rows: flncli("board", "explain", "X-2", given=json.dumps([{"what": f"Part {i}", "why": "Needed", **x} for i, x in enumerate(rows)]))
+        with self.assertRaisesRegex(AssertionError, "at most 10 lines"):
+            tell([{"file": "new.py", "lines": "1-11"}])
+        self.assertIn("removed 1-25", tell([{"file": "old.py", "lines": "1"}]))  # the new line does not have to carry all that it replaces
+        out = tell([*({"file": "new.py", "lines": f"{n}-{n + 9}"} for n in range(1, 1000, 10)), *({"file": "old.py", "side": "old", "lines": f"{n}-{n + 9}"} for n in (1, 11, 21))])
+        self.assertIn("ok", out)
+        flncli("board", "put", "X-2", given='{"turn": "you"}')
+
     def test_draft_without_code(self):
         flncli("board", "put", "T-5", given=json.dumps({"title": "Essay", "stage": "code", "turn": "you", "draft": "Dear all"}))
         self.call("/act", {"type": "code_review", "key": "T-5", "ok": True, "note": "Shorter"})
@@ -686,6 +740,51 @@ class Parts(unittest.TestCase):
         path.write_text(json.dumps({"key": "OLD-1", "title": "x", "due": "2030-01-01T17:00", "after": ["api#7"], "repos": [{"dir": "/x"}], "seq": 1, "inbox": [{"seq": 1, "at": "2030", "type": "note", "text": "hi"}]}))
         self.assertEqual(board.load(path)["title"], "x")
         self.assertEqual([e["text"] for e in board.wait(["OLD-1"], 3)], ["hi"])
+
+    def test_a_skip_by_put_drops_its_news_and_hides_the_users_own_pr(self):
+        gh, url = board.Github(), "https://github.com/me/shop/pull/5"
+        gh.data["open"] = [{"ref": "me/shop#5", "title": "Mine", "url": url, "turn": "you", "action": "Finish this draft", "ci": None, "since": board.now(), "at": board.now(), "reviews": 0, "requested": 0, "threads": 0, "draft": True, "decision": None, "conflict": False}]
+        shown = lambda: "me/shop#5" in [i["key"] for i in board.snapshot(gh)["items"]]
+        self.assertTrue(shown())
+        flncli("board", "put", "SK-5", given=json.dumps({"title": "Mine", "stage": "action", "turn": "you", "url": url}))
+        with board.locked("news") as s:
+            s["kind"] = "news"
+            board.add_event(s, type="news", items=[{**ROW, "kind": "ci", "ref": "me/shop#5", "url": url, "title": "It fails"}])
+        queued = lambda: [x["title"] for e in board.unread(board.load(board.SD / "news.json")) for x in e.get("items", [])]
+        self.assertIn("It fails", queued())
+        flncli("board", "put", "SK-5", given='{"skipped": true}')
+        self.assertNotIn("It fails", queued())
+        self.assertFalse(shown())
+        flncli("board", "put", "SK-5", given='{"skipped": null}')
+        self.assertEqual(board.load(board.SD / "SK-5.json")["stage"], "action")
+        (board.SD / "SK-5.json").unlink()
+
+    def test_an_open_chat_is_asked_to_improve_but_never_woken(self):
+        gh, asked = board.Github(), []
+        of = lambda: [e for e in board.unread(board.load(board.SD / "news.json")) if e["type"] == "improve"]
+        board.wait([], 0.1)
+        with board.locked("news") as s:
+            s.update(kind="news", seen=s.get("seq", 0))
+        with mock.patch.object(board.improve, "start", lambda: asked.append(1) or True):
+            board.LISTEN.unlink(missing_ok=True)
+            gh.improve()
+            self.assertEqual((asked, of()), ([], []))  # no chat is open, so the next `flncli` asks
+            board.LISTEN.write_text("x")
+            gh.improve(), gh.improve()
+            self.assertEqual((len(asked), len(of())), (1, 1))
+            board.LISTEN.write_text("x")
+            gh.improved = 0
+            gh.improve()  # nobody read the first one yet
+            self.assertEqual((len(asked), len(of())), (1, 1))
+        news = lambda: board.wait(["news"], 0.5)
+        self.assertEqual(news(), [])
+        with board.locked("news") as s:
+            board.add_event(s, type="scan", mode="all")
+        got = news()
+        self.assertEqual([e["type"] for e in got], ["improve", "scan"])
+        self.assertIn("improve.md", got[0]["text"])
+        board.taken(got)
+        self.assertEqual(of(), [])
 
     def test_a_skipped_routine_comes_back_clean(self):
         row = {"title": "Write the note", "day": "2030-01-08", "at": "daily 08:00"}
