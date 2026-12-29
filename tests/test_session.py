@@ -176,7 +176,7 @@ class Words(unittest.TestCase):
         import flncli
         got = []
         flows = {"work": {"name": "Work", "file": "flows/work.md", "modes": {"morning": "What I must do today"}, "default": "morning"}}
-        with mock.patch.dict(config.CFG, {"flows": flows}), mock.patch.object(flncli, "agents", agents, create=True), mock.patch.object(flncli, "open_page", lambda *a: None), mock.patch.object(session, "possible", lambda n: True), \
+        with mock.patch.dict(config.CFG, {"flows": flows}), mock.patch.object(flncli, "agents", agents, create=True), mock.patch.object(flncli, "open_page", lambda *a: None), mock.patch.object(flncli, "new_chat", lambda *a: ["--id", "c-1"]), mock.patch.object(session, "possible", lambda n: True), \
              mock.patch.object(session, "run", lambda line, *a: got.append(" ".join(line))), mock.patch.object(system, "become", lambda *a: None), mock.patch.object(board, "sweep_starts") as swept, mock.patch.object(sys, "argv", ["flncli.py", "--agent", "fake"]):
             flncli.main()
             self.assertIn("for: morning", got[-1])

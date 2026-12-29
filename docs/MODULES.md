@@ -231,7 +231,7 @@ Shown in Module:
 | `sentry` | new | Projects, smallest number of users. Reads through the official `sentry` program |
 | `feeds` | `ready.py` | Folders and feeds (`file_only`) |
 | `work` | The tab Today: part of `board.py`, `flows/work.md`, `pre.py` | Review limit, checklists, text rules, lessons; steps, modes, work folder (`file_only`) |
-| `challenge` | `challenge.py`, `flows/challenge.md` | None. Optional questions on a task; never blocks it |
+| `challenge` | `challenge.py`, `topics.py`, `flows/challenge.md` | None. Optional questions on a task or, with its setting `projects`, about a project; never blocks anything |
 | `chat` | `chats.py`, part of `board.py` | None. The chat with the assistant and its past sessions, about anything, not only work |
 | `memory` | `memory.py` | Folders of lessons, flows, memory files and skills (`file_only`) |
 | `daily` | part of `board.py` | Form of the daily note |

@@ -78,6 +78,7 @@ import stages  # noqa: E402
 import stats  # noqa: E402
 import system  # noqa: E402
 import tidy  # noqa: E402
+import topics  # noqa: E402
 import watch  # noqa: E402
 import workflows  # noqa: E402
 import worth  # noqa: E402
@@ -166,7 +167,7 @@ def locked(key, by="flncli", act="", folder=None):
             state.pop("back", None)  # another step began, so an answer to an old note must not undo it
         if state.get("turn") != "claude":
             state.pop("told", None)
-        if state.get("stage") != was and state.get("kind") not in ("practice", "news", "chat") and not (state.get("fyi") and was in (None, "action")):  # news is nothing the user did
+        if state.get("stage") != was and state.get("kind") not in ("practice", "news", "chat", challenge.PROJECT) and not (state.get("fyi") and was in (None, "action")):  # news is nothing the user did
             stats.log("stage", key=key, was=was, to=state.get("stage"), title=state.get("title", "")[:80], **({"how": state.get("action")} if state.get("stage") == "done" else {}))
         state["updated"] = now()
         system.save(path, json.dumps(state, ensure_ascii=False, indent=1))
@@ -305,6 +306,8 @@ def unfit(c):
                 out["challenge"] = name + "choices must be a list of at least two different texts"
             elif x.get("right") is not None and x["right"] not in (choices or []):
                 out["challenge"] = name + "right must be exactly one of the choices"
+    if "project" in c and not objects([c["project"]], "name", "dir", "place"):
+        out["project"] = "project needs name, dir and place. flncli writes it"
     if "repos" in c and not objects(c["repos"], "dir", "base"):
         out["repos"] = "every entry of repos needs dir and base"
     return out
@@ -511,8 +514,37 @@ def put_away():
     if at != ARCHIVED["at"]:  # the page asks every few seconds, and the archive changes once a day
         done = [c for c in map(load, folder.glob("*.json")) if c.get("stage") == "done"]
         ARCHIVED.update(at=at, items=[c for c in done if c.get("skipped") or c.get("dropped")], quizzes=[
-            {k: c.get(k) for k in ("key", "title", "from", "url", "stage", "challenge")} for c in done if not c.get("skipped") and (c.get("challenge") or {}).get("items")])
+            {k: c.get(k) for k in ("key", "title", "from", "url", "stage", "challenge", "project")} for c in done if not c.get("skipped") and (c.get("challenge") or {}).get("items")])
     return ARCHIVED["items"]
+
+
+def project_sets():
+    """The sets of questions about the user's projects, also those in the archive."""
+    return [c for folder in (SD, SD / "archive") for c in map(load, folder.glob("project-*.json")) if c.get("kind") == challenge.PROJECT and c.get("project")]
+
+
+WRITING = 30 * 60  # seconds in which the assistant should have written a set. Later the button asks for it again
+
+
+def new_topic(gh, asked=False):
+    """Put down a place in one of the user's projects as a set without questions. The assistant hears of it as of a finished task that has none. Without `asked` at most one a workday, and none while enough are open. False: there is no place left."""
+    sets = project_sets()
+    if wait_ := next((c for c in sets if challenge.unwritten(c)), None):  # one at a time
+        if asked:
+            with locked(wait_["key"]) as s:
+                s["asked"] = True
+                s.pop("quiz_told", None)
+        return True
+    if not asked and (any(c.get("since", "")[:10] == now()[:10] for c in sets) or sum(bool(challenge.left(c)) for c in sets) >= challenge.OPEN):
+        return True
+    items = [c for c in [*map(load, SD.glob("*.json")), *map(load, (SD / "archive").glob("*.json"))] if c and not c.get("skipped")]
+    at = topics.pick(items, [x["ref"] for k in ("open", "merged_on") for x in gh.data.get(k, [])], {c["key"] for c in sets}.__contains__)
+    if not at:
+        return False
+    before = [c["title"] for c in sorted(sets, key=lambda c: c.get("since", ""), reverse=True) if c["project"]["name"] == at["name"] and c.get("challenge")][:10]
+    with locked(at.pop("key")) as s:
+        s.update(title=f"{at['name']}: {at['place']}", kind=challenge.PROJECT, stage="done", turn="done", project={**at, "before": before}, **({"asked": True} if asked else {}))
+    return True
 
 
 def skipped():
@@ -708,6 +740,7 @@ class Github:
         self.fails, self.sources, self.ready, self.rows, self.slow, self.stuck, self.trouble = {}, {}, False, {}, {}, set(), ""
         self.running = None
         self.gone = {}  # {source: (ids of what it says is over, was everything read)}, for `watch.remember`
+        self.no_topic = None  # the day on which there was nothing to ask about a project
         self.improved = 0  # when the last look for something to improve was
         self.allowed = {}  # {item: (mark of the text, when)}: what the user allowed to send, on the page
         self.leaving = False  # a restart was asked for
@@ -962,6 +995,7 @@ class Github:
         self.part("finished work", self.settle)
         self.part("routines", self.calendar)
         self.part("tools", lambda: loader.each("tick", datetime.datetime.now()))
+        self.part("questions about a project", self.quiz)
         self.part("the backup", housekeeping)
         self.part("tidying", clean)
         self.part("improving", self.improve)
@@ -993,6 +1027,12 @@ class Github:
             with locked("news") as s:
                 s["kind"] = "news"
                 add_event(s, type="improve", text=improve.ASK)
+
+    def quiz(self):
+        """Now and then a few questions about a project, only while a chat is open and in work hours."""
+        today_ = datetime.date.today()
+        if age(LISTEN) <= 10 and self.no_topic != today_ and challenge.projects() and loader.working() and not new_topic(self):
+            self.no_topic = today_  # looking again every minute would find nothing either
 
     def limited(self, name, read_source, seconds=120):
         """A source that hangs must not stop the others."""
@@ -1424,7 +1464,7 @@ LOST = {True: "flncli was restarted before this was marked as sent. It may have 
         False: "flncli was restarted before your assistant saw your yes, so nothing went out. Allow it again"}
 OFF = "This part is off. Turn it on in Settings, Tools"
 PARTS = {"/daily": "daily", "/chats": "chat", "/chat": "chat", "/memory": "memory", "/memory/entry": "memory",  # what answers only while its module is on
-         "memory_ask": "memory", "memory_undo": "memory", "answer": "challenge", "next": "challenge", "redo": "challenge", "/quiz": "challenge"}
+         "memory_ask": "memory", "memory_undo": "memory", "answer": "challenge", "next": "challenge", "redo": "challenge", "/quiz": "challenge", "more_questions": "challenge"}
 
 
 def give_back(s):
@@ -1692,7 +1732,7 @@ def snapshot(gh, leave=None):
 def _snapshot(gh, at, leave):
     prs, items, broken, bad = {p["ref"]: p for p in gh.data["open"]}, [], [], []
     linked = {r for c in put_away() for r in (same.ref_of(c.get("url")), *([c["pr"]] if isinstance(c.get("pr"), str) else c.get("pr") or []))}
-    listening, busy = age(LISTEN) < 10, working()
+    listening, busy, about = age(LISTEN) < 10, working(), []
     quizzes, talk, team = loader.has("challenge"), loader.has("chat"), helpers.look()
     for path in sorted(SD.glob("*.json")):
         c = load(path)
@@ -1704,7 +1744,9 @@ def _snapshot(gh, at, leave):
                 bad.append(health.row(path))
             broken.append({"key": path.stem, "title": f"This item cannot be read: {path.name}", "stage": "action", "turn": "you", "auto": True, "broken": True,
                            **({"action": f"Ask your assistant to run: flncli board repair {path.stem}", "why": "The file is damaged. Its newest version in the backups can take its place"} if why == DAMAGED else {"action": "Ask your assistant to correct it", "why": why})})
-        if not c or c.get("kind") == "news":
+        if c.get("kind") == challenge.PROJECT:
+            about.append(c)
+        if not c or c.get("kind") in ("news", challenge.PROJECT):
             continue
         refs = c.get("pr") or []
         refs = [refs] if isinstance(refs, str) else refs
@@ -1794,7 +1836,8 @@ def _snapshot(gh, at, leave):
             "flows": [{"id": k, "name": f["name"], "steps": f.get("steps"), "modes": f.get("modes") or []} for k, f in config.flows().items()], "listening": listening or busy, "busy": busy and not listening, "trouble": gh.trouble, "languages": config.setting("languages"), "settings": {k: config.setting(k) for k in config.SETTINGS},
             "agents": agents.installed(), "checks": {**{k: {} for k in gh.sources}, **gh.seen, **({"github": {"at": gh.at, "error": gh.error, "note": ". ".join(gh.data.get("cut") or [])} if gh.error or gh.at else {}} if config.setting("github_on") else {})},
             "modules": loader.listing(), "checklists": config.given("checklists", {}), "coming": routine.coming(), "project": str(config.ROOT), "learned": learned(), "lang": phrases(), "interface": config.setting("interface"), "interfaces": config.interfaces(), "locale": config.setting("interface"), "uses": list(stats.USES) if config.setting("usage_on") else [],
-            "quizzes": [{**{k: v for k, v in c.items() if k != "challenge"}, "group": "done", "archived": True, "tally": stages.tally(c), "recap": recap.get(c["key"])} for c in put_away() is not None and quizzes and ARCHIVED["quizzes"] or []],
+            "quizzes": [{**{k: v for k, v in c.items() if k != "challenge"}, "group": "done", "archived": True, "tally": stages.tally(c), "recap": recap.get(c["key"])} for c in put_away() is not None and quizzes and [*(c for c in about if c.get("challenge")), *ARCHIVED["quizzes"]] or []],
+            "more_questions": "" if not challenge.projects() else "writing" if any(challenge.unwritten(c) and age(SD / f"{c['key']}.json") < WRITING for c in about) else "on",
             "workflows": runner.listing(gh.rows), "routines": [{"at": x.get("at", ""), "title": x.get("title", "")} for x in config.CFG.get("routines", []) if isinstance(x, dict)], "asked": asked, "missed": missed.view(), "github_at": gh.at, "github_error": gh.error, "health": health.now(gh, bad)}
 
 
@@ -1879,8 +1922,8 @@ def handler(port, links, gh, owner):
             if self.path.startswith("/history?") and self.allowed():
                 c = load(SD / f"{key}.json") if KEY_RE.match(key := self.path[9:]) else {}
                 return self.send(200, json.dumps(history.read(c) if c else [], ensure_ascii=False))
-            if self.path.startswith("/quiz?") and self.allowed():  # the questions of a task in the archive
-                c = load(SD / "archive" / f"{key}.json") if KEY_RE.match(key := self.path[6:]) else {}
+            if self.path.startswith("/quiz?") and self.allowed():  # the questions of a task in the archive, or about a project
+                c = load(SD / f"{key}.json") or load(SD / "archive" / f"{key}.json") if KEY_RE.match(key := self.path[6:]) else {}
                 if not c.get("challenge"):
                     return self.send(200, "{}")
                 challenge.view(c)
@@ -2061,6 +2104,12 @@ def handler(port, links, gh, owner):
                         mode = str(b.get("mode", ""))[:40]
                         modes = config.flows()["work"].get("modes")
                         add_event(s, type="scan", mode=mode, does=modes.get(mode, "") if isinstance(modes, dict) else "")
+                    return self.send(200, "{}")
+                if b.get("type") == "more_questions":
+                    if not challenge.projects():
+                        raise ValueError(OFF)
+                    if not new_topic(gh, asked=True):
+                        raise ValueError("no repository with a new place to ask about was found in your work folder")
                     return self.send(200, "{}")
                 if b.get("type") == "recap":
                     snap = snapshot(gh)
@@ -2503,7 +2552,7 @@ def overdue(events):
     all_ = {k: was.get(k, at) for k in (f"{e['type']}:{e['key']}" for e in events if e["type"] in QUIET)}
     if all_ != was:
         system.save(WAITED, json.dumps(all_))
-    return any(at - t >= QUIET_HOURS * 3600 for t in all_.values())
+    return any(e.get("asked") for e in events) or any(at - t >= QUIET_HOURS * 3600 for t in all_.values())  # asked: the user pressed the button for it
 
 
 def wait(keys, seconds):
@@ -2550,7 +2599,7 @@ def wait(keys, seconds):
                 new = [e for e in new if e["type"] != "judge"] + [{"key": k, "at": now(), "type": "judge", "title": c.get("title"), "text": JUDGE} for k, c in sorted(asked.items(), key=lambda e: str(e[1].get("since"))) if worth.due(c)][:worth.AT_ONCE]
             if not keys and loader.has("challenge"):  # once for each task. A new chat gets them again from `resume`
                 new = [e for e in new if e["type"] != "quiz_wanted"] + [
-                    {"key": k, "at": now(), "type": "quiz_wanted", "title": c.get("title"), "text": WANTED} for k, c in asked.items() if not c.get("quiz_told") and challenge.wanted(c)]
+                    {"key": k, "at": now(), "type": "quiz_wanted", "title": c.get("title"), "text": challenge.job(c, WANTED), **({"asked": True} if c.get("asked") else {})} for k, c in asked.items() if not c.get("quiz_told") and challenge.wanted(c)]
             if not keys:
                 told, late = notes_of(TOLD_LONG, []), overdue(new)
                 new = [e for e in new if e["type"] != "long_helper"] + [{"at": now(), "type": "long_helper", "helper": h["id"], "title": h["name"], "text": TOO_LONG} for h in team
@@ -2763,7 +2812,11 @@ def resume():
         print("\n".join(f"`{m}` was done today and ended at {at}. Look only at what came since {since}" for m, (at, since) in done.items()))
     rest = lambda rows: [*(f"{c['key']} | {c.get('title')}" for c in rows[:10]), *([f"and {len(rows) - 10} more in `flncli board list`"] if len(rows) > 10 else [])]
     if loader.has("challenge") and (without := [c for c in map(load, sorted(SD.glob("*.json"))) if challenge.wanted(c)]):
-        print("\n".join([f"## Finished, without questions: {len(without)}", *rest(without), WANTED]))
+        tasks, about = [c for c in without if c.get("kind") != challenge.PROJECT], [c for c in without if c.get("kind") == challenge.PROJECT]
+        if tasks:
+            print("\n".join([f"## Finished, without questions: {len(tasks)}", *rest(tasks), WANTED]))
+        for c in about:
+            print(f"## Questions wanted: {c['key']}\n{challenge.job(c, WANTED)}")
     if leads := [c for c in map(load, sorted(SD.glob("*.json"))) if c.get("stage") == "candidate" and not worth.offered(c) and (c.get("worth") or {}).get("verdict") != "unknown"]:
         print("\n".join([f"## Found, not judged yet: {len(leads)}", *rest(leads), JUDGE]))
     print(f"{n} unfinished. Continue each one from its note, never from the start: check what is already done before you repeat anything. At most {agents.setting('max_helpers', 4)} helpers at once, the rest later" if n else "Nothing unfinished")
@@ -2892,6 +2945,8 @@ def main():
                     gone = False
                 if isinstance(ch := patch.get("challenge"), dict) and ch.get("items") and not unfit(patch).get("challenge"):
                     challenge.complete(ch["items"], (s.get("challenge") or {}).get("items"))
+                    if s.get("kind") == challenge.PROJECT and s.get("project"):
+                        challenge.proven(ch["items"], s["project"])
                 if "challenge" in patch and not patch["challenge"]:
                     patch["challenge"] = challenge.answered(s)  # the open questions leave the item, the answered ones stay
                     s.pop("challenge", None)
@@ -2932,6 +2987,8 @@ def main():
                         merged["later"] = until(patch["later"])
                 if bad := wrong(merged) + [v for k, v in unfit(merged).items() if k in patch] + list(filter(None, [groups.unclear(merged, patch)])):
                     raise ValueError("nothing saved. " + "; ".join(bad))
+                if merged.get("kind") == challenge.PROJECT:  # no work: it stands on no list
+                    merged["stage"] = "done"
                 if merged.get("stage") == "done":
                     merged["turn"] = "done"
                 if merged.get("stage") == "code" and merged.get("turn") == "you" and {"stage", "turn", "repos", "review"} & set(patch) and (bare := explain.unsaid(merged, diffs)):
