@@ -1,11 +1,15 @@
 """What happened and what it cost. Every change on the page writes one line to stats/log.jsonl; nothing is sent anywhere."""
 import collections
+import contextlib
 import datetime
 import json
 import re
+import threading
 from pathlib import Path
 
 import config
+import groups
+import system
 
 LOG = config.STATE / "stats" / "log.jsonl"
 USED = LOG.with_name("usage.jsonl")
@@ -18,7 +22,7 @@ def log(kind, **more):
         f.write(json.dumps({"at": datetime.datetime.now().astimezone().isoformat(timespec="seconds"), "kind": kind, **more}, ensure_ascii=False) + "\n")
 
 
-# What the page may report as used: the name in board.html and what it is. Nothing else is ever written, so no text of the user can get in
+# What the page may report as used: the name in board.html and what it is. A name that is not here or in EVENTS is never written, so no text of the user can get in
 USES = {
     "view:today": "Today", "view:item": "A task", "view:code": "Code changes", "view:asked": "A review request", "view:quiz": "Challenge",
     "view:chat": "Chat", "view:memory": "Memory", "view:overview": "Overview", "view:stats": "Statistics", "view:modules": "Modules", "view:about": "About flncli",
@@ -29,36 +33,150 @@ USES = {
     "v": "Mark a file as viewed", "t": "Mark a test result", "tdone": "Send test results", "recap": "Recap or translate", "autorecap": "Automatic recaps", "reveal": "Show a file in its folder",
     "copy": "Copy a path", "copyof": "Copy a text", "pickq": "Answer a question", "idk": "Say I don't know", "next": "Next question",
     "skipquiz": "Skip the challenge", "resume": "Take a skipped challenge", "scan": "Ask for a scan", "checknow": "Check all sources now", "set": "Change a setting", "savelearned": "Edit what it learned",
+    "k": "Open something from a list", "mod": "Change the tab", "link": "Open a link", "fill": "Take a suggested text", "csave": "Save a comment", "ccancel": "Cancel a comment", "un": "Delete a comment",
+    "do": "Start or stop the assistant or flncli", "svc": "Start or stop a test environment", "pastmore": "Show more past chats",
     "undo": "Undo a memory change", "dailynew": "Make the daily note again", "metric": "Change the chart", "period": "Change the period", "clearuse": "Clear this list",
     "fold:grp": "Fold a group", "fold:daily": "Open the daily note", "fold:coming": "Open Coming up", "fold:did": "Open older explanations", "fold:steps": "Open the steps",
     "fold:refs": "Open the references", "fold:plain": "Open In plain words", "fold:checks": "Open the checks", "fold:notes": "Open the notes", "fold:reading": "Open the reading order",
     "fold:menu": "Open the menu of an item", "fold:hints": "Open the hints", "fold:q": "Open an answered question", "fold:stats": "Open a statistics part",
+    "fold:mod": "Open a module", "fold:before": "Open the draft before", "fold:tried": "Open the steps that were tried", "fold:passed": "Open the checks that passed",
     "fold:set": "Open a settings part", "fold:mem": "Open a memory change", "fold:about": "Open a part of About"}
 
 
-def used(what):
-    """One use of a button or view. Unknown names are refused, and nothing is written while the setting is off."""
-    if what not in USES:
+LENGTHS = ("0", "1-20", "21-100", "101-400", "400+")  # all that is ever known about a text
+PLACES = {"chat": "chat", "item": "notes on a task", "memory": "Memory", "reply": "answers", "deny": "what should change", "draft": "changes of a draft", "comment": "comments on code",
+          "test": "test notes", "learned": "what it should remember", "add": "new tasks"}  # where the user writes
+DEAD = {"tag": "a label", "tile": "a number", "line": "a line", "title": "a title"}  # what looks as if it could be clicked
+# What else the page may report, and the only values each may have. A number is the highest one allowed
+EVENTS = {"visit": {"wide": ("narrow", "middle", "wide")}, "look": {"on": [k for k in USES if k.startswith("view:")], "sec": 1800}, "search": {"found": (True, False)}, "unsent": {"on": PLACES, "len": LENGTHS},
+          "error": {"on": USES, "how": ("save", "empty", "changed", "copy", "other")}, "dead": {"on": DEAD}, "again": {"on": USES}, "button": {}}
+DECIDED = ("as it is", "changed", "no", "choice", "own words", "picked", "skipped", "done", "given", "back", "reminded", "answered")
+VISIT, NAME, BATCH = re.compile(r"[0-9a-f]{8}"), re.compile(r"[\w-]{1,40}(\.[\w-]{1,40})?"), 200
+KEEP, COUNTS, LIMIT = 90, 400, 8_000_000  # days with every row, days with counts for each day, and bytes of the file
+_lock, _short, _was, _seen = threading.Lock(), {}, {}, {}
+
+
+def _now():
+    return datetime.datetime.now().astimezone()
+
+
+def _kind(c):
+    url, src = str(c.get("url") or ""), c.get("from")
+    return ("routine" if src == "Routine" else "own" if src == "You" else "channel" if c.get("digest") else "team" if c.get("low") else
+            "message" if src == "Slack" else ("pr" if c.get("pr") else "review") if "/pull/" in url else "issue" if "/issues/" in url else "other")
+
+
+def _about(c, at):
+    """What the server knows about an item: its key, list, stage, source and kind, and for how long it has been the user's turn. Never its title or text."""
+    if not c:
+        return {}
+    out = {"group": groups.group(c), "stage": c.get("stage"), "kind": _kind(c), **({"key": c["key"]} if c.get("key") else {})}
+    if re.fullmatch(r"[\w .&+-]{1,24}", str(c.get("from") or "")):  # the name of a source
+        out["src"] = c["from"]
+    if out["group"] == "you" and c.get("since"):
+        try:
+            if (wait := int((at - datetime.datetime.fromisoformat(c["since"])).total_seconds())) >= 0:
+                out["wait"] = wait
+        except (ValueError, TypeError):
+            pass
+    return out
+
+
+def used(what, more=None, item=lambda key: {}):
+    """One use of a button or view, or one of EVENTS. Whatever is not a known name, a short choice or a number in its limits is refused. `item` finds the item of a key."""
+    if not isinstance(what, str) or what not in USES and what not in EVENTS:
         raise ValueError("not a known part of the page")
-    if config.setting("usage_on"):
+    more = more or {}
+    fields = {"ago": 40 * 86400, **({"how": ("open", "shut")} if what.startswith("fold:") else EVENTS.get(what, {}))}
+    good = lambda v, can: type(v) is int and 0 <= v <= can if isinstance(can, int) else isinstance(v, (str, bool)) and v in can
+    if set(more) - set(fields) - {"key", "visit"} or not all(good(more[k], can) for k, can in fields.items() if k in more):
+        raise ValueError("not a known value")
+    if "visit" in more and not (isinstance(more["visit"], str) and VISIT.fullmatch(more["visit"])):
+        raise ValueError("not a visit")
+    at = _now() - datetime.timedelta(seconds=more.get("ago", 0))
+    c = item(more["key"]) if "key" in more else {}  # a key that no item has is left out: it could be anything
+    then, before = _was.get(c.get("key"), (at, c))  # the page sends a little later. What was seen before a click was the item before that click
+    keep([{"at": at.isoformat(timespec="seconds"), "what": what, **{k: more[k] for k in more if k not in ("key", "ago")}, **_about(before if at < then else c, at)}])
+
+
+def meant(b, c):
+    """The rows for a click that decides something, read before it is done: what the user does with a text to send, a draft, a question, an offer or a setting. `keep` writes them when it worked."""
+    try:
+        t, text, how = b.get("type"), str(b.get("text") or b.get("note") or b.get("title") or "").strip(), b.get("how")
+        at, own = _now(), any(x.get("status") == "new" for x in c.get("comments") or [])
+        on, how = {"allow": ("send", "as it is"), "deny": ("send", "changed" if text else "no"), "code_review": ("code" if c.get("repos") else "draft", "changed" if text or own or not b.get("ok") else "as it is"),
+                   "reply": ("question", "choice" if text in ((c.get("question") or {}).get("options") or []) else "own words"), "pick": ("item", "picked"), "skip": ("item", "skipped"),
+                   "close": ("item", how), "give": ("item", "given"), "review": ("item", "given"), "reopen": ("item", "back"), "todo": ("step", "skipped" if how == "skipped" else "done"), "nudge": ("reminder", how)}.get(t, ("", ""))
+        place = {"note": "chat" if c.get("key") == "chat" or b.get("key") == "chat" else "item", "memory_ask": "memory", "comment": "comment", "learned": "learned", "add": "add", "deny": "deny", "code_review": "draft",
+                 "reply": "" if how == "choice" else "reply"}.get(t)
+        base = {"at": at.isoformat(timespec="seconds")}
+        rows = [{**base, "what": "did", "on": on, "how": how, **_about(c, at)}] if on and how in DECIDED else []
+        if place and text:
+            rows.append({**base, "what": "text", "on": place, "len": next((n for n, most in zip(LENGTHS[1:], (20, 100, 400)) if len(text) <= most), LENGTHS[-1]), **_about(c, at)})
+        if t in ("settings", "module"):
+            names = [f"{b['name']}.{k}" if t == "module" else k for k in b["values"]]
+            rows += [{**base, "what": "did", "on": "setting", "name": n} for n in names if NAME.fullmatch(n)]
+        if c.get("key") and (on or place):
+            _was.pop(c["key"], None)
+            _was[c["key"]] = (at, c)
+            for old in list(_was)[:-50]:
+                del _was[old]
+        return rows
+    except Exception:  # counting never stands between the user and a click
+        return []
+
+
+def keep(rows):
+    """Write rows of the usage record, unless the setting is off. A full disk or a locked file loses them and nothing else."""
+    if not rows or not config.setting("usage_on"):
+        return
+    with _lock, contextlib.suppress(OSError):
         USED.parent.mkdir(parents=True, exist_ok=True)
+        size, today = USED.stat().st_size if USED.exists() else 0, datetime.date.today()
+        if size and (_short.get(USED) != today or size > LIMIT):
+            _shorten(today, LIMIT if size <= LIMIT else LIMIT // 2)
+        _short[USED] = today
         with USED.open("a") as f:
-            f.write(json.dumps({"at": datetime.datetime.now().astimezone().isoformat(timespec="minutes"), "what": what}) + "\n")
+            f.write("".join(json.dumps(x) + "\n" for x in rows))
+
+
+def _shorten(today, goal):
+    """Rows older than KEEP days become counts for each day, younger ones only when the file is still too large. So it never grows without limit."""
+    rows, day = [x for x in _lines(USED) if isinstance(x, dict) and isinstance(x.get("at"), str)], lambda n: (today - datetime.timedelta(days=n)).isoformat()
+    for days in (KEEP, 30, 7, 0, -1):
+        new, counts = [], collections.defaultdict(lambda: [0, 0])
+        for x in rows:
+            if x["at"][:10] >= day(days) and "n" not in x:
+                new.append(x)
+            elif x["at"][:10] >= day(COUNTS):
+                n = counts[(x["at"][:10], *((k, x[k]) for k in ("what", "on", "how", "found", "src", "kind") if k in x))]
+                n[0] += x.get("n", 1)
+                n[1] += x.get("sec", 0)
+        rows = [{"at": at, **dict(more), "n": n, **({"sec": sec} if sec else {})} for (at, *more), (n, sec) in sorted(counts.items(), key=str)] + new
+        text = "".join(json.dumps(x) + "\n" for x in rows)
+        if len(text) <= goal:
+            break
+    system.save(USED, text)
 
 
 def used_summary():
-    """{"on": bool, "used": [{name, times, last}] most used first, "never": [name]}"""
-    seen = collections.defaultdict(lambda: [0, ""])
-    for x in _lines(USED):
-        if x.get("what") in USES:
-            seen[x["what"]][0] += 1
-            seen[x["what"]][1] = x["at"][:10]
-    return {"on": config.setting("usage_on"), "used": [{"name": USES[k], "times": n, "last": at} for k, (n, at) in sorted(seen.items(), key=lambda x: -x[1][0])],
-            "never": [v for k, v in USES.items() if k not in seen]}
+    """{"on": bool, "used": [{name, times, last}] most used first, "never": [name], "noticed": [text]}"""
+    import insights  # it imports this file
+    on, sign = config.setting("usage_on"), (USED.stat().st_mtime_ns, USED.stat().st_size, datetime.date.today()) if USED.exists() else None
+    if _seen.get("sign") != sign or not sign:
+        seen = collections.defaultdict(lambda: [0, ""])
+        for x in _lines(USED):
+            if x.get("what") in USES:
+                seen[x["what"]][0] += x.get("n", 1)
+                seen[x["what"]][1] = x["at"][:10]
+        _seen.update(sign=sign, all={"used": [{"name": USES[k], "times": n, "last": at} for k, (n, at) in sorted(seen.items(), key=lambda x: -x[1][0])],
+                                     "never": [v for k, v in USES.items() if k not in seen], "noticed": [x["text"] for x in insights.insights()]})
+    return {"on": on, **_seen["all"]}
 
 
 def clear_used():
-    USED.unlink(missing_ok=True)
+    with _lock:
+        USED.unlink(missing_ok=True)
 
 
 def _lines(path):
@@ -187,12 +305,13 @@ def table(days=7):
     return "\n".join(out)
 
 
-def used_table():
+def used_table(noticed=True):
     """How the page is used, short enough for a model to read."""
     u = used_summary()
     if not u["on"] and not u["used"]:
         return "Usage tracking is turned off in Settings"
     if not u["used"]:
         return "Nothing recorded yet"
-    return "\n".join([*(f"{x['times']}x {x['name']} (last {x['last'][5:]})" for x in u["used"]), "Never used: " + (", ".join(u["never"]) or "nothing"),
+    return "\n".join([*(["Noticed in the last 30 days:", *(f"- {x}" for x in u["noticed"]), "Used:"] if noticed and u["noticed"] else []),
+                      *(f"{x['times']}x {x['name']} (last {x['last'][5:]})" for x in u["used"]), "Never used: " + (", ".join(u["never"]) or "nothing"),
                       *([] if u["on"] else ["Tracking is turned off, so newer use is missing"])])

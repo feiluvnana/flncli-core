@@ -9,6 +9,7 @@ import json
 import re
 
 import config
+import insights
 import loader
 import stats
 import system
@@ -24,6 +25,7 @@ UNUSED_AFTER, UNUSED_EVERY = 14, 30  # days of tracking before unused parts are 
 PRICE = {"haiku": 1 / 3, "sonnet": 1, "opus": 5 / 3}  # against each other. Other models count like the normal one
 SPIKE, TREND, START, FULL = 200_000, 1_000_000, 60_000, 3
 BIG_ITEM, BIG_HISTORY, BIG_STATE, STALE, STALE_DAYS, REPEAT = 100_000, 1_000_000, 50_000_000, 10, 14, 30
+USE = 5  # facts about the use of the page in one run
 ABOUT_FLNCLI = re.compile(r"flncli|\b(page|button|tab|bug)s?\b|\bnút\b|\btrang\b|\blỗi\b", re.I)
 FRAME = re.compile(r'\s*File "(.+?)", line (\d+), in (\S+)')
 
@@ -231,7 +233,9 @@ def collect():
     tokens, token_numbers = _tokens()
     data, data_numbers, size = _data(state.get("size", 0))
     crashes += logged
+    use = insights.insights() if config.setting("usage_on") else []
     signals = [(text, f"Crash, {crashes.count(text)}x: {text}") for text in dict.fromkeys(crashes)] + internal + tokens + data
+    signals += [(f"use {x['id']}", f"Use of the page, 30 days: {x['text']}") for x in use if x["change"] and _hash(f"use {x['id']}") not in told][:USE]  # the rest waits for another day
     reasons, new, now = [], {}, _now().isoformat(timespec="seconds")
     for key, text in signals:
         if _hash(key) not in told:
@@ -247,10 +251,10 @@ def collect():
     first = next((x.get("at", "") for x in stats._lines(stats.USED)), "")
     unused = bool(config.setting("usage_on") and first and first < _ago(UNUSED_AFTER) and state.get("unused", "") < _ago(UNUSED_EVERY))
     if unused:
-        reasons.append("Time to look for parts of the page which are never used:\n" + stats.used_table())
+        reasons.append("Time to look for parts of the page which are never used:\n" + stats.used_table(False))
     mark = {"since": _now().isoformat(timespec="seconds"), "offset": offset, "told": {**told, **new}, "learned": [_hash(x) for x in learned], "size": size,
             **({"unused": _now().isoformat(timespec="seconds")} if unused else {})}
-    return {"reasons": reasons, "mark": mark, "numbers": token_numbers + data_numbers + numbers}
+    return {"reasons": reasons, "mark": mark, "numbers": token_numbers + data_numbers + numbers + [f"Use: {x['text']}" for x in use if not x["change"]]}
 
 
 def start():

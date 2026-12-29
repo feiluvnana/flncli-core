@@ -107,7 +107,7 @@ Every call reads the whole chat again, so a chat that starts small stays cheap. 
 
 ## Improving itself
 
-`improve.py` reads, without a model: crashes (`.board.log` and uncaught errors of commands, only the type and the line in flncli), new lines of `learned.md`, what the user wrote on the page about flncli, unused parts of the page, tokens by job (start size, cache reads, summarizing, trend), size and age of stored data, failing checks, jobs without result and repeated events. When there is something new, the next `flncli` adds one sentence to the assistant's first message, at most once a day. A chat that stays open for days gets the same sentence with the next event it reads; it is never woken for it. One helper then follows `flows/improve.md`, and `flncli improve done` puts what changed and why on the page.
+`improve.py` reads, without a model: crashes (`.board.log` and uncaught errors of commands, only the type and the line in flncli), new lines of `learned.md`, what the user wrote on the page about flncli, unused parts of the page, facts about how the page is used (below), tokens by job (start size, cache reads, summarizing, trend), size and age of stored data, failing checks, jobs without result and repeated events. When there is something new, the next `flncli` adds one sentence to the assistant's first message, at most once a day. A chat that stays open for days gets the same sentence with the next event it reads; it is never woken for it. One helper then follows `flows/improve.md`, and `flncli improve done` puts what changed and why on the page.
 
 ## Flows
 
@@ -204,6 +204,7 @@ The page can do everything that needs you: start, allow, refuse, answer, review,
 | `tidy.py`, `improve.py` | clean up old data, and what flncli could do better |
 | `lang/` | the page in other languages |
 | `recap.py`, `challenge.py`, `stats.py` | what their names say |
+| `insights.py` | what the usage record says, counted without a model |
 | `services.py` | the test environment: starts and stops the commands of an item after a click |
 | `progress.py` | what runs right now, from real state: sent, being worked on, no news, or the assistant is off |
 | `system.py` | every difference between macOS, Windows and Linux |
@@ -225,6 +226,7 @@ The page can do everything that needs you: start, allow, refuse, answer, review,
 | `news.json` | news waiting for the agent |
 | `hunt/watch.json` | what the check saw last time |
 | `stats/log.jsonl` | one line for each thing that happened |
+| `stats/usage.jsonl` | how the page is used, see Usage record |
 | `recaps/` | saved recaps |
 | `chats/` | past chats with the assistant |
 | `memory/` | every change to the memory, and the older versions |
@@ -235,6 +237,26 @@ The page can do everything that needs you: start, allow, refuse, answer, review,
 ## Statistics
 
 Every change of stage and every click that matters writes one line to `stats/log.jsonl`. Jobs of `flncli run` are not counted. Tokens come from three places: Claude's own chat files (for chats flncli started, with their helpers), and the numbers that Claude and Cursor return for small jobs. Tokens of `agy`, `codex` and Cursor chats are not counted, because flncli can't read them.
+
+## Usage record
+
+flncli records how you use the page, so that it can get better for you. It is on for a new user. The module "Usage record" turns it off, "Clear this list" in Statistics empties it, and nothing of it leaves this computer.
+
+| Recorded in `stats/usage.jsonl` | As |
+|---|---|
+| each button, view and fold | its name from a fixed list in `stats.py`, the second, and a random number for each time the page was opened |
+| how long you looked at a view | seconds while the tab was visible, at most 30 minutes in one go |
+| the item you did it on | its key, list, stage, source and kind, and how long it had been your turn. The server looks them up |
+| what you decide about a text to send, a draft, a code change, a question, an offer, a step, a reminder | one word: as it is, changed, no, choice, own words, picked, skipped, done, given, back, reminded, answered |
+| a text you send, or begin and leave | where, and its length as 1-20, 21-100, 101-400 or 400+ characters |
+| a search | whether something was found |
+| an error you see, the same button again within 2 seconds, a click on something that is no button | the button, or the sort of thing |
+| a setting you change | its name |
+| the window | narrow, middle or wide |
+
+What you type, titles, texts, values of settings and names of people are never in it: the server accepts only names from its lists, numbers within limits and keys of items that exist. The page sends the rows together about every 20 seconds. What is left when you close it stays in this browser until the next time. After 90 days only counts for each day are left, and after 400 days nothing. When the file gets larger than 8 MB, younger rows become counts too.
+
+`insights.py` counts facts from the last 30 days, such as "Skipped: 9 of 10 team requests (Slack)", only with enough cases and always with the numbers. Statistics shows them under "What you use in flncli", `flncli board usage` prints them, and those that ask for a change are a reason for a run of `flncli improve`.
 
 ## When something is wrong
 
