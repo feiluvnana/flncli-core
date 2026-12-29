@@ -122,6 +122,25 @@ class MemoryTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 memory.ask(*args, queue=sent.append)
 
+    def test_the_new_place_wins_over_the_old_key(self):
+        self.put("other/plan.md", "# Plan\n\nOne thing first.\n")
+        with mock.patch.dict(config.CFG, {"modules": {"memory": {"places": {"agent": [str(self.tmp / "other")]}}}}):
+            self.assertIn("agent:0:plan.md", self.ids())
+            self.assertNotIn("agent:0:colours.md", self.ids())
+
+    def test_off_changes_nothing_and_on_again_brings_it_back(self):
+        first = memory.apply("agent:0:colours.md", "# Colours\n\nUse red.\n", "Red", "Asked for it")
+        for off in ({"memory": {"on": False}}, {"chat": {"on": False}}):  # it is asked in the chat, so it needs that
+            with self.subTest(off), mock.patch.dict(config.CFG, {"modules": off}):
+                for refused in (lambda: memory.ask("Be brief", queue=lambda m: self.fail("queued")), lambda: memory.undo(first["change"])):
+                    with self.assertRaisesRegex(ValueError, "not on"):
+                        refused()
+                for line in (["list"], ["archive", "agent:0:colours.md", "--what", "w", "--why", "y"]):
+                    with self.assertRaisesRegex(SystemExit, "not on"):
+                        memory.main(line)
+        self.assertIn("Use red.", memory.read("agent:0:colours.md")["text"])
+        self.assertTrue(memory.history()[0]["can_undo"])
+
     def test_commands(self):
         new = self.put("new.md", "changed\n")
         with contextlib.redirect_stdout(io.StringIO()) as out:

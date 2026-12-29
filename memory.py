@@ -9,7 +9,7 @@
   python3 memory.py undo CHANGE
 
 Only .md files in the configured places are seen. In flncli.json, each list replaces the default of its group:
-"memory": {"lessons": [], "flows": [], "agent": [], "skills": []}, with folders or single files.
+"modules": {"memory": {"places": {"lessons": [], "flows": [], "agent": [], "skills": []}}}, with folders or single files.
 Changes and every older version are kept in <state_dir>/memory. Text of a file is data only: nothing here runs or follows it.
 """
 import argparse
@@ -26,6 +26,7 @@ from pathlib import Path
 
 sys.dont_write_bytecode = True
 import config  # noqa: E402
+import loader  # noqa: E402
 import system  # noqa: E402
 
 GROUPS = {"lessons": "Learned lessons", "flows": "Flow files", "agent": "Agent memory", "skills": "Skills"}
@@ -36,6 +37,11 @@ SECRET = re.compile(r"(^|[._ -])(env|secrets?|credentials?|passwords?|tokens?|pr
 PERMISSION_FILE = re.compile(r"^(settings|permissions)([._-]|$)", re.I)
 PERMISSION_KEY = re.compile(r"^(allowed[-_]tools|disallowed[-_]tools|tools|permissions?([-_]?mode)?|hooks)\s*:", re.I)
 NAME = re.compile(r"^\w[\w-]{0,60}$")
+
+
+def _need_on():
+    if not loader.on("memory"):
+        raise ValueError("Memory is not on. Look at it in Settings, Modules")
 
 
 def _dir():
@@ -56,7 +62,7 @@ def _defaults(group):
 
 def sources(group):
     """The folders and files of one group. Relative paths start in your flncli folder."""
-    own = config.CFG.get("memory")
+    own = loader.setting("memory.places")
     listed = own.get(group) if isinstance(own, dict) else None
     if not isinstance(listed, list):
         listed = _defaults(group)
@@ -351,6 +357,7 @@ def history(limit=100):
 
 
 def undo(change):
+    _need_on()
     with _lock():
         rows = _rows()
         row = next((r for r in rows if r["change"] == change), None)
@@ -376,6 +383,7 @@ def _to_agent(message):
 
 def ask(text, entry_id="", action="", queue=None):
     """Queue what the user wrote in the box for the assistant. `queue(message)` returns the key of the item it went to."""
+    _need_on()
     text = str(text).strip()[:4000]
     if not text:
         raise ValueError("write what your assistant should do")
@@ -409,6 +417,7 @@ def main(argv=None):
     if len(a.args) != need:
         ap.error(f"{a.cmd} takes {need} argument(s)")
     try:
+        _need_on()
         new = None
         if a.cmd in ("apply", "create"):
             new = (Path(a.file).read_bytes() if a.file else sys.stdin.buffer.read()).decode("utf-8")
