@@ -1,0 +1,12 @@
+{
+  "Work": "Công việc",
+  "Everything that waits for you: PRs, tickets, messages and the work your assistant does. You review, test, allow and answer here.": "Mọi thứ chờ bạn: PR, ticket, tin nhắn và việc trợ lý làm. Bạn xem lại, chạy thử, cho phép và trả lời ở đây.",
+  "Finished work waiting for you, at most": "Số việc xong chờ bạn, tối đa",
+  "Above this your assistant starts nothing new, except urgent work.": "Vượt số này thì trợ lý không bắt đầu việc mới, trừ việc gấp.",
+  "Remind me after (working days)": "Nhắc tôi sau (ngày làm việc)",
+  "Work that waits for someone else comes back to you when nobody answers. 0 turns it off.": "Việc chờ người khác sẽ quay lại với bạn nếu không ai trả lời. 0 là tắt.",
+  "Checklists": "Danh sách cần kiểm tra",
+  "Your own points to check, shown beside the changes of a repository.": "Các điểm bạn muốn kiểm tra, hiện cạnh thay đổi của từng repository.",
+  "Rules for your texts": "Quy tắc cho văn bản",
+  "How a text for others starts, how long it is, and which words it never has.": "Văn bản gửi người khác mở đầu thế nào, dài bao nhiêu và không được có từ nào."
+}

@@ -14,6 +14,7 @@ import subprocess
 
 import config
 import explain
+import loader
 
 LIMITS = {"code_lines": 500, "open_days": 5, "need_tests_from": 20, **config.CFG.get("limits", {})}
 TEST = re.compile(r"(^|/)(tests?|__tests__|spec|integration_test)/|[._-](test|spec)\.\w+$|(^|/)test_[^/]*$")
@@ -137,8 +138,8 @@ def checks(item, prs):
 
 
 def words(rule, text):
-    """Check a message against "text_rules" in flncli.json: {"message": {"start": "@", "lines": 5, "chars": 600, "never": ["maybe"]}}"""
-    rules = config.CFG.get("text_rules", {})
+    """Check a message against the module Work's "text_rules" in flncli.json: {"message": {"start": "@", "lines": 5, "chars": 600, "never": ["maybe"]}}"""
+    rules = loader.setting("work.text_rules")
     if rule not in rules:
         raise ValueError(f"no text rule {rule!r}. Known: {', '.join(rules) or 'none'}")
     r, out = rules[rule], []
