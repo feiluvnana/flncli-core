@@ -82,6 +82,14 @@ class Improve(unittest.TestCase):
         improve.done([])
         self.assertEqual(improve.collect()["reasons"], [])
 
+    def test_a_strong_model_costs_more_and_names_of_one_model_are_one(self):
+        run = {"input": 1000, "output": 200}
+        cost = [improve._cost({**run, "model": m}) for m in ("haiku", "sonnet", "opus", "", "unheard-of")]
+        self.assertLess(cost[0], cost[1])
+        self.assertLess(cost[1], cost[2])
+        self.assertEqual(cost[3], cost[4])
+        self.assertEqual({improve._family(m) for m in ("haiku", "claude-haiku-4-5", "us.anthropic.claude-haiku-4-5-v1:0")}, {"haiku"})
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -20,6 +20,7 @@ AGAIN = 7  # days before the same signal asks again
 FIRST = 7  # days looked at on the very first run
 UNUSED_AFTER, UNUSED_EVERY = 14, 30  # days of tracking before unused parts are worth a look, and between two looks
 # when a number is worth a model run. Tokens are cost in input tokens
+PRICE = {"haiku": 1 / 3, "sonnet": 1, "opus": 5 / 3}  # against each other. Other models count like the normal one
 SPIKE, TREND, START, FULL = 200_000, 1_000_000, 60_000, 3
 BIG_ITEM, BIG_HISTORY, BIG_STATE, STALE, STALE_DAYS, REPEAT = 100_000, 1_000_000, 50_000_000, 10, 14, 30
 ABOUT_FLNCLI = re.compile(r"flncli|\b(page|button|tab|bug)s?\b|\bnút\b|\btrang\b|\blỗi\b", re.I)
@@ -102,8 +103,14 @@ def _messages(since):
     return [text for _, text in sorted(out) if ABOUT_FLNCLI.search(text)][-8:]
 
 
+def _family(model):
+    """Names like us.anthropic.claude-haiku-4-5, haiku-4-5 and haiku are one model here. A name it does not know stays as it is."""
+    return next((f for f in PRICE if f in str(model).lower()), str(model))
+
+
 def _cost(j):
-    return j.get("input", 0) + j.get("written", 0) * 1.25 + j.get("cached", 0) / 10 + j.get("output", 0) * 5
+    """In input tokens of the normal model, so that a run of the small model counts less than the same run of a strong one."""
+    return (j.get("input", 0) + j.get("written", 0) * 1.25 + j.get("cached", 0) / 10 + j.get("output", 0) * 5) * PRICE.get(_family(j.get("model")), 1)
 
 
 def _k(n):
@@ -111,7 +118,7 @@ def _k(n):
 
 
 def _tokens():
-    """(signals, numbers) from the token log and the chat files. Cost counts everything as input tokens."""
+    """(signals, numbers) from the token log and the chat files. Cost counts everything as input tokens of the normal model."""
     jobs, today = stats.summary()["jobs"], datetime.date.today()
     day = lambda n: (today - datetime.timedelta(days=n)).isoformat()
     cost = {}
@@ -133,7 +140,7 @@ def _tokens():
         signals.append(("full", f"{full} times in 7 days a chat was full and got summarized"))
     by = {}
     for j in week:
-        row = by.setdefault((j["job"], j["model"]), dict.fromkeys(("cost", "runs", "cached", "chats", "start", "full"), 0))
+        row = by.setdefault((j["job"], _family(j["model"])), dict.fromkeys(("cost", "runs", "cached", "chats", "start", "full"), 0))
         row["cost"] += _cost(j)
         for k in ("runs", "cached", "chats", "start", "full"):
             row[k] += j.get(k, 0)
