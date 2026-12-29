@@ -70,9 +70,11 @@ It runs every minute, so keep it fast and read only. After two minutes without a
              {"at": "last workday 14:00", "title": "Close the timesheet", "how": ["…"]},
              {"at": "mon 09:00", "title": "Plan the week", "to": "assistant", "mode": "morning"},
              {"at": "2030-01-15", "title": "Deadline of the project", "show": true}],
-"days_off": ["2030-01-01", "2030-02-04..2030-02-10"],
+"modules": {"hours": {"days_off": ["2030-01-01", "2030-02-04..2030-02-10"]}},
 "daily": {"done": "Yesterday", "today": "Today", "waiting": "", "line": "- {title}"}
 ```
+
+Holidays belong to the `hours` module, like the working days and hours (`days`, `from`, `to`). They can be set on the page. A `days_off` outside `modules`, from an older setup, still works until the module has its own.
 
 `at`: `daily`, `weekdays`, `mon,thu`, `first workday`, `last workday`, `day 25`, a date, or `thu every 2 weeks from 2030-01-10`, then an optional time. `within` is the number of hours after which it is no longer useful. `note: true` shows the daily note in the task. `show` only lists it under "Coming up". `to: "assistant"` starts that mode. `daily` is the form of the note on the Today page; an empty heading leaves that part out. `group` and `sub` are the forms of a heading (`daily_group`) and of the lines below it, and `"only_written": true` lists only items that have a `daily` line.
 
