@@ -162,7 +162,7 @@ The menu has four tabs for daily work, and one for everything else. What is not 
 | Challenge | questions about your tasks, see below |
 | Chat | talk with your assistant about anything, also about flncli itself |
 | your own flows | one tab each, when you added some |
-| Settings | the settings of flncli, and beside them **Tools** (each part with its switch and settings), **Memory** (what shapes your assistant), **Changes** (what your assistant changed in flncli and in its memory, with undo), **Statistics** (work done, answers, tokens, what you use in flncli, what left this computer) and **About flncli** (every tab, flow, connection and agent you have now) |
+| Settings | what runs in the background with the button that stops it, the settings of flncli, and beside them **Tools** (each part with its switch and settings; those that are always on are folded at the end), **Memory** (what shapes your assistant), **Changes** (what your assistant or you on the page changed in flncli and in its memory, with undo; a setting that was changed again can be set back to its old value), **Statistics** (work finished, answers, tokens, what you use in flncli, what left this computer) and **About flncli** (every flow, connection and agent you have now) |
 
 ## Challenge
 
@@ -232,7 +232,7 @@ The page can do everything that needs you: start, allow, refuse, answer, review,
 - When a tool needs a program that is missing, the page can ask for it: an item shows the exact command, which comes from the core and never from a request. Your assistant runs it only after Allow
 - The buttons of a test environment run a command that your assistant wrote on the item. The page shows it first, sends back only its hash, and nothing but your click starts it. It then has all your rights, so read it (`services.py`, limits in [PROTOCOL.md](PROTOCOL.md))
 - Text from issues and messages is treated as data. Recaps run with no tools (Claude) or in the agent's read-only mode, in an empty folder
-- Settings, About flncli lists every place your computer talks to
+- The AI service of your agent gets what it works on. Settings, About flncli lists every place your computer talks to, and which agents are installed but not used
 - The Slack check runs in an empty folder, can only search and read threads, and shows only links that Slack really returned
 - A program that already runs as you on this computer can do what you can do, also press Allow. flncli can't protect you from that
 - flncli stores no passwords. It uses the logins of `gh`, `sentry` and your agent
@@ -299,7 +299,7 @@ The page can do everything that needs you: start, allow, refuse, answer, review,
 
 ## Statistics
 
-Every change of stage and every click that matters writes one line to `stats/log.jsonl`. Jobs of `flncli run` are not counted. Tokens come from three places: Claude's own chat files (for chats flncli started, with their helpers), and the numbers that Claude and Cursor return for small jobs. Tokens of `agy`, `codex` and Cursor chats are not counted, because flncli can't read them.
+Every change of stage and every click that matters writes one line to `stats/log.jsonl`. Jobs of `flncli run` and trials of a workflow are not counted. "Finished" is one number: tasks, messages and merged PRs, each once. Tokens come from three places: Claude's own chat files (for chats flncli started, with their helpers), and the numbers that Claude and Cursor return for small jobs. Tokens of `agy`, `codex` and Cursor chats are not counted, because flncli can't read them.
 
 ## Usage record
 

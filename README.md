@@ -33,14 +33,15 @@ The icon uses only what the system has: Swift from Xcode's command line tools on
 ## What it does
 
 - **Today**: one thing to do first, what is coming, and a daily note to copy
-- **Finds work**: GitHub, folders, feeds, Slack (with Claude Code), Sentry and your own scripts, checked every minute without a model
+- **Finds work**: GitHub, folders, feeds, Sentry and your own scripts, without a model. Slack and your Google Calendar, read by a small model (with Claude Code)
 - **Takes work through your stages**: you check, you try, the assistant checks strictly, you answer questions about it, it goes out after your yes
 - **Brings things back**: put away for later, no answer, no review, waiting for another PR, calendar routines
 - **Does your routine work**: a list of steps with scripts, a model, your assistant and you, started by the calendar, a new file or news
 - **Checks before others do**: tests, size, old base, open comments, and your own lessons that fit the change
 - **Makes you better**: multiple-choice questions about your own work, checked on this computer, and your weak points
 - **Continues**: a new chat picks up where the last one stopped
-- **Nothing leaves your computer without your yes**, and Statistics shows what did
+- **Nothing is posted or sent to other people without your yes**, and Statistics shows what was. The AI service of your agent reads what it works on
+- **Says what it does in the background**: Settings starts with what is checked, what a model reads, what was sent today, and the button that stops flncli
 
 ## Workflows
 
@@ -71,7 +72,7 @@ Never copy core code into your folder. `flncli check` warns when the core has ch
 
 ## flncli.json
 
-Your agent writes it, with `flncli board change`. `{}` is enough to start. To change something, say it in the chat; Settings, Changes shows it and can undo it.
+Your agent writes it, with `flncli board change`. `{}` is enough to start. To change something, say it in the chat; Settings, Changes shows it, together with what you set on the page, and can undo it.
 
 | Field | Meaning |
 |---|---|

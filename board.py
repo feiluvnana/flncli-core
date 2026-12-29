@@ -165,7 +165,7 @@ def locked(key, by="flncli", act="", folder=None):
         if state.get("turn") != "claude":
             state.pop("told", None)
         if state.get("stage") != was and state.get("kind") not in ("practice", "news", "chat") and not (state.get("fyi") and was in (None, "action")):  # news is nothing the user did
-            stats.log("stage", key=key, was=was, to=state.get("stage"), title=state.get("title", "")[:80], **({"how": state.get("action")} if state.get("stage") == "done" else {}))
+            stats.log("stage", key=key, was=was, to=state.get("stage"), title=state.get("title", "")[:80], **({"how": state.get("action")} if state.get("stage") == "done" else {}), **({"trial": True} if (state.get("run") or {}).get("trial") else {}))
         state["updated"] = now()
         system.save(path, json.dumps(state, ensure_ascii=False, indent=1))
         history.record(before, state, by, act)
@@ -1792,7 +1792,7 @@ def _snapshot(gh, at, leave):
             "flows": [{"id": k, "name": f["name"], "steps": f.get("steps"), "modes": f.get("modes") or []} for k, f in config.flows().items()], "listening": listening or busy, "busy": busy and not listening, "trouble": gh.trouble, "languages": config.setting("languages"), "settings": {k: config.setting(k) for k in config.SETTINGS},
             "agents": agents.installed(), "checks": {**{k: {} for k in gh.sources}, **gh.seen, **({"github": {"at": gh.at, "error": gh.error, "note": ". ".join(gh.data.get("cut") or [])} if gh.error or gh.at else {}} if config.setting("github_on") else {})},
             "modules": loader.listing(), "checklists": config.given("checklists", {}), "coming": routine.coming(), "project": str(config.ROOT), "learned": learned(), "lang": phrases(), "interface": config.setting("interface"), "interfaces": config.interfaces(), "locale": config.setting("interface"), "uses": list(stats.USES) if config.setting("usage_on") else [],
-            "quizzes": [{**{k: v for k, v in c.items() if k != "challenge"}, "group": "done", "archived": True, "tally": stages.tally(c), "recap": recap.get(c["key"])} for c in put_away() is not None and quizzes and ARCHIVED["quizzes"] or []],
+            "reads": bool(config.setting("github_on") or config.setting("slack_on") or config.reader()), "quizzes": [{**{k: v for k, v in c.items() if k != "challenge"}, "group": "done", "archived": True, "tally": stages.tally(c), "recap": recap.get(c["key"])} for c in put_away() is not None and quizzes and ARCHIVED["quizzes"] or []],
             "workflows": runner.listing(gh.rows), "routines": [{"at": x.get("at", ""), "title": x.get("title", "")} for x in config.CFG.get("routines", []) if isinstance(x, dict)], "asked": asked, "missed": missed.view(), "github_at": gh.at, "github_error": gh.error, "health": health.now(gh, bad)}
 
 
@@ -1869,7 +1869,8 @@ def handler(port, links, gh, owner):
             if self.path == "/about" and self.allowed():
                 return self.send(200, json.dumps(about(), ensure_ascii=False))
             if self.path == "/stats" and self.allowed():
-                return self.send(200, json.dumps({**stats.summary(), "merged": gh.data.get("merged_on", [])}, ensure_ascii=False))
+                ours = {r for c in map(load, [*SD.glob("*.json"), *(SD / "archive").glob("*.json")]) if not c.get("skipped") for r in ([c["pr"]] if isinstance(c.get("pr"), str) else c.get("pr") or [])}  # its item counts already
+                return self.send(200, json.dumps({**stats.summary(), "merged": [p for p in gh.data.get("merged_on", []) if p["ref"] not in ours]}, ensure_ascii=False))
             if self.path == "/chats" and self.allowed():
                 return self.send(200, json.dumps(chats.sessions(), ensure_ascii=False))
             if self.path == "/memory" and self.allowed():
@@ -1951,11 +1952,11 @@ def handler(port, links, gh, owner):
                     raise ValueError(OFF)
                 self.did = stats.meant(b, row_of(gh, b.get("key")))
                 if b.get("type") == "settings":
-                    config.save(b["values"])
+                    change.saved([change._where(k)[0] for k in b["values"] if k in config.SETTINGS], lambda: config.save(b["values"]))
                     gh.wake.set()
                     return self.send(200, "{}")
                 if b.get("type") == "module":
-                    loader.save(b["name"], b["values"])
+                    change.saved([["modules", b["name"], k] for k in b["values"]], lambda: loader.save(b["name"], b["values"]))
                     gh.wake.set()
                     return self.send(200, "{}")
                 if b.get("type") == "install":
@@ -2032,7 +2033,7 @@ def handler(port, links, gh, owner):
                     change.refuse(b.get("id"))
                     return self.send(200, "{}")
                 if b.get("type") == "change_undo":
-                    return self.send(200, json.dumps(change.undo([str(b["change"])])))
+                    return self.send(200, json.dumps(change.set_again(str(b["change"])) if b.get("how") == "again" else change.undo([str(b["change"])])))
                 if b.get("type") == "memory_undo":
                     memory.undo(str(b.get("change", "")))
                     return self.send(200, "{}")
@@ -2048,7 +2049,7 @@ def handler(port, links, gh, owner):
                     system.reveal(path)
                     return self.send(200, "{}")
                 if b.get("type") == "learned":
-                    system.save(config.LEARNED, str(b["text"])[:config.LEARNED_MAX].strip() + "\n")
+                    memory.learned(str(b["text"])[:config.LEARNED_MAX].strip() + "\n")
                     return self.send(200, "{}")
                 if b.get("type") == "later":
                     snooze(str(b["key"]), until(b["until"]) if b.get("until") else None)
@@ -2228,7 +2229,9 @@ def talks():
     out = [["This computer only", "the page, at 127.0.0.1, and a look whether the port of a test environment answers"]]
     if config.setting("github_on"):
         out.append(["GitHub", "through gh and your login. Read only"])
-    out += [[n, "the AI service of this agent gets what the chat and its jobs contain"] for n, ok in agents.installed().items() if ok]
+    used = agents_used()
+    out += [[n, "the AI service of this agent gets what the chat and its jobs contain"] for n in used]
+    out += [[n, "installed, not used"] for n, ok in agents.installed().items() if ok and n not in used]
     if config.setting("slack_on") and shutil.which("claude"):
         out.append(["Slack", "through your claude.ai connection. Search only"])
     out += [[urllib.parse.urlsplit(w["rss"]).netloc, "your feed. Read only"] for w in (config.given("watch", []) if loader.has("feeds") else []) if w.get("rss")]
@@ -2238,6 +2241,14 @@ def talks():
     if config.CFG.get("sources") or config.CFG.get("commands"):
         out.append(["Your own scripts", "whatever you wrote in them. flncli cannot check this"])
     return out
+
+
+def agents_used():
+    """The agent from Settings, and every other one that flncli started in the last 30 days."""
+    since = (datetime.date.today() - datetime.timedelta(days=30)).isoformat()
+    ran = {x.get("agent") for x in stats._lines(stats.LOG) if x.get("kind") in ("chat", "tokens") and str(x.get("at"))[:10] >= since}
+    ran |= {"claude"} if any(t[0] == "claude" for rows in loader.data("talks").values() for t in rows) else set()  # Slack and the calendar are read by it
+    return [n for n, ok in agents.installed().items() if ok and (n == config.setting("agent") or n in ran)]
 
 
 def about():
@@ -2257,7 +2268,7 @@ def about():
                       for k, f in config.flows().items()],
             "sources": [{"name": k, "about": (f.__doc__ or "").strip().split("\n")[0]} for k, f in {**watch.from_modules(), **config.sources()}.items()],
             "reader": bool(config.reader()), "talks": talks(), "commands": {k: " ".join(v) for k, v in config.CFG.get("commands", {}).items()},
-            "agents": [{"name": n, "ok": ok, "models": agents.ALL[n]["models"]} for n, ok in agents.installed().items()],
+            "agents": [{"name": n, "used": n in used, "models": agents.ALL[n]["models"]} for used in [agents_used()] for n, ok in agents.installed().items() if ok],
             "routines": [{"at": x.get("at", ""), "title": x.get("title", "")} for x in config.CFG.get("routines", [])], "help": ast.get_docstring(ast.parse(HERE.with_name("flncli.py").read_text()))}
 
 

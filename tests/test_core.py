@@ -1090,6 +1090,26 @@ class Parts(unittest.TestCase):
         stats.log("reopen", key="oops")
         self.assertEqual([r["key"] for r in stats.summary()["record"] if r["key"] in ("weekly", "oops")], ["weekly", "weekly"])
 
+    def test_a_workflow_that_was_only_tried_is_not_counted(self):
+        done = lambda: sum(d.get("finished", 0) + d.get("handled", 0) for d in stats.summary()["days"].values())
+        before = done()
+        for key, more in (("tried-1", {"trial": True}), ("real-1", {})):
+            with board.locked(key) as s:
+                s.update(title=key, stage="action", turn="claude", run={"flow": "x", **more})
+            with board.locked(key) as s:
+                s.update(stage="done", turn="done", action="Finished")
+            (board.SD / f"{key}.json").unlink()
+        self.assertEqual(done(), before + 1)
+        self.assertEqual([r["key"] for r in stats.summary()["record"] if r["key"] in ("tried-1", "real-1")], ["real-1"])
+
+    def test_an_agent_that_is_only_installed_gets_nothing(self):
+        with mock.patch.object(agents, "installed", return_value={"fake": True, "claude": True, "codex": False}), mock.patch.object(stats, "_lines", return_value=[]):
+            told = {t[0]: t[1] for t in board.talks()}
+            self.assertEqual((told["claude"], "codex" in told), ("installed, not used", False))
+            self.assertIn("gets what the chat", told["fake"])
+        with mock.patch.object(agents, "installed", return_value={"fake": True, "claude": True}), mock.patch.object(stats, "_lines", return_value=[{"kind": "tokens", "agent": "claude", "at": board.now()}]):
+            self.assertIn("gets what the chat", {t[0]: t[1] for t in board.talks()}["claude"])
+
     def test_news_read_by_a_dead_chat_is_kept(self):
         gh = board.Github()
         gh.tell([{**ROW, "kind": "note", "ref": "n-1", "title": "Read, then the chat died"}])

@@ -137,9 +137,56 @@ class Pages(unittest.TestCase):
         self.assertNotIn(text, run("sel='W-1';return detail()", ALL, items=[{**item, "stage": "code", "tally": {"total": 0}}]))
 
     def test_about_knows_when_recaps_are_off(self):
-        about = "AB={version:'1',sources:[],talks:[],flows:[],routines:[],agents:[],commands:{},help:''};return aboutPage().match(/<td>Recap<.*?<.tr>/s)[0]"
+        about = "D.reads=true;AB={version:'1',sources:[],talks:[],flows:[],routines:[],agents:[],commands:{},help:''};return aboutPage().match(/<td>Recap<.*?<.tr>/s)[0]"
         self.assertIn(">On<", run(about, ALL))
         self.assertIn(">Off<", run(about, off("recap")))
+
+    def test_a_tool_has_the_same_state_on_every_page(self):
+        code = "AB={version:'1',sources:[],talks:[],flows:[],routines:[],agents:[],commands:{},help:''};D.reads=false;return [aboutPage().match(/<td>Recap<.*?<.tr>/s)[0],modulePage().match(/data-f=\"mod:recap\".*?<.summary>/s)[0],overviewPage()]"
+        for page in run(code, ALL):
+            self.assertIn(">On, nothing to do yet<", page)
+        self.assertIn(">Error<", run("return modulePage().match(/data-f=\"mod:slack\".*?<.summary>/s)[0]", ALL, checks={"slack": {"error": "x"}}))
+
+    def test_the_background_is_in_one_box(self):
+        code = "ST={sent:[{at:new Date().toISOString(),title:'x'},{at:'2020-01-01T10:00:00',title:'old'}]};return overviewPage().split('set:agent')[0]"
+        page = run(code, ALL, checks={"github": {"at": "2030"}, "tickets": {"at": "2030"}}, reads=True)
+        for text in ("What runs in the background", "Every 60 seconds", "Every 3 minutes in your work hours", "Once for each new task", "<b>1</b>", 'class="danger" data-do="stop">Stop flncli<', 'data-do="restart"'):
+            self.assertIn(text, page)
+        self.assertNotIn('data-do="assistant"', page)  # it is on
+        quiet = run("ST={sent:[]};return overviewPage().split('set:agent')[0]", off("slack", "github", "recap"), listening=False)
+        self.assertEqual(quiet.count("Nothing"), 3)
+        self.assertIn('data-do="assistant"', quiet)
+        self.assertNotIn("tokens", quiet)
+
+    def test_tools_that_have_no_switch_are_apart(self):
+        page = run("return modulePage()", ALL)
+        self.assertLess(page.index('data-f="mod:slack"'), page.index('data-f="set:always"'))
+        self.assertLess(page.index('data-f="set:always"'), page.index('data-f="mod:work"'))
+
+    def test_the_numbers_show_only_what_there_is(self):
+        code = """return [{},{finished:1,handled:2,started:0,skipped:0},{skipped:3}].map((n,k)=>{const t=dayKey(new Date());
+          ST={days:{[t]:n},record:[],sent:[],jobs:[],tokens:[],merged:k===1?[{ref:"a/b#1",title:"Fix",day:t}]:[],usage:{on:false,used:[],never:[]}};return statsPage().split("<h3>By day")[0]})"""
+        none, some, skipped = run(code, ALL)
+        self.assertIn("Nothing in this period.", none)
+        self.assertNotIn('class="tile"', none)
+        self.assertEqual(re.findall(r'class="tile"><b>([^<]*)</b><span>([^<]*)<', some), [("4", "Finished")])
+        self.assertEqual(re.findall(r'class="tile"><b>([^<]*)</b><span>([^<]*)<', skipped), [("3", "Skipped")])
+
+    def test_what_the_program_says_itself_is_not_marked_as_somebody_elses(self):
+        """Marked texts are never translated, so a word of the program among them stays English on every page."""
+        lang = board.phrases()
+        words = {k for k, v in lang.items() if v != k and re.search(r"[a-z]{3}", k)}
+        item = {"key": "W-1", "title": "Pay the bill", "from": "You", "stage": "action", "turn": "you", "action": "Pay the bill", "tally": {}, "due": "2030-01-08"}
+        changes = [{"change": "x1", "at": "2030-01-01T10:00:00", "kind": k, "id": "setup", "by": "you", "page": p, "file": "flncli.json", "what": w, "why": "" if p else "You asked for it", "diff": "", "cut": False, "undone": False, "can_undo": True, "why_not": "",
+                    "set": [{"name": "slack.on", "before": False, "after": True, "usual": ["before"]}]} for k, p, w in (("setup", True, "slack.on: False → True"), ("undo", False, "Undid: slack.on: False → True"))]
+        code = f"CHG={json.dumps(changes)};MEM={{groups:[],history:[]}};return ['today','W-1','overview','modules','changes','memory'].map(k=>{{sel=k;return [mod().list(),detail()]}}).flat().join('')"
+        with mock.patch.dict(config.CFG, {"modules": {n: {"on": True} for n in loader.modules()}}):
+            page = run(code, loader.listing(), items=[item], lang=lang)  # the real tools, so also what they say about themselves
+        raw = [html.unescape(t).strip(" :") for t in re.findall(r"<[^>]*\bdata-raw\b[^>]*>([^<]+)<", page)]
+        self.assertIn("Pay the bill", raw)
+        self.assertEqual([t for t in raw if t in words or t + ":" in words], ["English"])  # a language has its own name
+        self.assertIn("<span>You</span>", page)
+        self.assertNotIn("You asked for it", page)  # the program wrote it, and the button said it already
 
     def test_without_the_chat_today_still_adds_and_scans(self):
         flows = [{"id": "work", "name": "Work", "modes": {"mail": "Look at my mail"}}]

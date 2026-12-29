@@ -230,6 +230,64 @@ class Values(Case):
         self.assertEqual((self.text("learned.md"), change.listing()[0]["what"]), ("- Short answers\n", "Remember: Short answers"))
 
 
+class ByPage(Case):
+    """What the user sets on the page is in the same list as what the assistant changed."""
+    def save_page(self, name, **values):
+        change.saved([["modules", name, k] for k in values], lambda: loader.save(name, values))
+
+    def test_an_edit_on_the_page_is_in_the_list_and_can_be_undone(self):
+        self.save_page("hours", to=18)
+        row = change.listing()[0]
+        self.assertEqual((row["by"], row["page"], row["can_undo"], row["set"]), ("you", True, True, [{"name": "hours.to", "before": 20, "after": 18, "usual": ["before"]}]))
+        self.save_page("hours", to=18)
+        self.assertEqual(len(change.listing()), 1)  # nothing changed
+        change.undo([row["change"]])
+        self.assertNotIn("to", self.cfg().get("modules", {}).get("hours", {}))
+
+    def test_a_general_setting_and_a_wrong_one(self):
+        change.saved([["settings", "check_seconds"]], lambda: config.save({"check_seconds": 90}))
+        self.assertEqual(change.listing()[0]["set"][0]["name"], "check_seconds")
+        with self.assertRaises(ValueError):
+            change.saved([["settings", "check_seconds"]], lambda: config.save({"check_seconds": "x"}))
+        self.assertEqual(len(change.listing()), 1)
+        with mock.patch.object(memory, "_add", side_effect=OSError("full")):
+            change.saved([["settings", "check_seconds"]], lambda: config.save({"check_seconds": 120}))
+        self.assertEqual(config.setting("check_seconds"), 120)  # saved, although the list could not be written
+
+    def test_a_blocked_undo_offers_the_old_value(self):
+        first = self.set("hours.to", 19)["change"]
+        self.save_page("hours", to=18)
+        old = next(r for r in change.listing() if r["change"] == first)
+        self.assertEqual((old["can_undo"], old["settable"]), (False, True))
+        self.assertEqual(old["set"], [{"name": "hours.to", "before": 20, "after": 19, "usual": ["before"]}])
+        with self.assertRaises(ValueError):
+            change.undo([first])
+        change.set_again(first)
+        self.assertEqual(loader.setting("hours.to"), 20)
+        rows = {r["change"]: r for r in change.listing()}
+        self.assertEqual((rows[first]["undone"], rows[first]["settable"], change.listing()[0]["by"]), (True, False, "you"))
+        with self.assertRaises(ValueError):
+            change.set_again(first)
+
+    def test_the_command_never_takes_back_what_the_user_set(self):
+        self.set("hours.to", 19)
+        self.save_page("hours", **{"from": 7})
+        change.undo()
+        self.assertEqual((loader.setting("hours.to"), loader.setting("hours.from")), (20, 7))
+        with self.assertRaisesRegex(ValueError, "nothing to undo"):
+            change.undo()
+
+    def test_what_must_be_remembered_is_in_the_list_too(self):
+        memory.learned("Be short.\n")
+        memory.learned("Be short.\n")
+        memory.learned("Be kind.\n")
+        rows = change.listing()
+        self.assertEqual([(r["by"], r["page"], r["can_undo"]) for r in rows][:1], [("you", True, True)])
+        self.assertEqual(len(rows), 2)
+        memory.undo(rows[0]["change"])
+        self.assertEqual(self.text("learned.md"), "Be short.\n")
+
+
 class Files(Case):
     def test_only_files_of_the_setup(self):
         self.put("Flows/real.md", "x")
@@ -598,6 +656,17 @@ class Page(unittest.TestCase):
         hours = next(m for m in self.call("/data")["modules"] if m["name"] == "hours")
         self.assertEqual(next(s["value"] for s in hours["settings"] if s["key"] == "from"), 11)
         self.assertEqual((ping(), board.version()), (before, version))  # so the next `flncli` does not replace the page, and no yes is lost
+
+
+    def test_a_setting_of_the_page_is_listed_and_set_back(self):
+        flncli("change", "hours.to", "19", "--why", "x")
+        first = self.call("/changes")[0]
+        self.call("/act", {"type": "module", "name": "hours", "values": {"to": 18}})
+        mine, old = self.call("/changes")[:2]
+        self.assertEqual((mine["by"], mine["page"], [(s["before"], s["after"]) for s in mine["set"]]), ("you", True, [(19, 18)]))
+        self.assertEqual((old["change"], old["can_undo"], old["settable"]), (first["change"], False, True))
+        self.call("/act", {"type": "change_undo", "change": old["change"], "how": "again"})
+        self.assertEqual([(s["before"], s["after"]) for s in self.call("/changes")[0]["set"]], [(18, old["set"][0]["before"])])
 
 
 def flncli(*args, given=""):

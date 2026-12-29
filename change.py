@@ -14,6 +14,7 @@ page, which shows exactly what will run. `_runs` finds that out by comparing wha
 Files under workflows/ wait only when something of the above runs them: a workflow has its own "Turn on".
 The history is the one of memory.py, in <state_dir>/memory. Text in a file is data only: nothing here runs it.
 """
+import contextlib
 import copy
 import datetime
 import difflib
@@ -26,6 +27,7 @@ import re
 import shutil
 import sys
 import tempfile
+import threading
 import time
 import unicodedata
 import warnings
@@ -681,7 +683,7 @@ def _use(cfg):
 def _commit(raw, cfg0, values, files, cfg, what, why, by, of):
     """Write everything, or nothing. What the check finds afterwards takes it back at once."""
     _use(cfg0)
-    before, change, rows = _problems(cfg0), memory._new_change(), []
+    before, change, rows, old = _problems(cfg0), memory._new_change(), [], {u: _now(cfg0, u) for u in values}
     for n, (f, (a, b)) in enumerate(files.items()):
         if a is not None:
             memory._keep(change, f"{n}.before", a)
@@ -694,9 +696,9 @@ def _commit(raw, cfg0, values, files, cfg, what, why, by, of):
         _use(cfg)
         if bad := [x for x in _problems(cfg) if x not in before]:
             raise ValueError("taken back at once, because the check found: " + "; ".join(bad)[:1000])
-        row = memory._add(change, "setup", {"id": "setup", "by": by, "file": ", ".join([*([config.NAME] if values else []), *files]), "what": what, "why": why, "hash": "",
+        row = memory._add(change, "setup", {"id": "setup", "by": "you" if by == "page" else by, "file": ", ".join([*([config.NAME] if values else []), *files]), "what": what, "why": why, "hash": "",
                           "diff": "\n".join(f"--- {p['name']}\n{p['diff']}" for p in _show(values, files)), "files": rows,
-                          "values": [{"path": list(u), "was": [] if a is NONE else [a], "now": [] if b is NONE else [b]} for u, (a, b) in values.items()], **({"of": of} if of else {})})
+                          "values": _kept(values, old, cfg), **({"of": of} if of else {}), **({"page": True} if by == "page" else {})})
     except BaseException:
         for f, (a, _) in files.items():
             (config.ROOT / f).unlink(missing_ok=True) if a is None else _put(f, a)
@@ -706,6 +708,15 @@ def _commit(raw, cfg0, values, files, cfg, what, why, by, of):
         raise
     system.save(config.STATE / ".changed", change)
     return row
+
+
+def _kept(values, old, cfg):
+    """The values of a change for the history. `before` and `after`: the default that counted while flncli.json said nothing."""
+    out = []
+    for u, (a, b) in values.items():
+        more = {k: v for k, x, v in (("before", a, old[u]), ("after", b, _now(cfg, u))) if x is NONE and v is not NONE}
+        out.append({"path": list(u), "was": [] if a is NONE else [a], "now": [] if b is NONE else [b], **more})
+    return out
 
 
 def _again(values):
@@ -718,7 +729,28 @@ def _locked():
     return system.lock(config.STATE / ".settings.lock")  # the one of the page. Two chats and the user can change something at the same moment
 
 
-def make(ops, why, what="", of=None):
+PAGE = threading.Lock()
+
+
+def saved(paths, save):
+    """Save what the user changed on the page, and write it into the same list, so it is seen there and can be taken back like any other change."""
+    with PAGE:
+        try:
+            cfg0 = _setup()[1]
+        except ValueError:
+            return save()  # it says what is wrong
+        units = [tuple(u) for u in paths if u[0] == "settings" or u[1] in loader.modules() and (u[2] == "on" or u[2] in loader.modules()[u[1]]["settings"])]
+        old = {u: _now(cfg0, u) for u in units}
+        save()
+        cfg = _setup()[1]
+        values = {u: (_raw(cfg0, u), _raw(cfg, u)) for u in units if _now(cfg, u) != old[u]}
+        if values:
+            with contextlib.suppress(OSError), memory._lock():  # the setting is saved, also when the list cannot be written
+                memory._add(memory._new_change(), "setup", {"id": "setup", "by": "you", "file": config.NAME, "what": _said(values, {}, cfg0), "why": "", "hash": "",
+                            "diff": "\n".join(f"--- {p['name']}\n{p['diff']}" for p in _show(values, {})), "files": [], "values": _kept(values, old, cfg), "page": True})
+
+
+def make(ops, why, what="", of=None, by="agent"):
     """Do it now, or keep it for the click of the user. {"change" or "waiting", "what", …}"""
     why, what = " ".join(str(why).split())[:2000], " ".join(str(what).split())[:500]
     _need(why, 'say why, in the words of the user: --why "…"')
@@ -730,7 +762,7 @@ def make(ops, why, what="", of=None):
         what = what or _said(values, files, cfg0)
         if new := _new(cfg0, cfg, files):
             return {"waiting": _wait(ops, what, why, of, values, files, new), "what": what, "runs": list(new)}
-        row = _commit(raw, cfg0, values, files, cfg, what, why, "agent", of)
+        row = _commit(raw, cfg0, values, files, cfg, what, why, by, of)
     return {"change": row["change"], "what": what, "restart": _again(values), "notes": _notes(values), "undid": bool(of)}
 
 
@@ -863,6 +895,31 @@ def _blocked(row, undone, cfg):
         return str(e)[:300]
 
 
+def _shown(row):
+    """The settings of a change with their values before and after, for the page. Empty when a value is more than a line."""
+    out = []
+    for v in row.get("values") or []:
+        u = v["path"]
+        if u[0] not in ("settings", "modules"):
+            return []
+        try:
+            usual = config.DEFAULTS[u[1]] if u[0] == "settings" else loader.modules()[u[1]]["on"] if u[2] == "on" else loader.modules()[u[1]]["settings"][u[2]]["default"]
+        except KeyError:  # that tool is gone
+            return []
+        a, b = (v[k][0] if v[k] else v.get(more, usual) for k, more in (("was", "before"), ("now", "after")))
+        if any(isinstance(x, dict) or isinstance(x, list) and any(isinstance(y, (dict, list)) for y in x) for x in (a, b)):
+            return []
+        out.append({"name": _name(u), "before": a, "after": b, "usual": [k for k, x in (("before", v["was"]), ("after", v["now"])) if not x]})
+    return out
+
+
+def _again_ops(row, why_not, cfg):
+    """The way back for a change that cannot be undone because its settings were changed again: its old values, where they are not there already."""
+    if not why_not.endswith("it was changed again after this") or row["kind"] != "setup" or row.get("files") or not _shown(row):
+        return []
+    return [{"path": v["path"], "value": v["was"][0] if v["was"] else None} for v in row["values"] if _raw(cfg, v["path"]) != (v["was"][0] if v["was"] else NONE)]
+
+
 def listing(limit=100):
     """Everything that was changed in your setup and in the memory, the newest first."""
     rows, out = memory._rows(), []
@@ -874,16 +931,26 @@ def listing(limit=100):
     for r in reversed(rows[-limit:]):
         why_not = _blocked(r, undone, cfg)
         out.append({**{k: v for k, v in r.items() if k not in ("hash", "kept", "values", "files")}, "diff": r["diff"][:20_000], "cut": len(r["diff"]) > 20_000,
-                    "undone": r["change"] in undone, "can_undo": not why_not, "why_not": why_not})
+                    "undone": r["change"] in undone, "can_undo": not why_not, "why_not": why_not, "set": _shown(r) if r["kind"] == "setup" else [], "settable": bool(_again_ops(r, why_not, cfg))})
     return out
 
 
+def set_again(id_):
+    """The click that sets the values from before a change again, although they were changed since."""
+    rows, cfg = memory._rows(), _setup()[1]
+    row = next((r for r in rows if r["change"] == id_), None)
+    ops = row and _again_ops(row, _blocked(row, memory.undone_by(rows), cfg), cfg)
+    _need(ops, "this change cannot be set back any more")
+    return make(ops, "You asked for it", of=[id_], by="page")
+
+
 def undo(ids=()):
-    """Take changes back, the newest first and all in one step. When that would start something, it waits for the click like any other change."""
+    """Take changes back, the newest first and all in one step. When that would start something, it waits for the click like any other change.
+    Without ids it is the last one, but never what the user set on the page: a command is not about that."""
     rows = memory._rows()
     undone, cfg = memory.undone_by(rows), _setup()[1]
     if not ids:
-        last = next((r for r in reversed(rows) if r["change"] not in undone and r["kind"] not in ("no", "undo") and not r.get("of")), None)
+        last = next((r for r in reversed(rows) if r["change"] not in undone and r["kind"] not in ("no", "undo") and not r.get("of") and not r.get("page")), None)
         _need(last, "there is nothing to undo")
         ids = [last["change"]]
     if len(ids) == 1 and (_waiting() / f"{ids[0]}.json").is_file():

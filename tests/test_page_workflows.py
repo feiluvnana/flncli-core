@@ -86,6 +86,16 @@ class Tab(unittest.TestCase):
         html = run("sel=BUILTIN.find(t=>t.id==='workflows').home();return detail()", ALL, workflows=[])
         for part in ("A workflow is something you do again and again", "An example", "Describe what you do again and again"):
             self.assertIn(part, html)
+        self.assertNotIn('data-do="assistant"', html)  # it is on
+        off = run("return flowNew()", ALL, workflows=[], listening=False)
+        self.assertIn("Your assistant writes the steps", off)
+        self.assertIn('data-do="assistant">Open the assistant<', off)
+        self.assertNotIn("An example", run("return flowNew()", ALL, workflows=[flow()]))  # your own ones say it better
+
+    def test_a_finished_run_says_so_once(self):
+        html = draw(item(stage="done", turn="done", action="Finished", state="done"))
+        self.assertIn(">Finished<", html)
+        self.assertNotIn('<span class="sub">Done</span>', html)
 
     def test_the_words_go_to_the_assistant(self):
         new, old = run("return [flowNote('workflows','Sort my mail'),flowNote('wf:report','Later')]", ALL)
