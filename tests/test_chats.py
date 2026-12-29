@@ -91,6 +91,9 @@ class Chats(unittest.TestCase):
         self.assertEqual(chats.sessions()[0]["id"], new)  # the one used last comes first
         self.assertEqual(chats.before(new, n=1), ["you: from the terminal"])
 
+    def test_a_link_is_no_part_of_the_title(self):
+        self.assertEqual([chats._topic([line("01T09:00:00", t)]) for t in ("https://example.com/#a explain this", "https://example.com/a")], ["explain this", "https://example.com/a"])
+
     def test_where_a_message_goes(self):
         now = datetime.datetime.now().astimezone()
         self.chat(line("01T09:00:00", "old"), {"at": now.isoformat(timespec="seconds"), "by": "you", "kind": "note", "text": "now"})

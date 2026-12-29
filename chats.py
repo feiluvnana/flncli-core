@@ -98,6 +98,7 @@ def _topic(lines):
     if not first:
         return ""
     text = str(first["text"]).strip().splitlines()[0]
+    text = re.sub(r"https?://\S+\s*", "", text).strip() or text  # a link says little in a title
     return text if len(text) <= TOPIC else text[:TOPIC - 1].rstrip() + "…"
 
 

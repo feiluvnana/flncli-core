@@ -543,6 +543,9 @@ class Page(unittest.TestCase):
         self.assertEqual(self.call("/chat?../../flncli"), [])
 
     def test_two_chats_at_once_each_get_their_own_answer(self):
+        self.call("/act", {"type": "note", "key": "chat", "text": "Hi"})
+        with board.locked("chat") as s:  # what other tests left there
+            s.update(pending={}, answers=[], turn="others")
         ask = lambda text, chat: self.call("/act", {"type": "note", "key": "chat", "chat": chat, "text": text})["chat"]
         texts = lambda i: [x["text"] for x in self.call(f"/chat?{i}")]
         a, b = ask("Plan my week", "new"), ask("What is a mutex?", "new")
