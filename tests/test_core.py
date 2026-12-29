@@ -304,6 +304,16 @@ class Page(unittest.TestCase):
         self.call("/act", {"type": "reopen", "key": "SK-1"})  # the button on the page does the same
         self.assertEqual([self.item("SK-1").get(k) for k in ("stage", "turn", "action")], ["action", "you", "Decide"])
 
+    def test_skipped_work_does_not_come_back_under_another_name(self):
+        put = lambda key, **c: flncli("board", "put", key, given=json.dumps({"title": "Look at it", "url": "https://github.com/example/shop/pull/71", "stage": "candidate", "turn": "you", "action": "Take it", **c}))
+        put("SN-1")
+        self.call("/act", {"type": "close", "key": "SN-1", "how": "skipped"})
+        with self.assertRaisesRegex(AssertionError, "skipped this as SN-1"):
+            put("SN-2")
+        self.assertFalse((ROOT / "state" / "SN-2.json").exists())
+        put("SN-2", skipped=None)  # the user asked for it
+        self.assertEqual(self.item("SN-2")["group"], "candidate")
+
     def test_a_note_that_was_read_and_forgotten_is_named(self):
         flncli("board", "put", "FG-1", given=json.dumps({"title": "Good to know", "stage": "action", "turn": "you", "action": "Read it", "fyi": True}))
         self.call("/act", {"type": "note", "key": "FG-1", "text": "Is it still true?"})

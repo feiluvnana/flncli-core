@@ -1768,6 +1768,8 @@ def main():
             if isinstance(patch.get("send"), dict) and set(patch["send"]) - {*SEND, "why"}:
                 raise ValueError("nothing saved. send has only do, to, text and why. Only the user can allow it")
             twin = None if (SD / f"{a.args[0]}.json").exists() else same.find({**patch, "key": a.args[0]}, [load(p) for p in SD.glob("*.json")])
+            if twin and groups.group(twin) == "skipped" and "skipped" not in patch:
+                raise ValueError(f'nothing saved. The user skipped this as {twin["key"]}, so it stays away. Only when the user asks for it again, put it there with "skipped": null')
             with locked(a.args[0], "agent") as s:
                 if s.get("stage") == "done" and s.get("action") == "Skipped":
                     s["skipped"] = True  # from before 1.0.1, which had no field for it
