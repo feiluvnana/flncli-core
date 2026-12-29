@@ -39,7 +39,7 @@ flowchart LR
 
 Every `flncli` starts a new chat, because a long one makes every message cost more and forgets more. Nothing is lost: each item has a short note on where it is (`now`), an event counts as read only after it was printed, and `resume` hands both to the next chat. What you want to be remembered always is in `learned.md`; you can edit it in Settings.
 
-**A fresh chat by itself.** With Claude on Mac and Linux, flncli stays the parent of the agent (`session.py`). When the chat has more than 80,000 tokens, no helper runs, no event or Allow waits, the assistant asked you nothing, and you typed nothing for 10 minutes, flncli ends that chat and starts a new one, which goes on from the page. One line in the terminal says so, with the command to open the old one. At most once in 30 minutes. When anything is unclear, for example after `/clear`, the old chat stays. A text that you began to type and left for 10 minutes is lost, and so is a permission mode or model that you chose inside that chat. Settings, Tools, Assistant turns this off or changes the size.
+**A fresh chat by itself.** With Claude on Mac and Linux, flncli stays the parent of the agent (`session.py`). When the chat has more than 80,000 tokens, no helper runs, no event or Allow waits, there is no question in the assistant's last message, and you typed nothing for 10 minutes, flncli ends that chat and starts a new one, which goes on from the page. One line in the terminal says so, with the command to open the old one. At most once in 30 minutes. When anything is unclear, for example after `/clear`, the old chat stays. A text that you began to type and left for 10 minutes is lost, and so is a permission mode or model that you chose inside that chat. Settings, Tools, Assistant turns this off or changes the size.
 
 What was said only in the terminal would be lost with a chat, so the assistant writes it down with `flncli board said`, and `resume` hands that on too. When a chat of Claude was summarized, it gets `flncli board resume --short`: what is open now counts, not what the summary says.
 
@@ -79,20 +79,18 @@ Code comments, test results and buttons travel the same way. Challenge questions
 - News is saved as "seen" only after it is on the page. A crash repeats it instead of losing it
 - A row that is gone is forgotten when its source says that it is closed or settled. So a ticket that is opened again is news again, and its item comes back. Work assigned to you, a failed check or a conflict is also forgotten after three complete reads over 30 minutes without it. A shorter gap or an incomplete read is no news
 - A row that is older than the last check, such as issue 51 that moves into a list of 50, goes on the page quietly and is not called new
+- One bad row, a slow source or a mistake in your script stops nothing else. Settings shows the error, and after three failures the icon does too
+- Failing checks on a PR wake the agent three times. After that it is your turn
+- Each kind of news has a fixed model size (`RULES` in `watch.py`), so no model spends tokens on deciding
+- Approvals, review requests and merges appear on the page without waking the agent
 
-GitHub is one question a minute (cost about 5 of the 5,000 points an hour): your PRs, assigned issues and new comments on them, review requests, places that name you, and PRs you reviewed where the author answered or pushed since. Comments and mentions count for 14 days, bots never, and your own answer ends them. A review request that you skipped comes back when it is asked again. A list that is longer than its page is read on, at most five pages. When something is still missing, the page says so ("30 of 42 assigned issues read").
+GitHub is one question a minute (cost about 5 of the 5,000 points an hour): your PRs, assigned issues and new comments on them, review requests, places that name you, and PRs you reviewed where the author answered or pushed since. Comments and mentions count for 14 days, bots never, and your own answer ends them. A review request that you skipped comes back when it is asked again. A list that is longer than its page is read on, at most five pages. When something is still missing, the page says so ("30 of 42 assigned issues read"). GitHub can be turned off in Settings.
 
 ## Nothing gets lost
 
 Once a day, `missed.py` compares everything that is really open with the page, the archive and the log of what was left out. It uses no model, and trusts none of the memory of the one-minute check. `flncli missed` does it at once and prints a table. What is on no list goes to the page, marked "Found by the daily check": what is assigned to you or names you directly, everything else after the check whether it is worth doing, at most 20 a day. The numbers go into `state/stats/log.jsonl` (kind `missed`), so you can see over time how much was found late.
 
 `state/hunt/left_out.json` holds the newest 200 things that did not become work: time, link and reason, no text. Settings, Tools shows both.
-- One bad row, a slow source or a mistake in your script stops nothing else. Settings shows the error, and after three failures the icon does too
-- Failing checks on a PR wake the agent three times. After that it is your turn
-- Each kind of news has a fixed model size (`RULES` in `watch.py`), so no model spends tokens on deciding
-- Approvals, review requests and merges appear on the page without waking the agent
-
-GitHub can be turned off in Settings. It is one query a minute. It costs about 1 of the 5,000 points GitHub gives you each hour.
 
 ## What comes back by itself
 
@@ -216,6 +214,10 @@ Settings in `flncli.json`:
 - `state/hunt/slack-answers.jsonl` keeps the newest answers of the small model (200 KB), to find out why something was not shown
 - `pickup`: a line about your team and skills, used to judge what you could pick up
 
+## Google Calendar
+
+The tool `calendar` (off until you turn it on) reads through the claude.ai connection of Google Calendar, a few times a day in your work hours, with a tool that can only list. An invitation you have not answered becomes an item, and goes away when you answer it in the calendar. The meetings of today and your next workday are one line under News. It never answers for you.
+
 ## One item for one piece of work
 
 A new signal is matched with the items that exist: by ticket key, by the PR or issue it is mainly about, and by Slack thread. A match updates that item and is kept in its discussion ("Came up again"); no second item appears. A skipped item takes repeats in and stays closed, unless you are named again. A finished one also comes back for a request that is newer than its end; a request to your group then waits as work you could pick up. A link that is only mentioned is not a match, because two tasks can point at the same PR.
@@ -233,7 +235,7 @@ The page can do everything that needs you: start, allow, refuse, answer, review,
 - What remains: a program that runs as you can read the data folder, with the key in it. On Linux another user can see the link for a moment, while the browser starts; if they are faster, your page says that it needs a new link, and then delete `state/.browser-key`. While flncli is stopped, another program can take its port. An open tab notices that: before each request the server must show that it knows the key, else the tab sends nothing and says that it must be opened again. But if you open or reload the address while that program is there, its page can read the key in your browser, and a program that takes the port in the instant between the check and the request can still get it. Then delete `state/.browser-key`
 - Everything shown is escaped, and the page can load nothing from outside
 - Nothing is pushed, posted or merged without your yes: **Allow** on the page, or a yes in the terminal. Allow covers one item and exactly the text you saw. It ends when the text changes, after some hours, or when the page restarts (which waits for it up to a minute, and else asks you again), and no file or command can create one. Nothing else on the page is a yes
-- **The guard** (`guard.py`, on by default, only for Claude): before a command or a connection of a chat that flncli started, a small script looks whether it may send something: `git push`, `gh` commands that write, `curl` and `wget` with data to another computer, and tools of connections whose name says send, post, create, add, update, delete, merge, reply, upload or the like. When the page holds an unused Allow, Claude's normal permission questions go on. Otherwise you are asked in the terminal. It never says yes for you. It also refuses to print the keys of the page, and asks before they are changed. When your assistant wants to turn the guard off with `flncli board change`, that waits for your Apply on the page
+- **The guard** (`guard.py`, on by default, only for Claude): before a command or a connection of a chat that flncli started, a small script looks whether it may send something: `git push`, `gh` commands that write, `curl` and `wget` with data to another computer, `ssh`, `scp`, `rsync`, publishing and deploying with the usual programs, and tools of connections whose name says send, post, create, add, update, delete, merge, reply, upload or the like. When the page holds an unused Allow, Claude's normal permission questions go on. Otherwise you are asked in the terminal. It never says yes for you. It also refuses to print the keys of the page, and asks before they are changed. When your assistant wants to turn the guard off with `flncli board change`, that waits for your Apply on the page
 - The guard is a **seat belt, not a sandbox**. It reads the names of programs. A script, a git alias, another program or a browser gets past it, and it does not check that the command is the one you allowed: any unused Allow lets the normal questions go on. If it cannot read a command, it asks only when that command names one of the programs above
 - Settings can't change paths or commands, so they can't make the computer run something new
 - Your assistant can change everything in your setup when you ask for it. What would run or read something new waits under Settings, Changes until you press **Apply** there: you see the exact difference and the text of every script that would run, and the click counts for exactly that. No command can press it. Which scripts are in use is found by their names, so a script that puts a name together from pieces can take in a file without a click
