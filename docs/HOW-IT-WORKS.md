@@ -177,7 +177,8 @@ The page can do everything that needs you: start, allow, refuse, answer, review,
 - The first time, a browser needs the key that `flncli web` and the icon put in the address. It is kept in a cookie. So other users of the same computer can't read your work, and the data folder is closed to them
 - Everything shown is escaped, and the page can load nothing from outside
 - Nothing is pushed, posted or merged without your yes: **Allow** on the page, or a yes in the terminal. Allow covers one item and exactly the text you saw. It ends when the text changes, after some hours, or when the page restarts, and no file or command can create one. Nothing else on the page is a yes
-- Settings can't change paths or commands, so the page can't make the computer run something new
+- Settings can't change paths or commands, so they can't make the computer run something new
+- The buttons of a test environment run a command that your assistant wrote on the item. The page shows it first, sends back only its hash, and nothing but your click starts it. It then has all your rights, so read it (`services.py`, limits in [PROTOCOL.md](PROTOCOL.md))
 - Text from issues and messages is treated as data. Recaps run with no tools (Claude) or in the agent's read-only mode, in an empty folder
 - Settings, About lists every place your computer talks to
 - The Slack check runs in an empty folder, can only search and read threads, and shows only links that Slack really returned
@@ -202,6 +203,7 @@ The page can do everything that needs you: start, allow, refuse, answer, review,
 | `tidy.py`, `improve.py` | clean up old data, and what flncli could do better |
 | `lang/` | the page in other languages |
 | `recap.py`, `challenge.py`, `stats.py` | what their names say |
+| `services.py` | the test environment: starts and stops the commands of an item after a click |
 | `progress.py` | what runs right now, from real state: sent, being worked on, no news, or the assistant is off |
 | `system.py` | every difference between macOS, Windows and Linux |
 | `menubar.swift`, `tray.ps1` | the icon on macOS and Windows |
