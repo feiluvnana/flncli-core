@@ -173,8 +173,9 @@ The page can do everything that needs you: start, allow, refuse, answer, review,
 
 ## Safety
 
-- The page listens on `127.0.0.1` only. It checks the `Host` header and a random token made at each start, so another website can't use it
-- The first time, a browser needs the key that `flncli web` and the icon put in the address. It is kept in a cookie. So other users of the same computer can't read your work, and the data folder is closed to them
+- The page listens on `127.0.0.1` only. It checks the `Host` header and a key that every request must send as a header, so another website, another user of the computer or another local server can't use it. What it gives without the key is an empty page
+- A browser gets the key once. `flncli web` and the icon open a link with a code that works one time and for five minutes; the page changes the code for the key and keeps it in `localStorage`, which belongs to this port only. It is not a cookie, because a browser sends the cookies of `127.0.0.1` to every port. The key is never in an address or in the arguments of a program. To lock out every browser, delete `state/.browser-key`
+- What remains: a program that runs as you can read the data folder, with the key in it. On Linux another user can see the link for a moment, while the browser starts; if they are faster, your page says that it needs a new link, and then delete `state/.browser-key`. While flncli is stopped, another program can take its port, and a page that you open there can read the key in your browser
 - Everything shown is escaped, and the page can load nothing from outside
 - Nothing is pushed, posted or merged without your yes: **Allow** on the page, or a yes in the terminal. Allow covers one item and exactly the text you saw. It ends when the text changes, after some hours, or when the page restarts, and no file or command can create one. Nothing else on the page is a yes
 - Settings can't change paths or commands, so they can't make the computer run something new

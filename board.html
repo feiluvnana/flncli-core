@@ -155,15 +155,23 @@ main .box>button.stp{width:100%;border:0;border-radius:0;background:none;text-al
 .chips{display:flex;flex-wrap:wrap;gap:6px}.chips button{border-radius:2em;font-weight:400;font-size:12px;padding:3px 12px;color:var(--mute)}
 .ask .fl{align-items:flex-end;margin:16px 0 8px;flex-wrap:nowrap}.ask .fl textarea{flex:1;resize:vertical}
 .fl input:not([type=checkbox]){flex:1;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:5px 12px}.top2 select{background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:5px 10px}
+/* without the key there is nothing to show but this */
+#locked{display:none}body.locked>:not(#locked){display:none!important}body.locked>#locked{display:block;padding:40px;max-width:680px}#locked h1{font-size:24px;font-weight:400}
 </style>
 </head>
 <body>
+<section id="locked"><h1>Open this page from flncli</h1><p>Use the flncli icon, or run this in a terminal:</p><pre class="code">flncli web</pre><p class="sub">Each browser needs this once. A link works one time and for five minutes, so that nobody else on this computer can read your work.</p></section>
 <header class="top"><h1><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.25 12a.75.75 0 0 1-.22.53l-2.75 2.75a.75.75 0 0 1-1.06-1.06L7.44 12 5.22 9.78a.75.75 0 1 1 1.06-1.06l2.75 2.75c.141.14.22.331.22.53Zm2 2a.75.75 0 0 0 0 1.5h5a.75.75 0 0 0 0-1.5h-5ZM0 4.75C0 3.784.784 3 1.75 3h20.5c.966 0 1.75.784 1.75 1.75v14.5A1.75 1.75 0 0 1 22.25 21H1.75A1.75 1.75 0 0 1 0 19.25Zm1.75-.25a.25.25 0 0 0-.25.25v14.5c0 .138.112.25.25.25h20.5a.25.25 0 0 0 .25-.25V4.75a.25.25 0 0 0-.25-.25Z"/></svg><span data-raw>flncli</span></h1><p class="stamp" id="ear"></p><p class="stamp" id="stamp" role="status"></p><div class="find"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10.68 11.74a6 6 0 0 1-7.922-8.982 6 6 0 0 1 8.982 7.922l3.04 3.04a.749.749 0 0 1-.326 1.275.749.749 0 0 1-.734-.215ZM11.5 7a4.499 4.499 0 1 0-8.997 0A4.499 4.499 0 0 0 11.5 7Z"/></svg><input id="find" type="search" aria-label="Filter" placeholder="Filter by title or number"></div></header>
 <div id="mods" role="navigation" aria-label="Pages"></div>
 <div id="tip" role="status"></div><div id="toast" role="status" aria-live="polite"></div>
 <div class="app"><nav aria-label="Work list" id="list"></nav><main id="main"></main></div>
 <script>
-const TOKEN="__TOKEN__",$=id=>document.getElementById(id);
+const START="__START__",$=id=>document.getElementById(id);
+// The key of this browser, sent with every request. localStorage belongs to this port only; a cookie would go to every other server on this computer
+let TOKEN="",ticket=new URLSearchParams(location.search||"").get("k");if(ticket!==null)history.replaceState(null,"",location.pathname+location.hash);
+const stored=()=>{try{return localStorage.getItem("flncli-key")||""}catch(e){return""}},lock=on=>document.body.classList[on?"add":"remove"]("locked");
+const enter=async()=>{const c=ticket;ticket=null;if(c)try{const r=await fetch("/enter",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({code:c})});
+  if(r.ok){TOKEN=(await r.json()).key;try{localStorage.setItem("flncli-key",TOKEN)}catch(e){}return}}catch(e){ticket=c;throw e}TOKEN=stored()};
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const link=(u,t)=>/^https?:\/\//.test(u||"")?`<a href="${esc(u)}" target="_blank" rel="noopener">${t===u?esc(t):inline1(t)}</a>`:inline(t);
 /* The icons are Octicons, https://github.com/primer/octicons
@@ -592,7 +600,10 @@ const localise=root=>{if(!D||!Object.keys(D.lang).length)return;
  while(w.nextNode()){const v=say1(w.currentNode.data);if(v!==w.currentNode.data)w.currentNode.data=v}
  for(const e of root.querySelectorAll("[placeholder],[title],[aria-label]"))for(const a of["placeholder","title","aria-label"]){const t=e.getAttribute(a),v=t&&say1(t);if(v&&v!==t)e.setAttribute(a,v)}};
 new MutationObserver((_,o)=>{o.disconnect();localise(document.body);o.observe(document.body,{childList:true,subtree:true})}).observe(document.body,{childList:true,subtree:true});
-const load=async()=>{try{const r=await fetch("/data",{headers:{"X-Board-Token":TOKEN}});if(r.status===403)return location.reload();D=await r.json();document.body.classList.remove("down");
+const load=async()=>{try{if(ticket||!TOKEN)await enter();if(!TOKEN)return lock(true);const r=await fetch("/data",{headers:{"X-Board-Token":TOKEN}});
+  if(r.status===403){const k=stored();if(!k||k===TOKEN)return lock(true);TOKEN=k;return load()} // another tab may have a newer key
+  const d=await r.json();lock(false);if(d.start&&d.start!==START)return location.reload(); // flncli restarted, so this page may be an old one
+  D=d;document.body.classList.remove("down");
   if(!sel)sel="today";draw();pull();pullTalk()}
   catch(e){document.body.classList.add("down");if(!D)$("main").innerHTML="";$("stamp").textContent="flncli is not running. Double-click the flncli launcher to start it"}};
 // which page is open, by kind only

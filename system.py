@@ -89,7 +89,11 @@ def become(args):
 
 
 def browser(url):
-    subprocess.run(["open", url], check=False) if MAC else webbrowser.open(url)
+    """On a Mac the address goes in as text, because everybody on the computer can see the arguments of a program."""
+    if not MAC:
+        webbrowser.open(url)
+    elif subprocess.run(["osascript", "-"], input='open location "{}"'.format(url.replace("\\", "%5C").replace('"', "%22")), capture_output=True, text=True).returncode:
+        print("The browser did not open. Use the flncli icon, or run: flncli web --no-open")
 
 
 def reveal(path):

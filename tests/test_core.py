@@ -54,8 +54,7 @@ class Page(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.url = f"http://127.0.0.1:{board.start(int(os.environ.get("FLNCLI_TEST_PORT", 8790)))}"
-        cls.open = urllib.request.build_opener(urllib.request.HTTPCookieProcessor())  # like a browser: the key becomes a cookie
-        cls.token = cls.open.open(board.address(int(cls.url.rsplit(":", 1)[1]))).read().decode().split('TOKEN="')[1].split('"')[0]
+        cls.token = board.page_key()  # how a browser gets it: test_enter.py
 
     @classmethod
     def tearDownClass(cls):
@@ -107,9 +106,7 @@ class Page(unittest.TestCase):
             with self.assertRaises(urllib.error.HTTPError) as e:
                 self.call("/data", **more)
             self.assertEqual(e.exception.code, 403)
-        with self.assertRaises(urllib.error.HTTPError) as e:  # another user of this computer has no key
-            urllib.request.urlopen(self.url)
-        self.assertNotIn(self.token, e.exception.read().decode())
+        self.assertNotIn(self.token, urllib.request.urlopen(self.url).read().decode())  # another user of this computer has no key
 
     def item(self, key):
         return next(i for i in self.call("/data")["items"] if i["key"] == key)
@@ -346,12 +343,12 @@ class Page(unittest.TestCase):
 
     def test_two_starts_give_one_page(self):
         ps = [subprocess.Popen([*system.PYTHON, str(CORE / "board.py"), "start"], stdout=subprocess.PIPE, text=True) for _ in range(3)]
-        self.assertEqual(len({p.communicate(timeout=60)[0] for p in ps}), 1)
+        self.assertEqual(len({p.communicate(timeout=60)[0].partition("?")[0] for p in ps}), 1)  # each link has its own code
 
     def click(self, body, origin=None):
-        """As the page itself does it: with its cookie and its own address."""
+        """As the page itself does it: with its key and its own address."""
         r = urllib.request.Request(self.url + "/act", json.dumps(body).encode(), {"X-Board-Token": self.token, "Origin": origin or self.url})
-        return json.loads(self.open.open(r, timeout=20).read())
+        return json.loads(urllib.request.urlopen(r, timeout=20).read())
 
     def test_open_questions_never_block_a_task(self):
         q = {"choices": ["Yes", "No"], "right": "Yes", "why": "It is so", "remember": "So it is"}
@@ -444,7 +441,7 @@ class Page(unittest.TestCase):
         self.assertEqual(self.item("W-1")["title"], "Fix")
 
     def test_the_page_speaks_the_chosen_language(self):
-        self.assertIn("<title>flncli</title>", self.open.open(self.url).read().decode())
+        self.assertIn("<title>flncli</title>", urllib.request.urlopen(self.url).read().decode())
         self.assertEqual(self.call("/data")["lang"].get("Settings"), "Cài đặt")
 
     def test_your_own_words_win_and_a_broken_file_is_ignored(self):
@@ -769,11 +766,11 @@ class Parts(unittest.TestCase):
         system.save(board.REMINDED, json.dumps({"me/p#1": board.now()}))
         self.assertEqual((see()["turn"], see().get("nudge")), ("others", None))
         system.save(board.REMINDED, "{}")
-        page = board.Server(("127.0.0.1", 0), board.handler(0, "k", gh, "v"))
+        page = board.Server(("127.0.0.1", 0), board.handler(0, board.Links(), gh, "v"))
         port = page.server_address[1]
-        page.RequestHandlerClass = board.handler(port, "k", gh, "v")
+        page.RequestHandlerClass = board.handler(port, board.Links(), gh, "v")
         threading.Thread(target=page.serve_forever, daemon=True).start()
-        urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{port}/act", b'{"type": "nudge", "key": "me/p#1", "how": "skipped"}', {"X-Board-Token": "k"}), timeout=20).close()
+        urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{port}/act", b'{"type": "nudge", "key": "me/p#1", "how": "skipped"}', {"X-Board-Token": board.page_key()}), timeout=20).close()
         page.shutdown(), page.server_close()
         self.assertEqual((see()["turn"], see()["stage"], see().get("nudge")), ("others", "ready", None))  # a skipped reminder leaves the PR open
         pr.update(turn="you", action="Approved. Merge it", decision="APPROVED")
