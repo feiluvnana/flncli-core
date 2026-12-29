@@ -52,7 +52,7 @@ def git(*args):
 class Page(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.url = f"http://127.0.0.1:{board.start(8790)}"
+        cls.url = f"http://127.0.0.1:{board.start(int(os.environ.get("FLNCLI_TEST_PORT", 8790)))}"
         cls.open = urllib.request.build_opener(urllib.request.HTTPCookieProcessor())  # like a browser: the key becomes a cookie
         cls.token = cls.open.open(board.address(int(cls.url.rsplit(":", 1)[1]))).read().decode().split('TOKEN="')[1].split('"')[0]
 
@@ -291,6 +291,8 @@ class Page(unittest.TestCase):
         self.assertTrue(self.item("W-4")["sent"])
 
     def test_the_newest_chat_listens(self):
+        while json.loads(flncli("board", "wait", "--seconds", "1")):  # what other tests left unread
+            pass
         old = subprocess.Popen([*system.PYTHON, str(CORE / "board.py"), "wait", "--seconds", "30"], stdout=subprocess.PIPE, text=True)
         time.sleep(0.7)
         flncli("board", "wait", "--seconds", "1")
