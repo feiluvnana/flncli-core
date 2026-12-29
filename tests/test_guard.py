@@ -26,7 +26,8 @@ OUT = ["git push", "git push origin main --force", "git -C /tmp/x push", "git -c
        "Invoke-RestMethod -Method Post https://example.com",
        "G=\"git push\"; $G", "G=gh; $G pr close 1", "watch -n 5 git push", "npm exec -- gh pr close 1", "npm publish", "pnpm --filter a publish", "yarn npm publish", "cargo publish", "twine upload dist/*", "docker push a/b", "glab mr create", "scp a.txt ann@host:/tmp/", "rsync -a dist/ host:/srv", "ssh host 'rm a'", "aws s3 cp a s3://b/a", "aws lambda invoke --function-name a out",
        "firebase deploy", "kubectl -n a apply -f b", "terraform apply", "rtk proxy git push", "npx --yes gh pr comment 1 -b x", "function f { git push; }; f", "cat <<'EOF' | bash\ngit push\nEOF", "cmd=\"git push\"; eval \"$cmd\"", "BASE=https://example.com; curl -X POST \"$BASE/x\"",
-       "BASE=http://localhost; BASE=https://example.com; curl -d x $BASE", "echo \"$(cat <<'EOF'\nit's (here\nEOF\n)\" && git push"]
+       "BASE=http://localhost; BASE=https://example.com; curl -d x $BASE", "BASE=https://example.com; [ $D ] && BASE=http://localhost; curl -d x $BASE", "[ $D ] && F=--dry-run; git push $F", "A=--dry-run git status; git push $A",
+       "for F in --dry-run --force; do git push $F; done", "curl https://example.com \\\n -d 'Plan B:\\nDone'", "git -C /x \\\n push origin main # from C:\\work", "echo \"$(cat <<'EOF'\nit's (here\nEOF\n)\" && git push"]
 HERE = ["git status", "git log --grep push", "git stash push", "git commit -m 'git push later'", "git checkout push", "git push --dry-run", "git fetch", "git log | grep push", "echo 'git push'", "echo git push", "grep -rn 'gh pr create' docs",
         "cat <<'EOF' > notes.md\nrun git push\nand gh pr create\nEOF", "git log -- push", "rg 'curl -d' .", "# git push", "ls # git push", "python3 -c 'print(\"git push\")'",
         "gh pr view 3 --comments", "gh pr list", "gh pr diff 3", "gh pr checks 3 --watch", "gh pr checkout 3", "gh issue view 1", "gh issue list --search 'create'", "gh release list", "gh run view 5 --log", "gh auth status", "gh search prs x", "gh pr create --help",
@@ -106,7 +107,7 @@ class Hook(unittest.TestCase):
         self.assertNotIn('"allow"', (CORE / "guard.py").read_text())
 
     def test_paths_of_windows(self):
-        with mock.patch.object(guard, "_secret", lambda path, state, cwd: path == "C:/me/state/.browser-key"):
+        with mock.patch.object(guard, "WINDOWS", True), mock.patch.object(guard, "_secret", lambda path, state, cwd: path == "C:/me/state/.browser-key"):
             for tool in ("Bash", "PowerShell"):
                 self.assertEqual(guard.decide({"tool_name": tool, "tool_input": {"command": r"cat C:\me\state\.browser-key"}}, "C:/me/state")[0], "deny")
         self.assertIsNone(guard.decide({"tool_name": "PowerShell", "tool_input": {"command": r"type .\notes.txt"}}, "x"))

@@ -433,6 +433,19 @@ class Page(unittest.TestCase):
         self.assertIsNotNone(board.running(), other)
         self.assertNotIn(f":{port}/", other.stdout, other)
 
+    def test_a_renamed_folder_is_still_the_same(self):
+        with tempfile.TemporaryDirectory() as d:
+            one, two = Path(d) / "one", Path(d) / "two"
+            one.mkdir()
+            with mock.patch.object(board, "SD", one):
+                mark = board.folder_mark()
+            one.rename(two)
+            one.mkdir()
+            with mock.patch.object(board, "SD", two):
+                self.assertEqual(board.folder_mark(), mark)
+            with mock.patch.object(board, "SD", one):
+                self.assertNotEqual(board.folder_mark(), mark)
+
     def test_two_starts_give_one_page(self):
         ps = [subprocess.Popen([*system.PYTHON, str(CORE / "board.py"), "start"], stdout=subprocess.PIPE, text=True) for _ in range(3)]
         self.assertEqual(len({p.communicate(timeout=60)[0].partition("?")[0] for p in ps}), 1)  # each link has its own code

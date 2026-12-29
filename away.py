@@ -76,7 +76,7 @@ def start():
     last = old.get("here") or old.get("at")
     if not _when(last) or not routine.workday(now.date(), routine.off()) or d.get("from") == last or not gap(_day(last), now.date()):
         return
-    _save({"from": last, "to": now.isoformat(timespec="seconds"), "rows": [x for x in d.get("rows", []) if _when(x["at"]) >= _when(last)]})
+    _save({"from": last, "to": now.isoformat(timespec="seconds"), "slack": system.stored(slack.FILE).get("at"), "rows": [x for x in d.get("rows", []) if _when(x["at"]) >= _when(last)]})
     slack.due["at"] = max(slack.due["at"], now.timestamp() - config.setting("slack_minutes") * 60 + 60)  # it takes minutes, so everything else is on the page first
 
 
@@ -95,7 +95,7 @@ def current():
 def during(at, d=None):
     """Was this moment, in seconds, in the absence that still counts?"""
     d = current() if d is None else d
-    return bool(d) and _when(d["from"]) <= at < _when(d["to"])
+    return bool(d) and min(_when(d["from"]), d.get("slack") or at) <= at < _when(d["to"])  # the last check of a day comes hours after Slack was read, which is only done at work
 
 
 def days():
@@ -230,11 +230,12 @@ def view(items, asked=()):
     at = system.stored(slack.FILE).get("at") if config.setting("slack_on") else None
     reading = datetime.datetime.fromtimestamp(at).astimezone().isoformat(timespec="minutes") if isinstance(at, (int, float)) and at < _when(d["to"]) else ""
     news = _news(d, items)
-    if d.get("seen") and not news:
+    work = [] if d.get("seen") and not d.get("owed") else _work(d, items) if not d.get("seen") else _work({**d, "rows": []}, []) if "github" in d else []
+    if d.get("seen") and not news and not work:
         return None
     new = [] if d.get("seen") else [*(c["key"] for c in items if c.get("group") == "you" and c.get("from") != "Routine" and _came(c, d)),
                                     *(f"ask:{p['ref']}" for p in asked if not p.get("later") and during(_when(p.get("asked_at") or p.get("since")), d))]
-    return {"from": str(_day(d["from"]) + ONE), "to": str(_day(d["to"]) - ONE), "reading": reading, "new": new, "work": [] if d.get("seen") else _work(d, items), "news": news}
+    return {"from": str(_day(d["from"]) + ONE), "to": str(_day(d["to"]) - ONE), "reading": reading, "new": new, "work": work, "news": news}
 
 
 def seen(keys):
@@ -244,7 +245,7 @@ def seen(keys):
     for key in [k for k in keys if board.KEY_RE.match(k) and (c := board.load(config.STATE / f"{k}.json")).get("fyi") and c.get("stage") != "done"]:
         board.finish(key, "Seen")
     if d:
-        _save({**d, "seen": _now().isoformat(timespec="seconds")})
+        _save({**d, "seen": _now().isoformat(timespec="seconds"), "owed": "github" not in d})  # what GitHub says later is shown once more
 
 
 def lines(v, most=12):

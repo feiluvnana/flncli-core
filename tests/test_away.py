@@ -45,7 +45,7 @@ class Case(unittest.TestCase):
                                     (stats, "LOG", self.dir / "log.jsonl"), (watch, "ROWS", self.dir / "hunt" / "rows.json"), (watch, "FILE", self.dir / "hunt" / "watch.json"), (board, "ARCHIVED", {"at": None, "items": []}),
                                     (board, "now", now), (away, "_now", lambda: clock.clock), (tidy, "_now", lambda: clock.clock), (slack.time, "time", lambda: clock.clock.timestamp()),
                                     (config, "CFG", {**config.CFG, "modules": {"hours": {"days_off": self.off}, "slack": {"on": True}, "recap": {"on": False}, "improve": {"on": False}}}),
-                                    (slack, "due", {"at": 0.0}), (slack, "note", ""), (loader, "HOURS", None)):
+                                    (slack, "due", {"at": 0.0}), (slack, "note", ""), (loader, "HOURS", None), (loader.shutil, "which", lambda name: f"/bin/{name}")):
             p = mock.patch.object(target, name, value, create=name == "HOURS")
             p.start()
             self.addCleanup(p.stop)
@@ -217,6 +217,30 @@ class Leave(Case):
         self.round("2027-01-05T00:05")
         v = self.round("2027-01-05T09:02")
         self.assertEqual(([x["did"][0]["what"] for x in v["work"]], self.news(v)[0][1][0], v["to"]), (["Assigned to you"], "of 2026-12-31", "2027-01-04"))
+
+    def test_the_evening_before_the_leave_counts(self):
+        """Slack is read at work only, the other checks go on until the computer is off."""
+        self.round("2026-12-29T17:50")
+        self.write("2026-12-29T19:30", "news the key changes on Monday", "C2")
+        self.write("2026-12-29T20:20", "news the server moves", "C2")
+        with mock.patch.object(loader, "working", lambda when=None: False):
+            self.round("2026-12-29T23:50")
+            self.round("2026-12-30T07:30")
+        self.round(BACK)
+        v = self.round()
+        self.assertEqual(sorted(x["title"] for g in v["news"] for x in g["rows"]), ["the key changes on Monday", "the server moves"])
+        self.assertEqual(v["from"], "2026-12-30")
+
+    def test_what_github_says_after_seen_is_shown_once(self):
+        d = {"from": LAST + ":00+09:00", "to": BACK + ":00+09:00"}
+        self.clock = AT(BACK)
+        away._save(d)
+        away.seen([])
+        self.assertIsNone(away.view([]))
+        away._save({**away._load(), "github": [{"ref": "a/b#1", "title": "b #1", "url": "https://github.com/a/b/pull/1", "did": [{"what": "Changes requested", "by": ["Di"], "n": 1}]}]})
+        self.assertEqual([x["title"] for x in away.view([])["work"]], ["b #1"])
+        away.seen([])
+        self.assertIsNone(away.view([]))
 
     def test_a_week_with_1500_messages_is_read_the_same_morning(self):
         self.round(LAST)

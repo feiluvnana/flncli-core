@@ -154,7 +154,7 @@ class Pages(unittest.TestCase):
             self.assertIn(text, page)
         self.assertNotIn('data-do="assistant"', page)  # it is on
         quiet = run("ST={sent:[]};return overviewPage().split('set:agent')[0]", off("slack", "github", "recap"), listening=False)
-        self.assertEqual(quiet.count("Nothing"), 3)
+        self.assertEqual(quiet.count("Nothing"), 2)
         self.assertIn('data-do="assistant"', quiet)
         self.assertNotIn("tokens", quiet)
 

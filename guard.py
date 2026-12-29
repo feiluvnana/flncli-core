@@ -81,6 +81,9 @@ def _end(s, i, close):
     raise ValueError("a bracket is not closed")
 
 
+WINDOWS = os.name == "nt"
+
+
 def commands(s, deep=0):
     """The simple commands of a shell text: [(words, files it writes, text it gets on standard input)], also those inside $( ), ` ` and ( )."""
     if deep > 8:
@@ -317,14 +320,15 @@ def outgoing(text, cwd="", deep=0):
     if deep > 5:
         raise ValueError("too deep")
     said, known = [], {}
-    fill = lambda w: re.sub(r"\$(?:\{(\w+)\}|(\w+))", lambda m: known.get(m[1] or m[2], m[0]), w) if known else w
+    fill = lambda w: re.sub(r"\$(?:\{(\w+)\}|(\w+))", lambda m: known.get(m[1] or m[2]) or m[0], w) if known else w
     for words, _, fed in commands(text):
         before, said = said, []
         words = [*(fill(words[0]).split() or [""] if words and words[0].startswith("$") else map(fill, words[:1])), *map(fill, words[1:])]
-        for w in words[1:] if words[:1] in (["export"], ["local"], ["declare"], ["readonly"]) else words:
-            if not (m := re.fullmatch(r"(?s)([A-Za-z_]\w*)=(.*)", w)):
-                break
-            known[m[1]] = m[2]
+        sets = [re.fullmatch(r"(?s)([A-Za-z_]\w*)=(.*)", w) for w in (words[1:] if words[:1] in (["export"], ["local"], ["declare"], ["readonly"]) else words)]
+        for m in sets if all(sets) else ():  # not `A=x program`: that is for the program alone
+            known[m[1]] = m[2] if known.get(m[1], m[2]) == m[2] and not m[2].startswith("-") else ""  # set twice, or an option that may be set only sometimes: then nobody knows
+        if words[:1] in (["for"], ["read"]):
+            known.update(dict.fromkeys(words[1:2] if words[0] == "for" else words[1:], ""))
         words = _bare(words)
         if not words:
             continue
@@ -444,8 +448,10 @@ def decide(d, state):
         what = f"{name} ({word})" if word else ""
     elif name in ("Bash", "PowerShell", "Monitor"):
         text = str(given.get("command") or "")
-        if name == "PowerShell" or re.search(r"\b[A-Za-z]:\\[\w.]", text):  # C:\Users: there a backslash is a part of the path, not a sign for the next letter
+        if name == "PowerShell":  # there a backslash is a part of the path, not a sign for the next letter
             text = text.replace("\\", "/")
+        elif WINDOWS and re.search(r"\b[A-Za-z]:\\[\w.]", text):  # C:\Users in Bash. One at the end of a line or before a quote is still a sign
+            text = re.sub(r"\\(?=[\w.])", "/", text)
         try:
             if (how := keys(text, state, cwd)) == "show":
                 return "deny", "This prints a key of flncli. Nobody but the page needs it."

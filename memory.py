@@ -144,7 +144,7 @@ def describe(group, path, text):
     front, body = _front(text)
     lines = [x.strip() for x in re.sub(r"<!--.*?-->", "", body, flags=re.S).splitlines() if x.strip()]
     heading = next((x.lstrip("# ") for x in lines if x.startswith("# ")), "")
-    title = _field(front, "name") or heading or (path.parent.name if path.name == "SKILL.md" else path.stem)
+    title = "What it learned" if path == config.LEARNED else _field(front, "name") or heading or (path.parent.name if path.name == "SKILL.md" else path.stem)
     about = _field(front, "description")
     if not about:
         plain = [x for x in lines if not x.startswith(("#", "|", "```", "when:", "---"))]

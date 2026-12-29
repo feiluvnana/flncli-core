@@ -239,6 +239,7 @@ class ByPage(Case):
         self.save_page("hours", to=18)
         row = change.listing()[0]
         self.assertEqual((row["by"], row["page"], row["can_undo"], row["set"]), ("you", True, True, [{"name": "hours.to", "before": 20, "after": 18, "usual": ["before"]}]))
+        self.assertEqual(row["what"], "hours.to: 20 → 18")
         self.save_page("hours", to=18)
         self.assertEqual(len(change.listing()), 1)  # nothing changed
         change.undo([row["change"]])

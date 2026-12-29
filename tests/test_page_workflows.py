@@ -100,8 +100,8 @@ class Tab(unittest.TestCase):
     def test_the_words_go_to_the_assistant(self):
         new, old = run("return [flowNote('workflows','Sort my mail'),flowNote('wf:report','Later')]", ALL)
         self.assertEqual((new["type"], new["key"], new["chat"]), ("note", "chat", "new"))
-        self.assertIn("docs/WORKFLOWS.md", new["text"])
-        self.assertTrue(new["text"].endswith("\nSort my mail") and "report" in old["text"])
+        self.assertTrue(new["text"].startswith("Sort my mail\n") and "workflow" in new["text"])  # the first line is the name of the chat
+        self.assertTrue(old["text"].endswith("\nLater") and "report" in old["text"])
 
 
 @unittest.skipUnless(shutil.which("node"), "needs node")

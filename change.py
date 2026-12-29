@@ -626,11 +626,11 @@ def _show(values, files):
     return [{"name": _name(u), "diff": _lines(say(a), say(b))} for u, (a, b) in values.items()] + [{"name": f, "diff": _lines(_plain(a), _plain(b))} for f, (a, b) in files.items()]
 
 
-def _said(values, files, cfg0):
-    """One line in plain words, for when nobody wrote a better one."""
+def _said(values, files, cfg0, old=None):
+    """One line in plain words, for when nobody wrote a better one. `old`: what counted before, when it is saved already."""
     cut, out = lambda x: x if len(x) < 60 else x[:57] + "…", []
     for u, (a, b) in values.items():
-        name, a = _name(u), _now(cfg0, u) if a is NONE and u[0] in ("settings", "modules") else a
+        name, a = _name(u), (old[u] if old else _now(cfg0, u)) if a is NONE and u[0] in ("settings", "modules") else a
         if b is NONE:
             out.append(f"{name}: taken out")
         elif isinstance(b, (list, dict)):
@@ -748,7 +748,7 @@ def saved(paths, save):
         values = {u: (_raw(cfg0, u), _raw(cfg, u)) for u in units if _now(cfg, u) != old[u]}
         if values:
             with contextlib.suppress(OSError), memory._lock():  # the setting is saved, also when the list cannot be written
-                memory._add(memory._new_change(), "setup", {"id": "setup", "by": "you", "file": config.NAME, "what": _said(values, {}, cfg0), "why": "", "hash": "",
+                memory._add(memory._new_change(), "setup", {"id": "setup", "by": "you", "file": config.NAME, "what": _said(values, {}, cfg0, old), "why": "", "hash": "",
                             "diff": "\n".join(f"--- {p['name']}\n{p['diff']}" for p in _show(values, {})), "files": [], "values": _kept(values, old, cfg), "page": True})
 
 

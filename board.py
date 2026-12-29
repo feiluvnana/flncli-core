@@ -794,7 +794,7 @@ class Github:
             self.since = {k: self.since.get(k) or now() for k in list(self.fails)}
             self.trouble = ", ".join(sorted(k for k, n in self.fails.items() if n >= 3))
             self.ready, self.idle = True, True
-            self.wake.wait(5 if slack.due.get("more") else config.setting("check_seconds"))  # no model is used, so this costs nothing. When much was written, Slack is read on
+            self.wake.wait(5 if slack.due.get("more") and "slack" in self.sources else config.setting("check_seconds"))  # no model is used, so this costs nothing. When much was written, Slack is read on
             self.wake.clear()
 
     RESCUES = 5  # how often a check that does not work is started again
@@ -1925,7 +1925,7 @@ def handler(port, links, gh, owner):
             if self.path == "/about" and self.allowed():
                 return self.send(200, json.dumps(about(), ensure_ascii=False))
             if self.path == "/stats" and self.allowed():
-                ours = {r for c in map(load, [*SD.glob("*.json"), *(SD / "archive").glob("*.json")]) if not c.get("skipped") for r in ([c["pr"]] if isinstance(c.get("pr"), str) else c.get("pr") or [])}  # its item counts already
+                ours = {r for c in map(load, [*SD.glob("*.json"), *(SD / "archive").glob("*.json")]) if not c.get("skipped") for r in same.mains(c)}  # its item counts already
                 return self.send(200, json.dumps({**stats.summary(), "merged": [p for p in gh.data.get("merged_on", []) if p["ref"] not in ours]}, ensure_ascii=False))
             if self.path == "/chats" and self.allowed():
                 return self.send(200, json.dumps(chats.sessions(), ensure_ascii=False))
@@ -2401,7 +2401,8 @@ FOLDER = "X-Flncli-Folder"
 
 
 def folder_mark():
-    return hashlib.sha256(str(SD.resolve()).encode()).hexdigest()[:16]
+    at = SD.stat()  # a renamed folder is still the same one, a copy is not
+    return hashlib.sha256(f"{at.st_dev}:{at.st_ino}".encode()).hexdigest()[:16]
 
 
 def running(stop=False):
