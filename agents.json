@@ -2,7 +2,6 @@
   "claude": {
     "chat": ["claude", "--model", "{model}", "--autocompact", "100000", "{session}", "--allowedTools", "{allow}", "--agents", "{helpers}", "--agent", "{main}", "--append-system-prompt", "{role}", "{prompt}"],
     "new": ["--session-id", "{id}"],
-    "resume": ["--resume", "{id}"],
     "job": ["claude", "-p", "--output-format", "json", "--model", "{model}", "--disallowedTools", "Edit,Write,NotebookEdit,Agent", "--append-system-prompt", "{role}", "{prompt}"],
     "text": ["claude", "-p", "--output-format", "json", "--model", "{model}", "--max-budget-usd", "0.10", "--no-session-persistence", "--tools", "", "--strict-mcp-config", "--setting-sources", "", "--system-prompt", "{role}", "{prompt}"],
     "stdin": true,
@@ -20,7 +19,6 @@
     "chat": ["cursor-agent", "--model", "{model}", "--add-dir", "{home}", "--add-dir", "{core}", "{session}", "{prompt}"],
     "make_id": ["cursor-agent", "create-chat"],
     "new": ["--resume", "{id}"],
-    "resume": ["--resume", "{id}"],
     "job": ["cursor-agent", "-p", "--output-format", "json", "--mode", "ask", "--trust", "--model", "{model}", "{prompt}"],
     "text": ["cursor-agent", "-p", "--output-format", "json", "--mode", "ask", "--trust", "--model", "{model}", "{prompt}"],
     "models": {"small": "composer-2.5", "normal": "auto", "strong": "claude-opus-5-thinking-high"}
@@ -28,7 +26,6 @@
   "agy": {
     "chat": ["agy", "--model", "{model}", "--add-dir", "{home}", "--add-dir", "{core}", "{session}", "-i", "{prompt}"],
     "new": [],
-    "resume": ["--continue"],
     "job": ["agy", "--mode", "plan", "-p", "{prompt}"],
     "text": ["agy", "--mode", "plan", "--sandbox", "-p", "{prompt}"],
     "models": {}
@@ -36,7 +33,6 @@
   "codex": {
     "chat": ["codex", "{session}", "-c", "sandbox_workspace_write.writable_roots=[\"{home}\"]", "--model", "{model}", "{prompt}"],
     "new": [],
-    "resume": ["resume", "--last"],
     "job": ["codex", "exec", "--sandbox", "read-only", "--skip-git-repo-check", "--model", "{model}", "{prompt}"],
     "text": ["codex", "exec", "--sandbox", "read-only", "--skip-git-repo-check", "--model", "{model}", "{prompt}"],
     "models": {}

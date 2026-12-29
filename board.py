@@ -72,6 +72,7 @@ LISTEN = SD / ".listening"  # fresh only while `wait` runs
 BUSY = SD / ".busy"  # the assistant took something and is working on it
 PAGEKEY = SD / ".browser-key"  # opens the page, so other users and other local servers can't. The browser keeps it and sends it as a header
 LINK = 300  # seconds a link to the page works, and only once
+NO_ITEMS = ("news.json", "practice.json", "improve.json", "tidy.json")  # flncli's own notes among the items
 KEY_RE = re.compile(r"^[A-Za-z0-9][\w.-]{0,79}$")
 CHAT = "chat"  # the item for talk that is about no other item
 SEND = history.SEND
@@ -404,10 +405,22 @@ def unread(s):
     return [e for e in s.get("inbox", []) if e["seq"] > s.get("seen", 0)]
 
 
+ARCHIVED = {"at": None, "items": []}
+
+
+def put_away():
+    """What the user skipped and housekeeping moved to the archive. It is on no list any more, but it still must not come back."""
+    folder = SD / "archive"
+    at = folder.stat().st_mtime_ns if folder.exists() else 0
+    if at != ARCHIVED["at"]:  # the page asks every few seconds, and the archive changes once a day
+        ARCHIVED.update(at=at, items=[c for c in map(load, folder.glob("*.json")) if c.get("stage") == "done" and c.get("skipped")])
+    return ARCHIVED["items"]
+
+
 def skipped():
     """Keys, links, threads and PRs of everything the user skipped."""
     out = set()
-    for c in map(load, SD.glob("*.json")):
+    for c in [*map(load, SD.glob("*.json")), *put_away()]:
         if c.get("stage") == "done" and c.get("skipped"):
             # who skips a request about a PR does not skip what happens to that PR when it is the user's own
             out |= {c["key"], *same.names(c), *(r.get("thread") for r in c.get("refs", [])), *(f"ask about {r}" for r in same.mains(c))} - (same.mains(c) if c.get("from") == "Slack" else set())
@@ -450,7 +463,7 @@ def drop_news():
 
 def hidden(items):
     """Links and PRs whose row must not be shown again: an item of the page is about it, or the user skipped it."""
-    return {x for c in items if c and (c.get("stage") != "done" or c.get("skipped")) for x in (c.get("url"), *same.mains(c))} - {None, ""}
+    return {x for c in [*items, *put_away()] if c and (c.get("stage") != "done" or c.get("skipped")) for x in (c.get("url"), *same.mains(c))} - {None, ""}
 
 
 def put_back(s):
@@ -469,15 +482,15 @@ def finish(key, why):
 
 
 def housekeeping():
-    """Once a day: a backup, and items finished more than 30 days ago go to state/archive."""
+    """Once a day: a backup, and items finished or skipped more than a week ago go to state/archive."""
     path, keep = SD / "backup" / f"{datetime.date.today()}.zip", 14
     if path.exists():
         return
     path.parent.mkdir(parents=True, exist_ok=True)
-    old = (datetime.datetime.now().astimezone() - datetime.timedelta(days=30)).isoformat()
+    old = (datetime.datetime.now().astimezone() - datetime.timedelta(days=7)).isoformat()
     for f in SD.glob("*.json"):
         c = load(f)
-        if c.get("stage") == "done" and c.get("updated", "9") < old and not c.get("skipped"):  # a skip must keep hiding its review
+        if c.get("stage") == "done" and c.get("updated", "9") < old:  # `put_away` still hides what was skipped
             (SD / "archive").mkdir(exist_ok=True)
             os.replace(f, SD / "archive" / f.name)
     part = path.with_suffix(".part")
@@ -1093,12 +1106,13 @@ def daily(items, gh):
 
 
 def snapshot(gh):
-    prs, items, linked, broken = {p["ref"]: p for p in gh.data["open"]}, [], set(), []
+    prs, items, broken = {p["ref"]: p for p in gh.data["open"]}, [], []
+    linked = {r for c in put_away() for r in (same.ref_of(c.get("url")), *([c["pr"]] if isinstance(c.get("pr"), str) else c.get("pr") or []))}
     listening, busy = age(LISTEN) < 10, age(BUSY) < 45 * 60
     quizzes, talk = loader.has("challenge"), loader.has("chat")
     for path in sorted(SD.glob("*.json")):
         c = load(path)
-        if not c and path.name not in ("news.json", "practice.json") and path.exists() and time.time() - path.stat().st_mtime > 5:
+        if not c and path.name not in NO_ITEMS and path.exists() and time.time() - path.stat().st_mtime > 5:
             broken.append({"key": path.stem, "title": f"This item cannot be read: {path.name}", "stage": "action", "turn": "you", "action": "Ask your assistant to repair it", "auto": True, "broken": True})
         if not c or c.get("kind") == "news":
             continue
@@ -1841,7 +1855,10 @@ def main():
             off = (patch.get("challenge") or patch.get("stage") == "quiz") and not loader.has("challenge")
             if patch.get("challenge") and off:
                 del patch["challenge"]
-            twin = None if (SD / f"{a.args[0]}.json").exists() else same.find({**patch, "key": a.args[0]}, [load(p) for p in SD.glob("*.json")])
+            here, away = SD / f"{a.args[0]}.json", SD / "archive" / f"{a.args[0]}.json"
+            if not here.exists() and "skipped" in patch and not patch["skipped"] and load(away).get("skipped"):
+                os.replace(away, here)  # the user asks for it again, so it must not hide itself
+            twin = None if here.exists() else same.find({**patch, "key": a.args[0]}, [*(load(p) for p in SD.glob("*.json")), *put_away()])
             if twin and groups.group(twin) == "skipped" and "skipped" not in patch and not (twin.get("from") == "Slack" and patch.get("pr")):  # who skips a request about their own PR does not skip the PR
                 raise ValueError(f'nothing saved. The user skipped this as {twin["key"]}, so it stays away. Only when the user asks for it again, put it there with "skipped": null')
             with locked(a.args[0], "agent") as s:
@@ -1992,7 +2009,7 @@ def main():
         else:
             for p in sorted(SD.glob("*.json")):
                 c = load(p)
-                if not c and p.name not in ("news.json", "practice.json"):
+                if not c and p.name not in NO_ITEMS:
                     print(f"{p.stem} | cannot be read: {p}")
                 if not c or c.get("kind") == "news":
                     continue

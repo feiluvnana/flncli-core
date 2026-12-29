@@ -18,7 +18,7 @@ One entry in `agents.json`, or under `agents` in your `flncli.json`:
 ```json
 "myagent": {
   "chat": ["myagent", "{session}", "--model", "{model}", "{prompt}"],
-  "new": [], "resume": ["--continue"],
+  "new": [],
   "job": ["myagent", "--print", "{prompt}"],
   "text": ["myagent", "--print", "--read-only", "{prompt}"],
   "models": {"small": "…", "normal": "…", "strong": "…"}

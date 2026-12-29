@@ -37,7 +37,7 @@ flowchart LR
 
 ## Chats
 
-The same day, `flncli` continues the same chat. The next day starts a new one, because a long chat makes every message cost more. Nothing is lost: each item has a short note on where it is (`now`), an event counts as read only after it was printed, and `resume` hands both to the next chat. What you want to be remembered always is in `learned.md`; you can edit it in Settings.
+Every `flncli` starts a new chat, because a long one makes every message cost more and forgets more. Nothing is lost: each item has a short note on where it is (`now`), an event counts as read only after it was printed, and `resume` hands both to the next chat. What you want to be remembered always is in `learned.md`; you can edit it in Settings.
 
 ## One question, from start to end
 
@@ -228,7 +228,7 @@ The page can do everything that needs you: start, allow, refuse, answer, review,
 | `recaps/` | saved recaps |
 | `chats/` | past chats with the assistant |
 | `memory/` | every change to the memory, and the older versions |
-| `archive/` | items finished more than 30 days ago |
+| `archive/` | items finished or skipped more than a week ago. What you skipped still does not come back |
 | `backup/` | one zip a day, the newest 14. To go back, stop flncli and unpack one in your flncli folder |
 | `.board.log` | errors of the server |
 
@@ -247,4 +247,4 @@ Every change of stage and every click that matters writes one line to `stats/log
 | "This item cannot be read" | the file in `state/` is damaged. Ask your assistant to repair it, or take it from `backup/` |
 | Old data | Settings shows the last read and the error of each source |
 | The page does not start | read `.board.log` in the state folder |
-| A chat that went wrong | `flncli --new` |
+| A chat that went wrong | Close it and run `flncli` again |

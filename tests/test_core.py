@@ -186,6 +186,18 @@ class Page(unittest.TestCase):
         self.assertIn("BAD-2 | cannot be read", flncli("list"))
         path.unlink()
 
+    def test_the_own_notes_of_flncli_are_no_broken_items(self):
+        for name in ("improve", "tidy"):
+            path = ROOT / "state" / f"{name}.json"
+            was = path.read_bytes() if path.exists() else None
+            path.write_text('{"asked": "2030-01-01"}')
+            os.utime(path, (1, 1))
+            try:
+                self.assertNotIn(name, [i["key"] for i in self.call("/data")["items"]])
+                self.assertNotIn(f"{name} | cannot be read", flncli("list"))
+            finally:
+                path.write_bytes(was) if was is not None else path.unlink()
+
     def test_everyday_buttons(self):
         key = self.call("/act", {"type": "add", "title": "Call the bank"})
         flncli("add", "Water the plants", "--due", "2020-01-02")
@@ -314,6 +326,21 @@ class Page(unittest.TestCase):
         self.assertFalse((ROOT / "state" / "SN-2.json").exists())
         put("SN-2", skipped=None)  # the user asked for it
         self.assertEqual(self.item("SN-2")["group"], "candidate")
+
+    def test_skipped_work_in_the_archive_does_not_come_back_unless_the_user_asks(self):
+        put = lambda key, **c: flncli("board", "put", key, given=json.dumps({"title": "Look at it", "url": "https://github.com/example/shop/pull/73", "stage": "candidate", "turn": "you", "action": "Take it", **c}))
+        put("SV-1")
+        self.call("/act", {"type": "close", "key": "SV-1", "how": "skipped"})
+        (board.SD / "archive").mkdir(exist_ok=True)
+        away = board.SD / "archive" / "SV-1.json"
+        (board.SD / "SV-1.json").replace(away)
+        for key in ("SV-1", "SV-2"):
+            with self.assertRaisesRegex(AssertionError, "skipped this as SV-1"):
+                put(key)
+        self.assertTrue(board.unwanted({"ref": "x", "url": "https://github.com/example/shop/pull/73"}, board.skipped()))
+        put("SV-1", skipped=None)
+        self.assertEqual((self.item("SV-1")["group"], away.exists()), ("candidate", False))
+        self.assertFalse(board.unwanted({"ref": "x", "url": "https://github.com/example/shop/pull/73"}, board.skipped()))
 
     def test_a_skipped_request_about_the_users_own_pr_does_not_block_the_pr(self):
         put = lambda key, **c: flncli("board", "put", key, given=json.dumps({"title": "Fix the build", "stage": "action", "turn": "you", "action": "Look", **c}))
@@ -864,12 +891,16 @@ class Parts(unittest.TestCase):
         key = board.skip(gh, "ask:you/lib#7")
         self.assertEqual(shown(), [])
         self.assertFalse(board.load(board.SD / f"{key}.json").get("inbox"))  # it costs no tokens
-        with board.locked(key) as c:
-            c["updated"] = "2020-01-01T00:00:00+00:00"
+        path = board.SD / f"{key}.json"
+        path.write_text(json.dumps({**json.loads(path.read_text()), "updated": "2020-01-01T00:00:00+00:00"}))
         for f in (board.SD / "backup").glob("*.zip"):
             f.unlink()
         board.housekeeping()
-        self.assertEqual(shown(), [])
+        away = board.SD / "archive" / f"{key}.json"
+        self.assertTrue(away.exists())  # it is on no list any more
+        self.assertNotIn(key, [i["key"] for i in board.snapshot(gh)["items"]])
+        self.assertEqual(shown(), [])  # and still hides its review
+        away.replace(path)
         with board.locked(key) as c:
             del c["skipped"]  # as 1.0.0 wrote it
         self.assertEqual(shown(), [])

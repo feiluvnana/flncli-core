@@ -60,6 +60,17 @@ class Tokens(unittest.TestCase):
         self.assertNotRegex(role, r"\{(flows|models|helpers|languages|core|home)\}")
         self.assertIn(", ".join(config.setting("languages")), role)
 
+    def test_every_start_is_a_new_chat(self):
+        seen = []
+        for _ in range(2):
+            with mock.patch("agents.pick", return_value="claude"), mock.patch("agents.command", side_effect=lambda *a, **k: seen.append(a) or sys.exit(0)), \
+                    mock.patch("flncli.open_page"), mock.patch.object(sys, "argv", ["flncli"]):
+                with self.assertRaises(SystemExit):
+                    flncli.main()
+        first, second = (next(x for x in a if isinstance(x, list)) for a in seen)
+        self.assertEqual((first[0], second[0]), ("--session-id", "--session-id"))
+        self.assertNotEqual(first[1], second[1])
+
     def test_job_has_the_real_model_name(self):
         with mock.patch("stats.log") as log:
             stats.usage("claude", "haiku", {"usage": {"input_tokens": 1, "output_tokens": 2}, "modelUsage": {

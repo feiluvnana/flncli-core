@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """flncli: your own work assistant. One command opens the page and starts your AI agent.
 
-  flncli                      open the page and your assistant. Later the same day it continues the chat
+  flncli                      open the page and your assistant, always in a new chat
   flncli <mode>               a mode of your work flow. Settings, About shows which you have
   flncli <flow> [words]       another flow of yours. Each flow has its own tab
   flncli <link or ticket>     take one piece of work through the whole flow
@@ -20,12 +20,10 @@
   flncli use <folder>         switch to another setup
   flncli board ...            the commands an agent uses to update the page
 
-  --new         start a new chat instead of continuing today's
   --agent NAME  claude, codex, cursor or agy. Without it, flncli asks you when it starts a chat
   --model NAME  model for the assistant: small, normal, strong or a real model name (default normal)
   --no-open     don't open the browser
 """
-import datetime
 import json
 import os
 import re
@@ -53,26 +51,15 @@ def open_page(board, show, item=""):
         system.browser(url)
 
 
-def session(state, root, new, name):
-    """One chat a day for each agent. Carrying old days along would make every message cost more."""
-    path, today = state / f".session-{name}", datetime.date.today().isoformat()
-    how = agents.ALL[name]
-    try:
-        day, sid = path.read_text().split()
-    except (OSError, ValueError):
-        day = sid = None
-    # Claude names its chat files, so check that the chat really started
-    saved = name != "claude" or (Path.home() / ".claude" / "projects" / re.sub(r"[^A-Za-z0-9]", "-", str(root)) / f"{sid}.jsonl").exists()
-    again = day == today and not new and saved
-    if not again:
-        sid = str(uuid.uuid4())
-        if how.get("make_id"):  # this agent chooses the ID of a chat itself
-            p = subprocess.run(system.program(how["make_id"]), capture_output=True, text=True, cwd=root)
-            sid = (p.stdout.split() or [""])[-1]
-            if p.returncode or not re.fullmatch(r"[\w-]{8,}", sid):
-                return [], False
-        system.save(path, f"{today} {sid}")
-    return [p.replace("{id}", sid) for p in how["resume" if again else "new"]], again
+def session(root, name):
+    """Every chat is new: a long one makes each message cost more and forgets more. `flncli board resume` hands it what the last one left unfinished."""
+    how, sid = agents.ALL[name], str(uuid.uuid4())
+    if how.get("make_id"):  # this agent chooses the ID of a chat itself
+        p = subprocess.run(system.program(how["make_id"]), capture_output=True, text=True, cwd=root)
+        sid = (p.stdout.split() or [""])[-1]
+        if p.returncode or not re.fullmatch(r"[\w-]{8,}", sid):
+            return []
+    return [x.replace("{id}", sid) for x in how["new"]]
 
 
 def check():
@@ -151,7 +138,7 @@ def main():
     if cmd == "--version":
         at = subprocess.run(["git", "-C", str(HOME), "log", "-1", "--format= (%h, %cs)"], capture_output=True, text=True).stdout.rstrip()
         return print(f"flncli {system.VERSION}{at}")
-    flags = {"--new", "--no-open", "--model", "--agent", "--due", "--assistant"}
+    flags = {"--no-open", "--model", "--agent", "--due", "--assistant"}
     if cmd != "board" and (wrong := [a for a in args if a.startswith("--") and a not in flags]) and cmd != "run":
         sys.exit(f"Unknown option: {wrong[0]}. See flncli --help")
     if cmd == "install":
@@ -187,7 +174,7 @@ def main():
     if cmd == "board":
         sys.argv = ["flncli board", *args[1:]]
         return board.main()
-    new, show, model = take(args, "--new"), not take(args, "--no-open"), take(args, "--model", True)
+    show, model = not take(args, "--no-open"), take(args, "--model", True)
     chosen = take(args, "--agent", True)
     cfg, flows = config.CFG, config.flows()
     cmd = args[0] if args else flows["work"].get("default", "")
@@ -250,7 +237,7 @@ def main():
         if args and args[0] == flow:
             args.pop(0)
         open_page(board, show, "" if flow == "work" else flow)
-        ids, resumed = session(board.SD, config.WORK, new, name)
+        ids = session(config.WORK, name)
         sizes = ", ".join(f"{k} = {v}" for k, v in agents.ALL[name]["models"].items()) or "use your own default for all"
         text, more = (HOME / "assistant.md").read_text(), loader.prompt()
         at = text.find("\n## ", text.find("\n## Work") + 1)  # what the modules add is about the work, so it stands at the end of that part
@@ -259,8 +246,6 @@ def main():
         words = " ".join(args) or (flows[flow].get("default", "") if cmd == flow else cmd)
         prompt = agents.ask(name, flow, words)
         stats.log("chat", agent=name, id=ids[-1] if ids else "", flow=flow)
-        if resumed and not args and flow == "work":
-            prompt = "I opened flncli again. Start listening to the page again, and tell me briefly what is my turn now"
         if loader.has("improve") and improve.start():
             prompt += "\n\n" + improve.ASK
         if loader.has("tidy") and tidy.start():

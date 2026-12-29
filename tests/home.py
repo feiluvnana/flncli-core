@@ -18,7 +18,7 @@ SOURCES = {"tickets": tickets}
 ''')
 (ROOT / "flncli.json").write_text(json.dumps({
     "state_dir": "state", "lessons": "lessons.md", "text_rules": {"note": {"start": "Hi", "lines": 2, "never": ["maybe"]}}, "sources": "src.py", "flows": {"study": {"name": "Study", "file": "study.md"}},
-    "agents": {"fake": {"chat": [sys.executable, "{session}", "{prompt}"], "new": [], "resume": ["--again"], "job": [sys.executable, "-c", "print('did it')"],
+    "agents": {"fake": {"chat": [sys.executable, "{session}", "{prompt}"], "new": [], "job": [sys.executable, "-c", "print('did it')"],
                         "text": [sys.executable, "-c", "import sys;print(sys.argv[1].upper())", "{prompt}"], "models": {}}},
     "work_dir": "work", "settings": {"agent": "fake", "github_on": False}}))
 (ROOT / "work").mkdir()
