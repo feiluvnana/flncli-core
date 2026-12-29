@@ -112,7 +112,8 @@ After days off (`days_off` of the tool Work hours), or three days and more witho
 
 - It is there after the first minute and grows while Slack is still read, oldest first: "Still reading Slack, up to …". After days off the checks follow each other at once. 1,500 messages take 20 to 30 minutes
 - All news of these days is kept, not only the newest few, and it is not in the usual list a second time
-- **Seen** puts the summary and its news away. What Slack brings later from these days is shown again, alone. Without a click it goes after three workdays
+- **Seen** puts the summary and its news away. What Slack brings later from these days is shown again, alone. Without a click it goes after three workdays. When GitHub could not be asked before, its part is shown once more
+- The days begin where Slack was last read, so what was written on the last evening is in it too
 - A chat gets the same with `flncli board today`
 
 ## Before others see your work

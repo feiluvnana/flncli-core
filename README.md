@@ -36,9 +36,10 @@ The icon uses only what the system has: Swift from Xcode's command line tools on
 - **Finds work**: GitHub, folders, feeds, Sentry and your own scripts, without a model. Slack and your Google Calendar, read by a small model (with Claude Code)
 - **Takes work through your stages**: you check, you try, the assistant checks strictly, you answer questions about it, it goes out after your yes
 - **Brings things back**: put away for later, no answer, no review, waiting for another PR, calendar routines
+- **Catches you up after days off**: what needs you now, what others did to your work, and the news by channel
 - **Does your routine work**: a list of steps with scripts, a model, your assistant and you, started by the calendar, a new file or news
 - **Checks before others do**: tests, size, old base, open comments, and your own lessons that fit the change
-- **Makes you better**: multiple-choice questions about your own work, checked on this computer, and your weak points
+- **Makes you better**: multiple-choice questions about your own work and your projects, checked on this computer, and your weak points
 - **Continues**: a new chat picks up where the last one stopped
 - **Nothing is posted or sent to other people without your yes**, and Statistics shows what was. The AI service of your agent reads what it works on
 - **Says what it does in the background**: Settings starts with what is checked, what a model reads, what was sent today, and the button that stops flncli
