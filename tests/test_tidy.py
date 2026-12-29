@@ -63,6 +63,26 @@ class Tidy(unittest.TestCase):
         self.assertIn("working", (self.dir / "archive" / "tidy.jsonl").read_text())
         self.assertEqual(tidy.run(), [])
 
+    def test_a_finished_item_loses_its_send_and_an_open_one_without_do_is_listed(self):
+        self.put("done", stage="done", turn="done", send={"do": "Reply", "to": "Ana", "text": "Never sent"})
+        self.put("open", stage="ready", turn="you", updated=board.now(), send={"to": "Ana", "text": "Hello"})
+        self.put("good", stage="ready", turn="you", updated=board.now(), send={"do": "Reply", "to": "Ana", "text": "Hello"})
+        tidy.run()
+        self.assertNotIn("send", self.read("done.json"))
+        self.assertIn("Never sent", (self.dir / "archive" / "tidy.jsonl").read_text())
+        self.assertEqual(self.read("open.json")["send"]["text"], "Hello")
+        self.assertEqual([x.split(":")[0] for x in tidy.check()], ["open"])
+
+    def test_old_practice_files_in_the_archive_move_and_finished_items_stay(self):
+        (self.dir / "archive" / "practice").mkdir(parents=True)
+        for name, data in (("practice-cards", {"1": {"question": "Who pays?"}}), ("practice-past", {"a": 1}), ("practice", {"key": "practice", "stage": "done"}), ("practice-talk", {"key": "practice-talk", "stage": "done"})):
+            (self.dir / "archive" / f"{name}.json").write_text(json.dumps(data))
+        (self.dir / "archive" / "practice" / "practice-past.json").write_text('{"older": 1}')
+        self.assertIn("3 files of the old practice archived", tidy.run())
+        self.assertEqual([p.name for p in (self.dir / "archive").glob("*.json")], ["practice-talk.json"])
+        self.assertEqual((self.read("archive/practice/practice-past.json"), self.read("archive/practice/practice-past-2.json")), ({"older": 1}, {"a": 1}))
+        self.assertEqual(tidy.run(), [])
+
     def test_long_history_and_old_notes_move_to_the_archive(self):
         for folder in ("history", "hunt"):
             (self.dir / folder).mkdir()
