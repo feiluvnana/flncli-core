@@ -1,11 +1,14 @@
 """Runs on Windows, macOS and Linux with the standard library only. No agent and no GitHub login needed."""
+import ast
 import datetime
+import inspect
 import json
 import os
 import re
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 import urllib.error
@@ -213,8 +216,39 @@ class Page(unittest.TestCase):
         self.call("/act", {"type": "nudge", "key": "W-1", "how": "reminded"})  # waits again, the work is not closed
         self.assertEqual((self.item("W-1")["turn"], self.item("W-1")["stage"]), ("others", "ready"))
         self.assertNotIn("nudge", self.item("W-1"))
+        path.write_text(json.dumps({**c, "since": "2020-01-01T09:00:00+00:00"}))
+        self.assertIn("nudge", self.item("W-1"))
+        self.call("/act", {"type": "nudge", "key": "W-1", "how": "skipped"})  # only the reminder goes, and nothing says that one was sent
+        c = self.item("W-1")
+        self.assertEqual((c["turn"], c["stage"], c.get("nudge"), c.get("sent"), c.get("skipped")), ("others", "ready", None, None, None))
         self.call("/act", {"type": "nudge", "key": "W-1", "how": "answered"})
         self.assertEqual(self.item("W-1")["turn"], "claude")
+
+    def test_a_skipped_step_is_over_but_not_done(self):
+        put = lambda *ids: flncli("board", "put", "W-3", given=json.dumps({"title": "x", "stage": "ready", "turn": "claude", "action": "Working", "todo": [{"id": i, "text": f"Step {i}", "day": "2030-01-08"} for i in ids]}))
+        put("a", "b")
+        self.assertEqual(self.item("W-3")["group"], "you")
+        self.call("/act", {"type": "todo", "key": "W-3", "id": "a", "how": "skipped"})
+        self.call("/act", {"type": "todo", "key": "W-3", "id": "b"})
+        put("a", "b")  # the same steps again bring neither back
+        c = self.item("W-3")
+        self.assertEqual([(bool(t.get("done")), bool(t.get("skipped"))) for t in c["todo"]], [(False, True), (True, False)])
+        self.assertEqual((c["group"], c["stage"], c.get("skipped")), ("claude", "ready", None))
+        self.assertEqual([(x["kind"], x["what"]) for x in self.call("/history?W-3") if x["kind"].startswith("todo_")], [("todo_skipped", "Step a"), ("todo_done", "Step b")])
+        with self.assertRaises(urllib.error.HTTPError):
+            self.call("/act", {"type": "todo", "key": "W-3", "id": "a"})
+
+    def test_a_given_task_is_no_permission(self):
+        put = lambda **c: flncli("board", "put", "W-4", given=json.dumps(c))
+        put(title="Answer Mai", stage="action", turn="you", action="Answer her")
+        self.assertEqual(self.call("/act", {"type": "give", "key": "W-4"}), {"key": "W-4"})
+        self.assertEqual((self.item("W-4")["stage"], self.item("W-4")["turn"]), ("code", "claude"))
+        told = json.loads(flncli("board", "wait", "W-4", "--seconds", "5"))
+        self.assertEqual([(e["type"], e["text"]) for e in told], [("note", board.GIVE)])
+        put(turn="you", send={"do": "Post a comment", "to": "Mai", "text": "Hello", "why": "She asked"})
+        self.call("/act", {"type": "give", "key": "W-4"})  # also when a text already waits for the yes
+        self.assertFalse(self.item("W-4")["send"]["allowed"])
+        self.assertIsNone(board.allowed("W-4"))
 
     def test_put_off_is_not_waiting_and_comes_back(self):
         put = lambda **c: flncli("board", "put", "W-2", given=json.dumps(c))
@@ -588,6 +622,14 @@ class Parts(unittest.TestCase):
         self.assertIn("nudge", see())
         system.save(board.REMINDED, json.dumps({"me/p#1": board.now()}))
         self.assertEqual((see()["turn"], see().get("nudge")), ("others", None))
+        system.save(board.REMINDED, "{}")
+        page = board.Server(("127.0.0.1", 0), board.handler(0, "k", gh, "v"))
+        port = page.server_address[1]
+        page.RequestHandlerClass = board.handler(port, "k", gh, "v")
+        threading.Thread(target=page.serve_forever, daemon=True).start()
+        urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{port}/act", b'{"type": "nudge", "key": "me/p#1", "how": "skipped"}', {"X-Board-Token": "k"}), timeout=20).close()
+        page.shutdown(), page.server_close()
+        self.assertEqual((see()["turn"], see()["stage"], see().get("nudge")), ("others", "ready", None))  # a skipped reminder leaves the PR open
         pr.update(turn="you", action="Approved. Merge it", decision="APPROVED")
         self.assertEqual((see()["action"], see()["later"]), ("Approved. Merge it", ""))
 
@@ -800,10 +842,13 @@ class Parts(unittest.TestCase):
             said = set(re.findall(r'"([A-Z][a-z]*(?:[ ,\'.][^"${}<>=\\]*)?)"', source))
             built = r"`([A-Z][a-z]+ [^`<>=]*)`" if source is page else r'f"([^"]*[a-z]{3}[^"]*)"'
             if source is page:
-                built += r"|>([A-Z][^<>`]*\$\{[^{}<>`]*\}[^<>`]*)<"
-            said |= {re.sub(r"\$?\{[^{}]*\}", "7", t) for m in re.finditer(built, source) for t in m.groups() if t}
+                built += r"|>([A-Z](?:\$\{[^{}`]*\}|[^<>`$])*\$\{[^{}`]*\}(?:\$\{[^{}`]*\}|[^<>`$])*)<"
+            plural = lambda t, end: re.sub(r'\$\{[^{}]*\?"s":""\}', end, t)
+            said |= {re.sub(r"\$?\{[^{}]*\}", "7", plural(t, end)) for end in ("", "s") for m in re.finditer(built, source) for t in m.groups() if t}
             said = {t + "7" * t.endswith(" ") for t in said if not re.match(r"M[\d.]", t)}  # "Back " + day; not the path of an icon
             self.assertEqual([t for t in sorted(said) if t not in NAMES | KEYS and not any(k.fullmatch(t.strip()) for k in known)], [], source[:60])
+        places = ast.parse(inspect.getsource(board.talks)).body[0].body[1:]  # without its docstring
+        self.assertEqual([n.value for p in places for n in ast.walk(p) if isinstance(n, ast.Constant) and " " in str(n.value) and n.value not in words], [])
         node = {"title": "A", "url": "u", "createdAt": "2026-01-01T00:00:00Z", "updatedAt": "2026-01-01T00:00:00Z", "comments": {"nodes": []}, "reviews": {"nodes": []}, "commits": {"nodes": []}}
         for threads in (0, 1, 2):
             for decision in ("APPROVED", "CHANGES_REQUESTED", None):

@@ -82,7 +82,7 @@ When you answer a message of the user with `board reply` and put no other `turn`
 | `now` | where this is, at most five lines. A new chat continues from it |
 | `after` | PRs or issues this waits for. When all are finished you get an `after` event |
 | `send` | shown before something goes out: `do` (the action), `to`, `text` (exactly what goes out), `why`. The user allows it on the page or says yes in the terminal. A changed text needs a new yes |
-| `todo` | `[{"id", "text", "day", "url"?, "done"?}]`: a reminder about work that is already on the page is a step of that item. flncli writes it, the user ticks it |
+| `todo` | `[{"id", "text", "day", "url"?, "done"?, "skipped"?}]`: a reminder about work that is already on the page is a step of that item. flncli writes it, the user ticks or skips it. A skipped one is over, but not done |
 | `signals` | what came up again about this work: messages and merged items. flncli writes it |
 | `did` | `[{"id", "what", "why"}]`: what you did and why. One entry for each action, all three fields needed. The page shows a warning on work without it |
 | `why` | why it is the user's turn |

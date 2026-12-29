@@ -19,7 +19,7 @@ def now():
 
 def todo(c):
     """Open steps of the user. An optional one does not make it the user's turn."""
-    return [t for t in c.get("todo") or [] if isinstance(t, dict) and not t.get("done") and not t.get("optional")]
+    return [t for t in c.get("todo") or [] if isinstance(t, dict) and not t.get("done") and not t.get("skipped") and not t.get("optional")]
 
 
 def untested(c):

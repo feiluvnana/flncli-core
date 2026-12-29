@@ -331,7 +331,7 @@ def snooze(key, until):
         system.save(LATER, json.dumps(rows))
 
 
-REMINDED = SD / "hunt" / "reminded.json"  # {PR: when the user reminded its reviewers}
+REMINDED = SD / "hunt" / "reminded.json"  # {PR: when the user reminded its reviewers, or skipped the reminder}
 
 
 def reminded():
@@ -937,6 +937,8 @@ def ask_agent(gh, key, text, **more):
 
 REVIEW = ("Review this PR for me. Only read: post nothing, change nothing on GitHub, and do not approve it. Put your findings in `review`, "
           "and in `did` what you checked and why. Then give it back with \"turn\": \"you\"")
+GIVE = ("Do this task for me, as far as you can on this computer. This is not a yes to send, post, push or change anything anywhere else: "
+        "put that in `send` and wait for my yes. Then give it back with \"turn\": \"you\"")
 
 
 def skip(gh, key):
@@ -1249,6 +1251,8 @@ def handler(port, token, gh, owner):
                     return self.send(200, "{}")
                 if b.get("type") == "review":
                     return self.send(200, json.dumps({"key": ask_agent(gh, str(b["key"]), REVIEW)}))
+                if b.get("type") == "give":
+                    return self.send(200, json.dumps({"key": ask_agent(gh, str(b["key"]), GIVE)}))
                 if b.get("type") == "skip":
                     return self.send(200, json.dumps({"key": skip(gh, str(b["key"]))}))
                 if b.get("type") == "reveal":
@@ -1274,7 +1278,7 @@ def handler(port, token, gh, owner):
                     known = {**{i["key"]: i for i in snap["items"]}, **{f"ask:{p['ref']}": p for p in snap["asked"]}}
                     recap.start(b["key"], known[b["key"]], b["kind"], b["lang"], gh.env)
                     return self.send(200, "{}")
-                if b.get("type") == "nudge" and b.get("how") == "reminded":
+                if b.get("type") == "nudge" and b.get("how") in ("reminded", "skipped"):
                     refs = [p["ref"] for i in snapshot(gh)["items"] if i["key"] == b["key"] for p in i.get("prs") or []]
                     if refs:  # the PR stays in the list, so an approval still shows at once
                         with system.lock(SD / ".lock"):
@@ -1337,13 +1341,15 @@ def handler(port, token, gh, owner):
                         s["was"] = {k: s.get(k) for k in ("stage", "turn", "action")}
                         s.update(stage="done", turn="done", action="Skipped" if b["how"] == "skipped" else "You did this")
                     elif b["type"] == "todo":
-                        step = next((t for t in s.get("todo") or [] if t.get("id") == b.get("id") and not t.get("done")), None)
+                        step = next((t for t in s.get("todo") or [] if t.get("id") == b.get("id") and not t.get("done") and not t.get("skipped")), None)
                         if not step:
                             raise ValueError("no such step")
-                        step["done"] = now()
+                        step["skipped" if b.get("how") == "skipped" else "done"] = now()
                     elif b["type"] == "nudge" and s.get("stage") != "done":
                         if b["how"] == "reminded":
                             s.update(turn="others", since=now(), sent=now())
+                        elif b["how"] == "skipped":  # only this reminder. The item stays, and nothing was sent
+                            s.update(turn="others", since=now())
                         elif b["how"] == "answered":
                             text = said(b.get("text"))
                             add_event(s, type="note", text="They answered." + (f" {text}" if text else " Look at the source and continue"))
