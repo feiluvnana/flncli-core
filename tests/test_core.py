@@ -1,7 +1,9 @@
 """Runs on Windows, macOS and Linux with the standard library only. No agent and no GitHub login needed."""
 import ast
+import contextlib
 import datetime
 import inspect
+import io
 import json
 import os
 import re
@@ -704,6 +706,34 @@ class Setup(unittest.TestCase):
 
 
 class Parts(unittest.TestCase):
+    def forgotten(self, key, **more):
+        """An item whose note a chat read long ago without an answer."""
+        old, path = "2020-01-01T09:00:00+00:00", board.SD / f"{key}.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        c = {"key": key, "title": key, "stage": "code", "turn": "claude", "action": "Working", "updated": old, "seen_at": old, "seq": 1, "seen": 1,
+             "inbox": [{"seq": 1, "at": old, "type": "note", "text": "hi"}], "back": {"stage": "action", "turn": "you"}, **more}
+        path.write_text(json.dumps({k: v for k, v in c.items() if v is not None}))
+        self.addCleanup(path.unlink)
+        return board.load(path)
+
+    def test_a_forgotten_note_of_an_item_put_off_waits(self):
+        self.assertTrue(board.unanswered(self.forgotten("FN-1")))
+        self.assertFalse(board.unanswered(self.forgotten("FN-2", later="2999-01-01T09:00:00+00:00")))
+        self.assertTrue(board.unanswered(self.forgotten("FN-3", later="2020-01-01T09:00:00+00:00")))  # that day has come
+
+    def test_only_the_general_wait_names_a_forgotten_note(self):
+        self.forgotten("FN-4")
+        self.assertEqual(board.wait(["FN-4"], 0.5), [])
+        self.assertEqual([e["type"] for e in board.wait([], 0.5) if e.get("key") == "FN-4"], ["unanswered"])
+
+    def test_resume_leaves_out_what_is_only_good_to_know(self):
+        self.forgotten("FN-5", fyi=True)
+        self.forgotten("FN-6", fyi=True, back=None)
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            board.resume()
+        self.assertIn("## FN-5 ", out.getvalue())  # the user wrote a note there
+        self.assertNotIn("FN-6", out.getvalue())
+
     def test_only_changes_are_news(self):
         row = {"kind": "ask", "from": "x", "ref": "r", "title": "t", "url": "u"}
         def look(rows):
