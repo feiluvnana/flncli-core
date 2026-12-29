@@ -150,8 +150,8 @@ class Pages(unittest.TestCase):
             self.assertIn(part, gone)
 
     def test_a_module_that_is_off_has_no_tab_and_only_its_switch(self):
-        self.assertEqual(run("return mods().map(m=>m.id)", off("chat", "challenge", "memory")), ["work", "settings"])
-        self.assertEqual(run("return mods().map(m=>m.id)", [*off("memory", "challenge", "chat")[:-1], module("memory", "needs", why="needs chat")]), ["work", "settings"])
+        self.assertEqual(run("return mods().map(m=>m.id)", off("chat", "challenge", "memory")), ["work", "workflows", "settings"])
+        self.assertEqual(run("return mods().map(m=>m.id)", [*off("memory", "challenge", "chat")[:-1], module("memory", "needs", why="needs chat")]), ["work", "workflows", "settings"])
         modules = pages(off("notify", "github"))[1]
         self.assertEqual([k for k in keys(modules) if k.split(".")[0] in ("notify", "github")], ["github.on", "notify.on"])
         self.assertNotRegex(modules, r'data-mset="notify.on"[^>]*checked')

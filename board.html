@@ -650,7 +650,9 @@ const flowNeeds=w=>["broken","changed","new"].includes(w.on);
 const alone=i=>!!i.run&&!["assistant","fixing"].includes(i.run.state)&&!("back" in i),paused=i=>i.run?.state==="retry";
 const runWord=(i,g)=>g==="claude"?!alone(i)?"":paused(i)?"Tries again soon":"Runs by itself":g==="you"?{you:"A step for you",unsure:"Was cut off",failed:"A step failed",off:"Needs your yes",allow:"Needs your yes",broken:"Cannot go on"}[i.run.state]||"":"";
 const atTime=t=>`<span>${when(t)}</span> ${esc(t.slice(11,16))}`;
-const DAY3=["sun","mon","tue","wed","thu","fri","sat"],startWord=t=>`<span>${esc(String(t).replace(/^(?:mon|tue|wed|thu|fri|sat|sun)(?:,(?:mon|tue|wed|thu|fri|sat|sun))*\b/,x=>x.split(",").map(d=>new Date(2030,8,1+DAY3.indexOf(d)).toLocaleDateString(LOC(),{weekday:"short"})).join(", ")))}</span>`;
+// a start in words. The parts are texts of their own, so the page can translate them without touching a name in them
+const DAY3=["sun","mon","tue","wed","thu","fri","sat"],startWord=t=>{const x=String(t),m=/^(daily|weekdays|first workday|last workday|New:|New file:) (.+)$/s.exec(x),d=/^day (\d+) (.+)$/.exec(x),n=/^((?:mon|tue|wed|thu|fri|sat|sun)(?:,(?:mon|tue|wed|thu|fri|sat|sun))*) (.+)$/.exec(x);
+ return m?`<span>${m[1]}</span> <span data-raw>${esc(m[2])}</span>`:d?`<span>day ${d[1]} of the month</span> ${esc(d[2])}`:`<span data-raw>${esc(n?n[1].split(",").map(k=>new Date(2030,8,1+DAY3.indexOf(k)).toLocaleDateString(LOC(),{weekday:"short"})).join(", ")+" "+n[2]:x)}</span>`};
 const startsAt=w=>w.when.length?w.when.map(startWord).join(` <span>or</span> `):"<span>Only when you start it</span>";
 const flowRow=w=>{const [c,icn,t]=WFS[w.on],waits=w.last.some(r=>r.state==="open"&&D.items.some(i=>i.key===r.key&&group(i)==="you"));
  return row1("wf:"+w.id,"",ic(icn,c),w.name,w.on!=="on"?t:waits?"A run waits for you":w.next?`<span>Next:</span> ${atTime(w.next)}`:startsAt(w),"")};
@@ -660,7 +662,7 @@ const flowList=()=>{const part_=(id,name,rows,you)=>rows.length?`<details class=
  return navRow(`data-k="workflows"`,"plus","New workflow",sel==="workflows")+part_("need","Needs you",of(flowNeeds),true)+part_("on","On",of(w=>w.on==="on"))+part_("off","Off",of(w=>w.on==="off"))+part_("reminders","Reminders",reminders().filter(r=>hit(r.title)).map(r=>`<div class="li"><button class="item" data-k="reminders">${ic("clock","m")}<b data-raw>${esc(plain(r.title))}</b><span class="sub">${startWord(r.at)}</span></button></div>`))};
 BUILTIN.splice(2,0,{id:"workflows",name:"Workflows",icon:"flow",home:()=>{const w=flows().find(flowNeeds)||flows().find(w=>w.on==="on")||flows()[0];return w?"wf:"+w.id:"workflows"},list:flowList,count:()=>flows().filter(flowNeeds).length});
 // signs that nobody can see could hide what a script does, so they are named
-const seenText=t=>esc(t).replace(/[\u00ad\u061c\u180e\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]/g,c=>`<mark>U+${c.charCodeAt(0).toString(16).toUpperCase().padStart(4,"0")}</mark>`);
+const seenText=t=>esc(t).replace(/[\u00ad\u061c\u180e\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]/g,c=>`<mark>${"U+"+c.charCodeAt(0).toString(16).toUpperCase().padStart(4,"0")}</mark>`);
 const cutNote=(t,most)=>[...t].length>=most?`<p class="hot">Only the beginning is shown here. The file is longer.</p>`:"";
 const plainFile=f=>fold("wff:"+sel+":"+f.name,`<code data-raw>${esc(f.name)}</code>`,`${cutNote(f.text,60000)}<pre class="code cmd" data-raw>${seenText(f.text)}</pre>`);
 // both ends of what must be read are marked. The button is ready when all marks were on the screen
@@ -740,7 +742,7 @@ const runButtons=i=>{const r=i.run,n=r.now||{},has=h=>(r.buttons||[]).includes(h
  const main=st==="off"?wf("Read it and turn it on"):st==="you"?n.choices?.length?n.choices.map(c=>stepBtn(i,"done",`<span data-raw>${esc(c)}</span>`,"",`data-choice="${esc(c)}"`)).join(""):has("done")?stepBtn(i,"done","Done","primary"):"":(cut&&has("finished")?finishBtn(i,"It finished, go on"):"")+(has("again")?stepBtn(i,"again",no?"Ask me again":"Run again",cut||!mine?"":"primary"):"");
  const rest=(has("finished")&&!cut?finishBtn(i,"I did it myself"):"")+(has("done")&&st!=="you"?finishBtn(i,"It is done already"):"")+(has("skip")?stepBtn(i,"skip"):"");
  return tail+runFiles(n)+(st==="you"&&n.ask?`<div class="ans"><p><b data-raw>${esc(n.ask)}</b></p><textarea rows="2" data-d="${esc(k)}" aria-label="Your answer" placeholder="Your answer">${esc(drafts[k])}</textarea></div>`:"")+`<div class="btns">${main}${stopBtn(i)}</div>`+sureBox(i)+moreBox(i,rest)};
-// the same below a text that waits for Allow. "Always" only while exactly this version is turned on
+// the same below a text that waits for Allow. It can be allowed for good only while exactly this version is turned on
 const allowMore=i=>{const r=i.run,has=h=>(r.buttons||[]).includes(h),w=flowOf(r.flow);return `<div class="btns">${stopBtn(i)}</div>${sureBox(i)}${moreBox(i,(has("always")&&w?.on==="on"&&w.hash===r.now?.hash?`<button data-wfsure="${esc("always:"+i.key)}">Always allow this step</button>`:"")+(has("skip")?stepBtn(i,"skip"):""))}`};
 const runSteps=i=>{const s=stepRows(i);return (s?`<div class="box">${s}</div>`:"")+(i.stage==="done"?showRun(i):"")};
 // ---- reading and pressing
