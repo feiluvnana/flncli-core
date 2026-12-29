@@ -1,0 +1,15 @@
+{
+  "Slack": "Slack",
+  "Reads every new message in your chats and channels, and shows the ones that need you. A small Claude model does it. Needs the Slack connection of your claude.ai account.": "Đọc mọi tin nhắn mới trong chat và kênh của bạn, hiện tin cần đến bạn. Một mô hình Claude nhỏ làm việc này. Cần kết nối Slack trong tài khoản claude.ai.",
+  "through your claude.ai connection. Search only": "qua kết nối claude.ai của bạn. Chỉ tìm kiếm",
+  "a small model gets the new messages": "một mô hình nhỏ nhận các tin nhắn mới",
+  "through gh and your login. Read only": "qua gh và tài khoản đã đăng nhập của bạn. Chỉ đọc",
+  "Read Slack every (minutes)": "Đọc Slack mỗi (phút)",
+  "Nothing between two checks is missed, so a longer time only saves tokens. It is read in your work hours only.": "Không bỏ sót tin nào giữa hai lần kiểm tra, nên thời gian dài hơn chỉ giúp tiết kiệm token. Chỉ đọc trong giờ làm việc của bạn.",
+  "Your Slack groups": "Nhóm Slack của bạn",
+  "Their ids, such as S0123. A request to such a group that names nobody is lower than one to you.": "Mã nhóm, ví dụ S0123. Yêu cầu gửi nhóm mà không nêu tên ai thì xếp thấp hơn yêu cầu gửi bạn.",
+  "Channels where only your name counts": "Kênh chỉ tính tin có tên bạn",
+  "Their ids, such as C0123. Threads you wrote in or about your own PRs still count.": "Mã kênh, ví dụ C0123. Thread bạn đã viết hoặc nói về PR của bạn vẫn được tính.",
+  "Bots to leave out": "Bot cần bỏ qua",
+  "The ids of bots that flood channels, such as U0123. What they write to you is still read.": "Mã của bot gửi quá nhiều tin, ví dụ U0123. Tin bot gửi cho bạn vẫn được đọc."
+}

@@ -1,0 +1,8 @@
+{
+  "Folders and feeds": "Thư mục và nguồn tin",
+  "Shows new files in your folders and new entries of your feeds.": "Hiện tệp mới trong thư mục và bài mới từ các nguồn tin của bạn.",
+  "The sites of your feeds": "Các trang nguồn tin của bạn",
+  "new entries. Read only": "bài mới. Chỉ đọc",
+  "What to look at": "Những nơi cần xem",
+  "A list such as [{\"folder\": \"~/Inbox\"}, {\"rss\": \"https://example.com/feed.xml\"}].": "Một danh sách, ví dụ [{\"folder\": \"~/Inbox\"}, {\"rss\": \"https://example.com/feed.xml\"}]."
+}

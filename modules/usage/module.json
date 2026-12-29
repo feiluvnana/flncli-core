@@ -1,0 +1,8 @@
+{
+  "title": "Usage record",
+  "about": "Remembers which buttons and pages you use: only names and times, such as \"Skip\" at 9:12, never titles or what you type. It stays on this computer, and your assistant can read a summary to make flncli fit you better.",
+  "icon": "graph",
+  "page": "overview",
+  "on": true,
+  "on_was": "settings.usage_on"
+}
