@@ -92,22 +92,23 @@ def _sent():
 
 
 def _empty():
-    """A question of an item that has no text: read it from its card, or archive it."""
+    """A question of an item that has no text: read it from its card. One that nobody can answer or learn from goes to the archive."""
     import board
     cards = next((json.loads(p.read_text()) for d in (config.STATE, config.STATE / "archive") if (p := d / "practice" / "cards.json").exists()), {})
     out = []
-    empty = lambda c: any(not q.get("question") for q in (c.get("challenge") or {}).get("items") or [])
+    dead = lambda q: not any(q.get(k) for k in ("choices", "answers", "why"))
+    empty = lambda c: any(not q.get("question") or dead(q) for q in (c.get("challenge") or {}).get("items") or [])
     for key in [c["key"] for c in _items() if empty(c)]:
         with board.locked(key, act="tidy") as state:
             if not empty(state):
                 continue
             was = state["challenge"]["items"]
-            now = [{k: v for k, v in full.items() if k != "from" or "from" in q} for q in was if (full := _full({"from": key, **q}, cards))]
+            now = [{k: v for k, v in full.items() if k != "from" or "from" in q} for q in was if (full := _full({"from": key, **q}, cards)) and not dead(full)]
             _log({"key": key, "was": {"challenge": {"items": was}}})
-            state["challenge"]["items"] = now
+            state["challenge"].update({"items": now}, **({"total": len(now)} if "total" in state["challenge"] else {}))
             if not now:
                 state.pop("challenge")
-        out.append(f"{key}: questions without a text repaired or archived")
+        out.append(f"{key}: broken questions repaired or archived")
     return out
 
 

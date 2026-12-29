@@ -45,11 +45,20 @@ class Tidy(unittest.TestCase):
         self.assertEqual(tidy.run(), [])
 
     def test_questions_without_a_text_are_repaired_or_archived(self):
-        (self.dir / "practice" / "cards.json").write_text(json.dumps({"1": {"question": "Who pays?", "topic": "Fees", "from": "T-1"}}))
+        (self.dir / "practice" / "cards.json").write_text(json.dumps({"1": {"question": "Who pays?", "why": "The shop does", "topic": "Fees", "from": "T-1"}}))
         self.put("T-1", stage="quiz", turn="you", challenge={"items": [{"id": "q1", "topic": "Fees", "verdict": "partial"}, {"id": "q2", "topic": "Lost"}]})
         tidy.run()
         self.assertEqual([q["question"] for q in self.read("T-1.json")["challenge"]["items"]], ["Who pays?"])
         self.assertIn("Lost", (self.dir / "archive" / "tidy.jsonl").read_text())
+
+    def test_a_question_that_nobody_can_answer_is_archived(self):
+        good = {"id": "q2", "question": "Who pays?", "choices": ["The shop", "Ana"], "right": "The shop"}
+        told = {"id": "q3", "question": "Why?", "verdict": "pass", "answers": [{"at": "2030-01-01T10:00", "text": "Because"}]}
+        self.put("T-1", stage="ready", turn="others", challenge={"total": 3, "items": [{"id": "q1", "question": "Choose one", "verdict": "partial"}, good, told]})
+        tidy.run()
+        self.assertEqual(self.read("T-1.json")["challenge"], {"total": 2, "items": [good, told]})
+        self.assertIn("Choose one", (self.dir / "archive" / "tidy.jsonl").read_text())
+        self.assertEqual(tidy.run(), [])
 
     def test_earlier_note_and_done_item_are_closed_with_the_old_values_kept(self):
         self.put("note", note=True, due="2020-01-01", stage="ready", turn="you")
