@@ -10,11 +10,17 @@ Only the first two are progress. The page never shows a spinner for the others."
 import datetime
 import json
 
+import config
+import helpers
+
 QUIET = 15  # minutes without news before the page says that it stopped, when no helper can be seen (helpers.py)
 SILENT, LEFT = 10, 2  # minutes without a sign of a helper that runs, and after one ended without handing the item back
 NAMES = {"waiting": "Sent. Your assistant picks it up next", "working": "Your assistant is working on it",
          "off": "Saved. Your assistant is off, so nobody works on it", "stopped": "No news from your assistant",
          "idle": "The work ended without handing this back. Your assistant is asked to finish it"}
+FAILS = {"rate_limit": "Your assistant stopped: the usage limit is reached", "authentication_failed": "Your assistant stopped: it must log in again. Look in the terminal",
+         "billing_error": "Your assistant stopped: there is a problem with the payment of your plan", "server_error": "Your assistant stopped: its service has a problem"}  # what Claude Code says about an error (guard.py)
+FAILED = "Your assistant stopped with an error. Look in the terminal"
 
 
 def state(kind, since, step="", name="", **more):
@@ -26,6 +32,17 @@ def minutes(at, now=None):
         return int(((now or datetime.datetime.now().astimezone()) - datetime.datetime.fromisoformat(at)).total_seconds() // 60)
     except (TypeError, ValueError):
         return 0
+
+
+def failure():
+    """Why the chat stopped, or None: {"at", "error", "text"}. The reason is old as soon as the chat goes on."""
+    try:
+        path = config.STATE / ".failed"
+        then = path.stat().st_mtime
+        d = json.loads(path.read_text(encoding="utf-8"))
+        return d if isinstance(d, dict) and d.get("at") and then > helpers.last_sign() - 30 and minutes(d["at"]) < 24 * 60 else None
+    except (OSError, ValueError):
+        return None
 
 
 def told(c):
@@ -41,6 +58,10 @@ def of(c, listening, busy, now=None, helper=None):
     pending = [e for e in c.get("inbox") or [] if e.get("seq", 0) > c.get("seen", 0)]
     if not (listening or busy):
         return state("off", pending[0].get("at")) if pending else state("off", c.get("updated"), name="Interrupted, continues when your assistant is open")
+    bad = failure()
+    if bad and str(c.get("updated") or "") <= bad["at"] and not (helper and not helper["ended"] and helper["at"] > bad["at"]):
+        name, says = FAILS.get(bad.get("error"), FAILED), " ".join(str(bad.get("text") or "").split())[:160]
+        return state("stopped", bad["at"], name=f"{name}. It says: {says}" if says else name)
     if pending:
         return state("waiting", pending[0].get("at"), name="" if listening else "Sent. Your assistant finishes something else first")
     news = max(str(c.get("updated") or ""), str(c.get("seen_at") or ""))

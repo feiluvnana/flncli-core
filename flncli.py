@@ -51,7 +51,7 @@ def open_page(board, show, item=""):
         system.browser(url)
 
 
-def session(root, name):
+def new_chat(root, name):
     """Every chat is new: a long one makes each message cost more and forgets more. `flncli board resume` hands it what the last one left unfinished."""
     how, sid = agents.ALL[name], str(uuid.uuid4())
     if how.get("make_id"):  # this agent chooses the ID of a chat itself
@@ -96,6 +96,8 @@ def check():
                 line(False, f"Source {name}", f"{type(e).__name__}: {str(e)[:200]}")
     except Exception as e:
         line(False, "sources", f"{type(e).__name__}: {str(e)[:200]}")
+    for x in agents.wrong_helpers("claude"):
+        line(False, "Your own helpers", x)
     line(True, "Tools", ", ".join(n for n in loader.modules() if loader.on(n)) or "none is on")
     for ok, name, text in loader.check():
         line(ok, f"Tool {name}", text)
@@ -167,6 +169,7 @@ def main():
     import board
     import improve
     import loader
+    import session
     import stats
     import tidy
     if cmd == "check":
@@ -217,6 +220,7 @@ def main():
         if not rest:
             sys.exit('Say what to do. Example: flncli run small "draft a reply to the review on PR 12"')
         name = agents.pick(chosen)
+        os.environ.update(agents.environment(name))
         line, known = agents.command(name, "job", " ".join(rest), DRAFT_ONLY, model or size), "json" in agents.ALL[name]["job"]
         p = subprocess.run(system.program(line), cwd=config.WORK, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE if known else None, text=True)
         if known:  # log what it used, then print only the answer
@@ -237,23 +241,30 @@ def main():
         if args and args[0] == flow:
             args.pop(0)
         open_page(board, show, "" if flow == "work" else flow)
-        ids = session(config.WORK, name)
+        ids = new_chat(config.WORK, name)
         sizes = ", ".join(f"{k} = {v}" for k, v in agents.ALL[name]["models"].items()) or "use your own default for all"
         text, more = (HOME / "assistant.md").read_text(), loader.prompt()
         at = text.find("\n## ", text.find("\n## Work") + 1)  # what the modules add is about the work, so it stands at the end of that part
-        role = (f"{text[:at].rstrip()}\n{more}\n{text[at:]}" if more else text).replace("{flows}", "\n".join(f"- `{k}`: {f.get('file') or 'the skill ' + f['skill']}" for k, f in flows.items())).replace("{models}", sizes).replace("{helpers}", agents.helper_names(name)).replace("{languages}", ", ".join(config.setting("languages"))).replace("{core}", str(HOME)).replace("{home}", str(config.ROOT))
+        role = (f"{text[:at].rstrip()}\n{more}\n{text[at:]}" if more else text).replace("{flows}", "\n".join(f"- `{k}`: {f.get('file') or 'the skill ' + f['skill']}" for k, f in flows.items())).replace("{models}", sizes).replace("{helpers}", agents.helper_names(name)).replace("{max_helpers}", str(agents.setting("max_helpers", 4))).replace("{languages}", ", ".join(config.setting("languages"))).replace("{core}", str(HOME)).replace("{home}", str(config.ROOT))
         role += f"\n## What the user taught you\n\n{board.learned()}" if board.learned().strip() else ""
         words = " ".join(args) or (flows[flow].get("default", "") if cmd == flow else cmd)
         prompt = agents.ask(name, flow, words)
+        if flow == "work" and (mode := words or "work") in ("work", *flows["work"].get("modes", []), flows["work"].get("default")):
+            prompt += "\n\n" + board.sweep_note(mode)
+            board.sweep_starts(mode)
         stats.log("chat", agent=name, id=ids[-1] if ids else "", flow=flow)
         if loader.has("improve") and improve.start():
             prompt += "\n\n" + improve.ASK
         if loader.has("tidy") and tidy.start():
             prompt += "\n\n" + tidy.ASK
-        line = agents.command(name, "chat", prompt, role, model or config.setting("assistant_model"), ids, full=bool(flows[flow].get("skill")) and "skill" in agents.ALL[name])
+        full = bool(flows[flow].get("skill")) and "skill" in agents.ALL[name]
+        line = agents.command(name, "chat", prompt, role, model or config.setting("assistant_model"), ids, full=full)
         if not config.WORK.is_dir():
             sys.exit(f"{config.WORK} does not exist. Correct work_dir in {config.ROOT / config.NAME}")
         os.chdir(config.WORK)
+        if flow == "work" and not full and session.possible(name):
+            session.run(line, ids[-1], name, ["--model", model] if model else [])
+        os.environ.update(agents.environment(name))
         system.become(line)  # the agent's normal screen, with its normal permission questions
     else:
         sys.exit(f"Unknown: {cmd}\n{__doc__}")
