@@ -209,6 +209,19 @@ class Runs(unittest.TestCase):
             for wrong in ("I did this", "Mark as done", ">Skip<", "Not explained yet", "In plain words"):
                 self.assertNotIn(wrong, html)
 
+    def test_a_click_that_was_taken_leaves_nothing_to_press_again(self):
+        """Between the click and the next step the item still has the buttons of the old step. A second click could run a step twice."""
+        for state in ("you", "unsure", "failed", "off"):
+            html = draw(item(state, ["done", "again", "finished", "skip", "stop"], turn="claude", action="Going on"))
+            self.assertNotIn("data-wfstep", html, state)
+            self.assertIn("Stop this run", html)
+        self.assertIn("data-wfstep", draw(item("assistant", ["done", "skip", "stop"], turn="claude")))  # that step really is open
+
+    def test_the_name_of_a_step_is_never_translated(self):
+        i = item(action="Look at it")
+        i["step_list"][0]["name"] = "Settings"
+        self.assertIn("<span data-raw>Settings</span>", draw(i))
+
     def test_stop_and_always_ask_once_more_in_the_page(self):
         self.assertNotIn('data-wfstep="stop"', draw(item()))
         self.assertIn('data-wfstep="stop"', draw(item(), "sure='stop:report-1'"))
@@ -261,7 +274,7 @@ class Runs(unittest.TestCase):
 class Vietnamese(unittest.TestCase):
     def test_everything_drawn_here_is_translated(self):
         words = json.loads((CORE / "lang" / "vi.json").read_text(encoding="utf-8"))
-        w = flow(inputs=[{"id": "place", "label": "Ort", "default": ""}], when=["daily 09:00", "last workday 14:00", "day 25 09:00", "New file: ~/in/*.csv"], last=[{"key": "x", "state": "done", "at": "2030-01-01T09:00:00"}])
+        w = flow(inputs=[{"id": "place", "label": "Ort", "default": ""}], when=["daily 09:00", "last workday 14:00", "day 25 09:00", "mon,thu 10:00", "thu every 2 weeks from 2030-01-10 10:00", "weekdays", "New file: ~/in/*.csv"], last=[{"key": "x", "state": "done", "at": "2030-01-01T09:00:00"}])
         htmls = [page({**w, "on": on}, before="filling='try'") for on in ("on", "off", "new", "changed")] + [page(flow(on="broken", bad=["step get: there is no file a.py in the folder of the workflow"])), run("sel='workflows';return detail()", ALL, workflows=[])]
         four = ["again", "finished", "skip", "stop"]
         htmls += [draw(item(st, four, {"gives": ["total"]}), f"sure='{ask}:report-1'") for st in ("failed", "unsure", "off", "you") for ask in ("stop", "always", "finished")]
