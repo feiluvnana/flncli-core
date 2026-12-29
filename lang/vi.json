@@ -625,5 +625,18 @@
 "I read them": "Tôi đã đọc",
 "What was asked, newest first": "Những gì được hỏi, mới nhất trước",
 "Nobody asked you by name. Take one if you want it": "Không ai gọi đích danh bạn. Muốn thì nhận một việc",
-"Requests to everyone in {0}": "Yêu cầu chung trong {0}"
+"Requests in {0} not aimed at you": "Yêu cầu trong {0} không nhắm tới bạn",
+"No link to the PR was found in this request or its thread": "Không tìm thấy link PR trong yêu cầu này hay luồng của nó",
+"Already approved": "Đã được duyệt",
+"Already merged": "Đã được merge",
+"The PR is closed": "PR đã đóng",
+"The PR is merged": "PR đã merge",
+"The PR was closed without a merge": "PR đã đóng mà không merge",
+"Your group was asked, and nobody by name": "Nhóm của bạn được nhờ, không gọi đích danh ai",
+"Team request": "Nhờ chung nhóm",
+"Mute this channel": "Tắt kênh này",
+"Somebody else took it": "Người khác đã nhận",
+"Came up again": "Lại được nhắc tới",
+"Skip all": "Bỏ qua hết",
+"Skip all suggested tasks": "Bỏ qua mọi việc gợi ý"
 }

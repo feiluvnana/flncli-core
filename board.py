@@ -52,6 +52,7 @@ import practice  # noqa: E402
 import pre  # noqa: E402
 import recap  # noqa: E402
 import routine  # noqa: E402
+import same  # noqa: E402
 import slack  # noqa: E402
 import stats  # noqa: E402
 import system  # noqa: E402
@@ -214,22 +215,40 @@ def unfit(c):
 
 def files(x):
     refs = [*([{"name": Path(x["path"]).name, "path": x["path"]}] if x.get("path") else []), *x.get("refs", [])]
-    return {**({"refs": refs} if refs else {}), **({"digest": max((r["ts"] for r in x["refs"]), key=float)} if x.get("again") and x["kind"] == "choice" and x.get("refs") else {})}
+    return {**({"refs": refs} if refs else {}), **({"digest": max((r["ts"] for r in x["refs"]), key=float)} if same.quiet(x) and x.get("refs") else {})}
+
+
+def signal(c, x):
+    """News from another place about an item that is there: it is written on that item, and no second item is made."""
+    row = {k: x[k] for k in ("from", "by", "title", "url") if x.get(k)}
+    if any({k: s.get(k) for k in row} == row for s in c.get("signals", [])):
+        return
+    c["signals"] = [*c.get("signals", []), {"at": now(), **row}][-20:]
+    history.add(c, [{"at": now(), "by": "flncli", "kind": "signal", "text": x["title"], "from": x["from"], "url": x["url"]}])
+    if x["kind"] == "ask" and (c.get("stage") == "candidate" or c.get("turn") == "others"):
+        c.update(stage="action" if c.get("stage") == "candidate" else c.get("stage"), turn="you", since=now(), action=x["title"][:90])
 
 
 def again(c, x):
     """A newer message for an item that is there: it shows the news, and comes back when it was finished."""
-    quiet, open_ = x["kind"] == "choice", c.get("stage") in ("action", "candidate")
+    quiet, open_ = same.quiet(x), c.get("stage") in ("action", "candidate")
     seen = c.get("digest", "0") if quiet else "0"
     new = [r for r in x.get("refs", []) if float(r.get("ts", 1)) > float(seen)]
     if c.get("stage") == "done":
         for k in ("skipped", "was", "closed_by", "later"):
             c.pop(k, None)
-        c.update(files({**x, "refs": new}), stage="candidate" if quiet else "action", turn="you")
+        c.update(files({**x, "refs": new}), stage="candidate" if x["kind"] == "choice" else "action", turn="you")
         open_ = True
     else:
         taken = {r.get("thread") or r.get("url") for r in new}
         c["refs"] = [*(r for r in c.get("refs", []) if (r.get("thread") or r.get("url")) not in taken), *new]
+    for k in ("by", "note", "why"):
+        if k in x or k == "note" or k == "why" and c.get("low"):
+            c[k] = x.get(k, "")
+    if x["kind"] == "ask" and c.get("stage") == "candidate":
+        c.update(stage="action", turn="you", since=now())
+    if x["kind"] == "ask" and not x.get("team"):  # now somebody asks the user by name
+        c.pop("low", None)
     if quiet:
         c["digest"] = max([seen, *(r["ts"] for r in new)], key=float)
     if open_:
@@ -336,15 +355,15 @@ def said(text, limit=20_000):
 
 
 def workdays(since):
-    """Whole weekdays since then."""
+    """Whole workdays since then. The user's days off do not count."""
     try:
         day = datetime.datetime.fromisoformat(since.replace("Z", "+00:00")).date()
     except ValueError:
         return 0
-    today, n = datetime.date.today(), 0
+    today, n, free = datetime.date.today(), 0, routine.off()
     while day < today and n < 100:
         day += datetime.timedelta(days=1)
-        n += day.weekday() < 5
+        n += routine.workday(day, free)
     return n
 
 
@@ -355,12 +374,37 @@ def unread(s):
 
 
 def skipped():
-    """Keys, links and PRs of everything the user skipped."""
+    """Keys, links, threads and PRs of everything the user skipped."""
     out = set()
     for c in map(load, SD.glob("*.json")):
         if c.get("stage") == "done" and c.get("skipped"):
-            out |= {c["key"], c.get("url"), *([c["pr"]] if isinstance(c.get("pr"), str) else c.get("pr") or [])}
+            # who skips a request about a PR does not skip what happens to that PR when it is the user's own
+            out |= {c["key"], *same.names(c), *(r.get("thread") for r in c.get("refs", [])), *(f"ask about {r}" for r in same.mains(c))} - (same.mains(c) if c.get("from") == "Slack" else set())
     return out - {None, ""}
+
+
+def unwanted(x, gone):
+    """The user skipped it. A Slack thread comes back only when a new message there names the user."""
+    about = {f"ask about {r}" for r in same.mains(x)} if x.get("kind") in same.SOURCES else set()
+    if x.get("thread"):
+        return x["url"] in gone or not x.get("named") and bool({x["thread"], x["ref"], *about} & gone)
+    if x.get("again"):  # the quiet line of a channel. Skipping the line mutes the channel, else each request in it is looked at on its own
+        x["refs"] = [r for r in x.get("refs", []) if not {r.get("thread"), f"ask about {same.ref_of(r.get('pr'))}"} & gone]
+        return x["ref"] in gone or not x["refs"]
+    return bool({x.get("key"), x.get("ref"), x.get("url"), *about} & gone)
+
+
+def answered(x, items):
+    """A repeat about work that is done stays closed: only a message that is really for the user opens it again."""
+    if same.quiet(x):  # what the user already has as an item of its own is no news in the quiet line
+        busy = {n for c in items if same.real(c) and c.get("stage") != "done" for n in same.names(c)}
+        x["refs"] = [r for r in x.get("refs", []) if not {r.get("thread"), same.ref_of(r.get("pr"))} & busy]
+        return not x["refs"]
+    if x.get("kind") not in same.SOURCES or x.get("named"):
+        return False
+    own = same.find(x, items)
+    follow_up = x.get("thread") and not x.get("team") and x["kind"] == "ask"
+    return bool(own) and own.get("stage") == "done" and not (follow_up and x["thread"] in same.threads(own))
 
 
 def drop_news():
@@ -369,13 +413,13 @@ def drop_news():
     with locked("news") as s:
         for e in unread(s):
             if e["type"] == "news":
-                e["items"] = [x for x in e["items"] if not {x.get("key"), x.get("ref"), x.get("url")} & gone]
+                e["items"] = [x for x in e["items"] if not unwanted(x, gone)]
         s["inbox"] = [e for e in s.get("inbox", []) if e["type"] != "news" or e["items"]]
 
 
 def hidden(items):
-    """URLs whose row must not be shown again: an item of the page has it, or the user skipped it."""
-    return {c.get("url") for c in items if c and (c.get("stage") != "done" or c.get("skipped"))} - {None, ""}
+    """Links and PRs whose row must not be shown again: an item of the page is about it, or the user skipped it."""
+    return {x for c in items if c and (c.get("stage") != "done" or c.get("skipped")) for x in (c.get("url"), *same.mains(c))} - {None, ""}
 
 
 def finish(key, why):
@@ -454,12 +498,13 @@ class Github:
 
     def read(self):
         """Everything from GitHub in one question."""
-        self.env = self.env or self.token_env()
-        waiting = {}  # items that wait for another PR or issue
-        for c in map(load, SD.glob("*.json")):
-            if c.get("stage") != "done":
-                waiting.update({x: None for x in c.get("after") or [] if isinstance(x, str) and REF.fullmatch(x)})
-        extra = "".join(f'\na{i}:repository(owner:"{m[1]}",name:"{m[2]}"){{issueOrPullRequest(number:{m[3]}){{... on PullRequest{{state}} ... on Issue{{state}}}}}}'
+        self.env = slack.env = self.env or self.token_env()
+        waiting, mine = {}, {}  # what an item waits for, and the PRs that the open items are about
+        items = [c for c in map(load, SD.glob("*.json")) if c.get("stage") != "done"]
+        for x in [x for c in items for x in c.get("after") or []] + [x for c in items for x in sorted(same.mains(c))]:
+            if isinstance(x, str) and REF.fullmatch(x) and len(waiting) < 100:
+                waiting[x] = None
+        extra = "".join(f'\na{i}:repository(owner:"{m[1]}",name:"{m[2]}"){{issueOrPullRequest(number:{m[3]}){{... on PullRequest{{state viewerDidAuthor}} ... on Issue{{state}}}}}}'
                         for i, m in enumerate(map(REF.fullmatch, waiting)))
         p = subprocess.run(["gh", "api", "graphql", "-f", f"query={QUERY % extra}"], capture_output=True, text=True, env=self.env, timeout=60)
         if p.returncode and not (extra and '"viewer"' in p.stdout):  # one wrong `after` must not hide everything else
@@ -469,11 +514,13 @@ class Github:
         issue = lambda n: {"ref": ref(n), "title": n["title"], "url": n["url"]}
         local = lambda t: datetime.datetime.fromisoformat(t.replace("Z", "+00:00")).astimezone().date().isoformat()
         for i, x in enumerate(waiting):
-            waiting[x] = ((d.get(f"a{i}") or {}).get("issueOrPullRequest") or {}).get("state")
+            got = (d.get(f"a{i}") or {}).get("issueOrPullRequest") or {}
+            waiting[x], mine[x] = got.get("state"), got.get("viewerDidAuthor")
         return {"open": [self.pr(n, ref(n), d["viewer"]["login"]) for n in d["viewer"]["open"]["nodes"]],
                 "issues": [issue(n) for n in d["assigned"]["nodes"] if n],
                 "closed": [issue(n) for n in d["closed"]["nodes"] if n],
                 "after": waiting,
+                "mine": mine,  # {PR: is it the user's own}, None for an issue
                 "merged_on": [{"ref": ref(n), "title": n["title"], "day": local(n["mergedAt"])} for n in d["viewer"]["merged"]["nodes"]],
                 "merged": [ref(n) for n in d["viewer"]["merged"]["nodes"]],
                 "asked": [{"ref": ref(n), "title": n["title"], "url": n["url"], "since": n["createdAt"][:10],
@@ -486,6 +533,7 @@ class Github:
             try:
                 self.data = self.read()
                 self.error, self.at = None, now()
+                slack.own = {x["url"] for x in self.data["open"]}
                 self.fails.pop("GitHub", None)
                 fresh += self.changed("github", lambda: watch.github(self.data), read)
             except Exception as e:  # keep the page up, and show that the data is old
@@ -517,7 +565,8 @@ class Github:
             tidy.run()
         except Exception as e:  # stale data staying a little longer must not stop the round
             improve.crash(e)
-        system.save(watch.ROWS, json.dumps({"at": now(), "rows": self.rows, "asked": [x for x in self.data["asked"] if x["url"] not in hidden(map(load, SD.glob("*.json")))], "open": self.data["open"]}, ensure_ascii=False))
+        taken = hidden(map(load, SD.glob("*.json")))
+        system.save(watch.ROWS, json.dumps({"at": now(), "rows": self.rows, "asked": [x for x in self.data["asked"] if not {x["url"], x["ref"]} & taken], "open": self.data["open"]}, ensure_ascii=False))
 
     def limited(self, name, read_source, seconds=120):
         """A source that hangs must not stop the others."""
@@ -573,29 +622,37 @@ class Github:
         """The very first look: what is already assigned shows as work to pick up. Nobody is woken and nothing starts."""
         for x in [x for x in rows.values() if x["kind"] in ("issue", "choice")][:30]:
             key = key_for(x)
-            if not (SD / f"{key}.json").exists():
+            if not (SD / f"{key}.json").exists() and not same.find(x, map(load, SD.glob("*.json"))):
                 with locked(key) as s:
-                    s.update(title=x["title"], url=x["url"], **files(x), **{"from": x["from"], "stage": "candidate", "turn": "you", "action": x["title"][:90]})
+                    s.update(title=x["title"], url=x["url"], **files(x), **{k: x[k] for k in ("by", "why") if x.get(k)}, **{"from": x["from"], "stage": "candidate", "turn": "you", "action": x["title"][:90]})
 
     def tell(self, new):
         """Pass only news to `wait`, one batch per check, so the agent is woken once. What the user skipped is no news."""
         gone = skipped()
-        new = [x for x in new if x.get("again") and x["kind"] == "choice" or not {x["ref"], x.get("url"), key_for(x)} & gone]
+        for x in new:
+            x["key"] = key_for(x)
+        items = [c for c in map(load, SD.glob("*.json")) if c.get("key")]
+        new = [x for x in new if not unwanted(x, gone) and not answered(x, items)]
         waits = [i for e in load(SD / "news.json").get("inbox", []) if e["seq"] > load(SD / "news.json").get("seen", 0) for i in e.get("items", [])]
         waiting = sum(i.get("stage") in ("code", "test", "review") and i.get("turn") == "you" for i in map(load, SD.glob("*.json")))
         hold = f"{waiting} things already wait for the user's review" if waiting >= config.setting("review_limit") else ""
-        home = {r: c["key"] for c in map(load, SD.glob("*.json")) if c.get("stage") != "done" for r in ([c["pr"]] if isinstance(c.get("pr"), str) else c.get("pr") or [])}
         for x in new:  # on the page first, so it shows even with no chat open
-            key = x["key"] = home.get(x["ref"]) or key_for(x)
+            own = same.find(x, [c for c in map(load, SD.glob("*.json")) if c.get("key")])
+            old = x["key"]
+            key = x["key"] = own["key"] if own and own.get("stage") != "done" else old
             for k in {key, x["ref"]}:
                 snooze(k, None)
-            if x.get("again") and (SD / f"{key}.json").exists():
+            if key != old:
+                with locked(key) as s:
+                    signal(s, x)
+            elif x.get("again") and (SD / f"{key}.json").exists():
                 with locked(key) as s:
                     again(s, x)
             elif x["kind"] in ("issue", "ask", "choice") and not (SD / f"{key}.json").exists():
                 with locked(key) as s:
-                    s.update(title=x["title"], url=x["url"], **files(x), **(
-                        {"from": x["from"], "stage": "action", "turn": "you", "action": x["title"][:90]} if x["kind"] == "ask" else
+                    s.update(title=x["title"], url=x["url"], **files(x), **{k: x[k] for k in ("by", "note", "why") if x.get(k)}, **(
+                        {"from": x["from"], "stage": "action", "turn": "you", "action": x["title"][:90],
+                         **({"low": True, "why": "Your group was asked, and nobody by name"} if x.get("team") else {})} if x["kind"] == "ask" else
                         {"from": x["from"], "stage": "candidate", "turn": "you", "action": x["title"][:90]} if x["kind"] == "choice" else
                         {"from": x["from"], "stage": "candidate", "turn": "you", "action": x["title"][:90], "why": f"New work, on hold: {waiting} things wait for your review"} if hold else
                         {"from": x["from"], "stage": "code", "turn": "claude",
@@ -634,6 +691,7 @@ class Github:
         """Write down that a PR was merged, because GitHub's list only holds the newest ones."""
         merged = set(self.data["merged"])
         self.close({x["ref"]: {**x, "settled": "Closed on GitHub"} for x in self.data["closed"]})
+        mine = self.data.get("mine") or {}
         state = self.data.get("after") or {}
         for path in SD.glob("*.json"):
             c = load(path)
@@ -644,6 +702,15 @@ class Github:
             refs = [c["pr"]] if isinstance(c.get("pr"), str) else c.get("pr") or []
             if c.get("stage") == "ready" and not (c.get("hold") and c.get("turn") == "claude") and not c.get("kept") and refs and all(x in merged for x in refs):
                 finish(c["key"], "Merged")
+                continue
+            about = same.mains(c)
+            over = {state.get(x) for x in about}
+            if not about or not over <= {"MERGED", "CLOSED"} or c.get("kept") or c.get("turn") == "claude" or c.get("stage") not in ("candidate", "action", "review", "ready"):
+                continue
+            if all(mine.get(x) is False for x in about):  # somebody else's PR: nobody waits for the user there any more
+                finish(c["key"], "The PR is merged" if "MERGED" in over else "The PR is closed")
+            elif over == {"CLOSED"} and all(mine.get(x) for x in about):
+                finish(c["key"], "The PR was closed without a merge")
 
     def allows(self, c):
         """The user pressed Allow for this very text, not long ago. It lives in the memory of the page only, so no file or command can make one."""
@@ -960,7 +1027,7 @@ def snapshot(gh):
     items += [{"key": p["ref"], "title": p["title"], "url": p["url"], "stage": "ready", "turn": p["turn"],
                "action": p["action"], "why": p.get("why", ""), "prs": [p], "auto": True, "since": p["since"] if p["action"] == "Waiting for review" else p["at"], "recap": recap.get(p["ref"])} for r, p in prs.items() if r not in linked]
     away, today, days = snoozed(), datetime.date.today().isoformat(), config.setting("nudge_days")
-    asked = [{**p, "recap": recap.get(f"ask:{p['ref']}"), "later": away.get(f"ask:{p['ref']}", "")} for p in gh.data["asked"] if p["url"] not in taken]
+    asked = [{**p, "recap": recap.get(f"ask:{p['ref']}"), "later": away.get(f"ask:{p['ref']}", "")} for p in gh.data["asked"] if not {p["url"], p["ref"]} & taken]
     on, own = config.setting("github_on"), config.reader()
     for c in items + asked:
         c["can_recap"] = bool(c.get("url")) and (on and c["url"].startswith("https://github.com/") or bool(own))
@@ -986,7 +1053,7 @@ def snapshot(gh):
     for c in items + asked:
         if c["later"] and c["later"] <= now():
             c["later"] = ""
-    items.sort(key=lambda c: (not c.get("urgent"), str(c.get("due") or "9"), str(c.get("since") or "9")))
+    items.sort(key=lambda c: (not c.get("urgent"), bool(c.get("low")), str(c.get("due") or "9"), str(c.get("since") or "9")))
     listening, busy = age(LISTEN) < 10, age(BUSY) < 45 * 60
     for c in items:
         if c.get("turn") == "claude" and listening and (n := minutes(c.get("updated"))) >= 45:
@@ -1218,7 +1285,7 @@ def handler(port, token, gh, owner):
                             raise ValueError("bad value")
                         if b["how"] == "skipped":
                             s["skipped"] = True
-                        if b["how"] == "done" or s.get("url") not in asks or s.get("turn") == "claude":  # skipping a review that nobody works on costs nothing
+                        if b["how"] == "done" or s.get("turn") == "claude" or s.get("stage") not in ("candidate", "action") or s.get("did") or s.get("repos"):  # skipping what nobody worked on costs nothing
                             add_event(s, type="close", how=b["how"])
                         s["was"] = {k: s.get(k) for k in ("stage", "turn", "action")}
                         s.update(stage="done", turn="done", action="Skipped" if b["how"] == "skipped" else "You did this")

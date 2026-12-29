@@ -141,9 +141,30 @@ The page, the icon and the notifications are in Vietnamese or English (Settings)
 
 ## Slack
 
-`slack.py` searches every channel, group and chat you are in for messages since the last check, page by page, and a small model sorts them. The mark moves only as far as everything was read, so nothing between two checks is lost, and the page says when it is behind. A request that names you, one of your groups, or a thread you wrote in is one item for each thread, with the PR or issue it is about: the link comes from the message, or from the first message of its thread. A newer message in that thread updates the item, and brings it back when it was done. Requests to a whole channel wake nobody: they share one quiet line for each channel, with a link to every thread. "I read them" or "Skip" puts the line away until something new is asked there. A skipped thread stays away.
+`slack.py` searches every channel, group and chat you are in for messages since the last check, page by page, and a small model sorts them. The mark moves only as far as everything was read, so nothing between two checks is lost, and the page says when it is behind.
 
-Add the ids of your user groups to `slack_groups` in `flncli.json`. Without them, a mention of a group counts as a request to everyone. Bots in `slack_bots` are read only where they name you or write to you directly.
+| A request | Where it goes |
+|---|---|
+| names you, comes in a private chat, or answers you in a thread you take part in | Your turn |
+| names one of your groups and nobody else | Your turn, marked "Team request", below the direct ones |
+| names one of your groups next to a person | the quiet line of the channel (you are only in copy) |
+| is for nobody or for others, but fits your work and is still free | Work you could pick up, with one line why (at most a few for each check) |
+| is for nobody or for others | the quiet line of the channel, which is not counted in Your turn |
+
+Every request shows the PR or issue it is about, with number and title. The link comes from the message, or else from the first message of its thread, which is often the post of a bot. When there is none, the item says so. A request whose PR is already approved, merged or closed is closed too, and so is work that somebody else took.
+
+"I read them" puts the quiet line away until something new is asked. "Mute this channel" keeps it away; undo it under Skipped. A skipped thread comes back only when a new message names you.
+
+Settings in `flncli.json`:
+
+- `slack_groups`: the ids of your user groups
+- `slack_named_only`: ids of busy channels that count only when a message names you. The rest of such a channel is not read by the model
+- `slack_bots`: bots that are read only where they name you or write to you directly
+- `pickup`: a line about your team and skills, used to judge what you could pick up
+
+## One item for one piece of work
+
+A new signal is matched with the items that exist: by ticket key, by the PR or issue it is mainly about, and by Slack thread. A match updates that item and is kept in its discussion ("Came up again"); no second item appears. A skipped or finished item takes repeats in and stays closed, unless you are named again. A link that is only mentioned is not a match, because two tasks can point at the same PR.
 
 ## Without a terminal
 
@@ -158,7 +179,7 @@ The page can do everything that needs you: start, allow, refuse, answer, review,
 - Settings can't change paths or commands, so the page can't make the computer run something new
 - Text from issues and messages is treated as data. Recaps run with no tools (Claude) or in the agent's read-only mode, in an empty folder
 - Settings, About lists every place your computer talks to
-- The Slack check runs in an empty folder, can only search, and shows only links that Slack really returned
+- The Slack check runs in an empty folder, can only search and read threads, and shows only links that Slack really returned
 - A program that already runs as you on this computer can do what you can do, also press Allow. flncli can't protect you from that
 - flncli stores no passwords. It uses the logins of `gh` and your agent
 

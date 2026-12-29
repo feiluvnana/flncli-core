@@ -33,7 +33,7 @@ class Improve(unittest.TestCase):
 
     def test_asks_once_and_done_consumes(self):
         log = (f'Traceback (most recent call last):\n  File "{config.HOME / "board.py"}", line 7, in round\n    x()\n'
-               f'  File "/somewhere/private/sources.py", line 2, in x\nKeyError: \'secret\'\n')
+               f'  File "/somewhere/hidden-folder/sources.py", line 2, in x\nKeyError: \'secret\'\n')
         (config.STATE / ".board.log").write_text(log)
         config.LEARNED.write_text("- Fewer buttons\n")
         self.assertTrue(improve.start())
@@ -42,7 +42,7 @@ class Improve(unittest.TestCase):
         self.assertIn("KeyError at board.py:7 in round", out)
         self.assertIn("Fewer buttons", out)
         self.assertNotIn("secret", out)
-        self.assertNotIn("private", out)
+        self.assertNotIn("hidden-folder", out)
         improve.done([])
         self.assertEqual(improve.collect()["reasons"], [])
 

@@ -21,9 +21,11 @@ import config  # noqa: E402
 import practice  # noqa: E402
 import stats  # noqa: E402
 import system  # noqa: E402
+import history  # noqa: E402
 import pre  # noqa: E402
 import ready  # noqa: E402
 import routine  # noqa: E402
+import same  # noqa: E402
 import slack  # noqa: E402
 import watch  # noqa: E402
 
@@ -626,7 +628,7 @@ class Parts(unittest.TestCase):
 
         def model(tool, prompt, *a):
             asked.append(prompt)
-            return "\n".join(json.dumps({"n": n, "who": "x", "ask": ask}) for n, ask in picked.items())
+            return "\n".join(json.dumps({"n": n, "who": "x", **(ask if isinstance(ask, dict) else {"ask": ask})}) for n, ask in picked.items())
         with mock.patch.object(slack, "turn", lambda *a: []), mock.patch.object(slack, "pages", lambda *a: ([(["\n".join(found(*x) for x in texts)], True)], "UME")), mock.patch.object(slack.agents, "text", model):
             return slack.check(), asked
 
@@ -644,8 +646,8 @@ class Parts(unittest.TestCase):
         self.assertIn('(about: shop#12, "New PR Add a cart")', asked[0])
         ask, quiet = rows[f"slack:C1:{at(0).replace('.', '')}"], rows["slack:C1:all"]
         self.assertEqual(len(rows), 2)
-        self.assertEqual((ask["kind"], ask["title"], ask["refs"][0]["url"]), ("ask", "U2: asks for a review today (shop#12)", "https://git.example/team/shop/pull/12"))
-        self.assertEqual((quiet["kind"], [x["name"] for x in quiet["refs"]]), ("choice", ["U3: asks for a review (shop#7)", "U3: asks who can review (shop#8)"]))
+        self.assertEqual((ask["kind"], ask["title"], ask["refs"][0]["url"]), ("ask", "shop#12 Add a cart · asks for a review today", "https://git.example/team/shop/pull/12"))
+        self.assertEqual((quiet["kind"], [x["name"] for x in quiet["refs"]]), ("choice", ["shop#7 · asks for a review · U3", "shop#8 · asks who can review · U3"]))
 
         b = object.__new__(board.Github)
         give = lambda rows: b.tell([{**{k: v for k, v in x.items() if k != "sig"}, "size": "small"} for x in rows.values()])
@@ -660,12 +662,80 @@ class Parts(unittest.TestCase):
                                        {0: "asks again", 1: "asks again", 2: "needs help"})
         self.assertIn("shop#12", asked[0])  # the parent is remembered from the check before
         give({k: rows[k] for k in ("slack:C1:all", f"slack:C1:{at(0).replace('.', '')}")})
-        self.assertEqual((read(ask["ref"])["stage"], read(ask["ref"])["title"]), ("action", "U2: asks again (shop#12)"))
-        self.assertEqual([x["name"] for x in read("slack-C1-all")["refs"]], ["U3: asks again (shop#8)", "U4: needs help (#c1)"])  # only what is new
+        self.assertEqual((read(ask["ref"])["stage"], read(ask["ref"])["title"]), ("action", "shop#12 Add a cart · asks again"))
+        self.assertEqual([x["name"] for x in read("slack-C1-all")["refs"]], ["shop#8 · asks again · U3", "needs help · U4"])  # only what is new
         with board.locked(ask["ref"]) as s:
             s.update(stage="done", turn="done", skipped=True)
-        give(rows)
-        self.assertEqual(read(ask["ref"])["stage"], "done")
+        give({k: {**x, "named": False, "sig": "later"} for k, x in rows.items()})
+        self.assertEqual(read(ask["ref"])["stage"], "done")  # a skipped thread stays skipped until somebody names the user again
+
+    def test_slack_only_gives_the_user_what_is_aimed_at_them(self):
+        slack.FILE.unlink(missing_ok=True)
+        t = int(time.time()) - 5000
+        at = lambda n: f"{t + n}.000100"
+        texts = [("C8", at(1), at(1), "U2", "<@UME> please look"), ("C8", at(2), at(2), "U2", "<@U7> please look"), ("C8", at(3), at(3), "U2", "<!subteam^S9> please look"),
+                 ("C8", at(4), at(4), "U2", "<!subteam^S1> please look"), ("C8", at(5), at(5), "U2", "<!subteam^S1> <@U7> please look"),
+                 ("C9", at(6), at(6), "U2", "<!subteam^S1> please look"), ("C9", at(7), at(7), "U2", "<@UME> please look"),
+                 ("C8", at(8), at(8), "U2", "can somebody fix the cart?"), ("C9", at(9), at(9), "U2", "can somebody fix the shop?")]
+        picked = {n: {"ask": f"ask {n}", **({"take": "You built the cart"} if n > 5 else {})} for n in range(9)}
+        with mock.patch.dict(config.CFG, {"slack_groups": ["S1"], "slack_named_only": ["C9"]}):
+            rows, _ = self.slack_check(texts, picked)
+            self.assertEqual({x["title"]: x.get("team", False) for x in rows.values() if x["kind"] == "ask"}, {"ask 0": False, "ask 3": True, "ask 5": False})
+            self.assertEqual([x["name"] for x in rows["slack:C8:all"]["refs"]], ["ask 1 · U2", "ask 2 · U2", "ask 4 · U2"])
+            self.assertNotIn("slack:C9:all", rows)  # that channel is silent, and the model never sees its other messages
+            free = [x for x in rows.values() if x.get("pick")]
+            self.assertEqual([(x["kind"], x["title"], x["why"]) for x in free], [("choice", "ask 6", "You built the cart")])
+            b = object.__new__(board.Github)
+            give = lambda rows: b.tell([{**{k: v for k, v in x.items() if k != "sig"}, "size": "small"} for x in rows.values()])
+            read = lambda x: json.loads((board.SD / f"{x['ref']}.json").read_text())
+            give(rows)
+            self.assertEqual((read(free[0])["stage"], read(free[0])["why"]), ("candidate", "You built the cart"))
+            self.assertTrue(read(next(x for x in rows.values() if x.get("team")))["low"])
+            self.assertEqual(read(rows["slack:C8:all"])["stage"], "candidate")  # so it is not in "your turn"
+            rows, _ = self.slack_check([("C8", at(8), at(10), "U5", "I take it")], {0: {"taken": True}})
+            gone = [x for x in rows.values() if x.get("settled")]
+            self.assertEqual([x["settled"] for x in gone if x.get("pick")], ["Somebody else took it"])
+
+    def test_a_skipped_channel_line_stays_away(self):
+        b = object.__new__(board.Github)
+        row = {"kind": "choice", "ref": "slack-C5-all", "from": "Slack", "url": "https://team.slack.com/archives/C5/p1", "title": "Requests in #c5 not aimed at you", "again": True, "size": "small",
+               "refs": [{"name": "help", "url": "https://team.slack.com/archives/C5/p1", "thread": "C5:1", "ts": "1.0"}]}
+        b.tell([row])
+        with board.locked("slack-C5-all") as s:
+            s.update(stage="done", turn="done", skipped=True)
+        b.tell([{**row, "refs": [{"name": "more help", "url": "https://team.slack.com/archives/C5/p2", "thread": "C5:2", "ts": "2.0"}]}])
+        self.assertEqual(board.load(board.SD / "slack-C5-all.json")["stage"], "done")
+
+    def test_the_pr_comes_from_the_first_message_of_the_thread(self):
+        event = lambda text: [{"type": "assistant", "message": {"content": [{"type": "tool_use", "id": "a", "name": slack.THREAD, "input": {"channel_id": "C1", "message_ts": "1.000100"}}]}},
+                              {"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "a", "content": text}]}}]
+        text = "=== THREAD PARENT MESSAGE ===\nFrom: hub [BOT] (ID: UB)\nMessage TS: 1.000100\n> Pull request opened by ann\n> <https://github.com/team/shop/pull/12|#12 Add a cart>\n\n=== THREAD REPLIES ===\nFrom: U2\nplease"
+        got = slack.parents(event(json.dumps({"messages": text})), {"C1:1.000100"})
+        self.assertIn("https://github.com/team/shop/pull/12", json.dumps(got))
+        self.assertIn("Add a cart", json.dumps(got))
+
+    def test_an_approved_or_merged_request_is_over(self):
+        pr = [{"name": "shop#1", "url": "https://github.com/team/shop/pull/1"}]
+        known = lambda **d: {pr[0]["url"]: d}
+        self.assertEqual(slack.settled(pr, "1800000000.0", True, known(over="Already merged")), "Already merged")
+        self.assertEqual(slack.settled(pr, "1800000000.0", False, known(approved="2020-01-01T00:00:00Z")), "Already approved")
+        self.assertEqual(slack.settled(pr, "1800000000.0", True, known(approved="2020-01-01T00:00:00Z")), "")  # named after that approval, so somebody still wants the user
+
+    def test_one_piece_of_work_is_one_item(self):
+        b = object.__new__(board.Github)
+        (board.SD / "SHOP-77.json").write_text(json.dumps({"key": "SHOP-77", "title": "Cart", "stage": "code", "turn": "claude", "since": board.now(), "pr": "team/shop#77", "url": "https://tickets.example/SHOP-77"}))
+        ask = {"kind": "ask", "ref": "slack-C7-77", "from": "Slack", "by": "Ann · #c1", "url": "https://team.slack.com/archives/C7/p77", "title": "asks for news", "refs": [{"name": "shop#77", "url": "https://github.com/team/shop/pull/77"}], "size": "small"}
+        b.tell([ask])
+        self.assertFalse((board.SD / "slack-C7-77.json").exists())
+        item = board.load(board.SD / "SHOP-77.json")
+        self.assertEqual([x["title"] for x in item["signals"]], ["asks for news"])
+        self.assertIn("signal", [x["kind"] for x in history.read(item)])
+        both = [{"key": k, "title": k, "stage": "action", "since": "1", "refs": [{"url": "https://github.com/team/shop/pull/5"}]} for k in ("A-1", "B-2")]
+        self.assertEqual(same.pairs(both), [])  # a PR that both only mention does not make them one
+        a, c = {"key": "A-1", "stage": "code", "repos": [{}], "pr": "team/shop#5", "since": "2", "did": ["x"]}, {"key": "slack-C1-5", "title": "asks", "from": "Slack", "stage": "action", "since": "1", "note": "kept", "refs": [{"url": "https://github.com/team/shop/pull/5"}]}
+        self.assertEqual(same.pairs([c, a]), [(a, c)])
+        same.fold(a, c, "now")
+        self.assertEqual((a["note"], a["did"], a["signals"][0]["title"]), ("kept", ["x"], "asks"))
 
     def test_nothing_talks_to_an_unlisted_place(self):
         """A new network call in the core must also be written in board.talks()."""
