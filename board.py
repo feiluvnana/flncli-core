@@ -57,6 +57,7 @@ import progress  # noqa: E402
 import recap  # noqa: E402
 import routine  # noqa: E402
 import same  # noqa: E402
+import services  # noqa: E402
 import slack  # noqa: E402
 import stages  # noqa: E402
 import stats  # noqa: E402
@@ -209,6 +210,8 @@ def unfit(c):
         out["after"] = 'after must be a list such as ["owner/repo#1"]'
     if isinstance(c.get("env"), dict) and not all(texts(c["env"].get(k, [])) for k in ("urls", "notes")):
         out["env"] = "env.urls and env.notes must be lists of texts"
+    if "services" in c and (bad := services.wrong(c["services"])):
+        out["services"] = bad
     if isinstance(c.get("challenge"), dict) and not (isinstance(q := c["challenge"].get("items", []), list) and all(isinstance(x, dict) and "id" in x for x in q)):
         out["challenge"] = "challenge.items must be a list of objects with an id"
     elif isinstance(c.get("challenge"), dict):
@@ -1169,7 +1172,11 @@ def handler(port, token, gh, owner):
                 c = load(SD / f"{key}.json") if KEY_RE.match(key := self.path[9:]) else {}
                 return self.send(200, json.dumps({"mark": mark(c) if c and gh.allows(c) else ""}))
             if self.path == "/data" and self.allowed():
-                return self.send(200, json.dumps(snapshot(gh), ensure_ascii=False))
+                snap = snapshot(gh)
+                for c in snap["items"]:
+                    if c.get("services"):  # only the page gets the state and the output
+                        c["services"] = services.view(c)
+                return self.send(200, json.dumps(snap, ensure_ascii=False))
             url = urllib.parse.urlsplit(self.path)
             if url.path == "/diff" and self.allowed():
                 q = urllib.parse.parse_qs(url.query)
@@ -1213,8 +1220,17 @@ def handler(port, token, gh, owner):
                 if b.get("type") == "clear_usage":
                     stats.clear_used()
                     return self.send(200, "{}")
-                if b.get("type") in ("restart", "stop", "assistant", "module") and not self.own_page():
+                if b.get("type") in ("restart", "stop", "assistant", "module", "service_run", "service_stop") and not self.own_page():
                     return self.send(403, json.dumps({"error": "only this page can do it"}))
+                if b.get("type") in ("service_run", "service_stop"):
+                    key, *ids = (str(b[k]) for k in ("key", "service", "action"))
+                    if not KEY_RE.match(key):
+                        raise ValueError("unknown item")
+                    if b["type"] == "service_run":
+                        services.run(key, lambda: load(SD / f"{key}.json"), *ids, b.get("hash"))
+                    else:
+                        services.stop(key, *ids)
+                    return self.send(200, "{}")
                 if b.get("type") == "assistant":
                     system.terminal(system.launcher(config.ROOT))
                     return self.send(200, "{}")
@@ -1409,7 +1425,7 @@ def handler(port, token, gh, owner):
 
 def talks():
     """Everything outside this computer that flncli reaches. A test fails when new code talks to a place that is not here."""
-    out = [["This computer only", "the page, at 127.0.0.1"]]
+    out = [["This computer only", "the page, at 127.0.0.1, and a look whether the port of a test environment answers"]]
     if config.setting("github_on"):
         out.append(["GitHub", "through gh and your login. Read only"])
     out += [[n, "the AI service of this agent gets what the chat and its jobs contain"] for n, ok in agents.installed().items() if ok]
@@ -1699,7 +1715,11 @@ def main():
             (SD / ".menu-state").unlink(missing_ok=True)  # from the last run, so it may be wrong now
             threading.Thread(target=gh.loop, daemon=True).start()
             threading.Thread(target=menu_loop, args=(a.port, gh), daemon=True).start()
-            Server(("127.0.0.1", a.port), handler(a.port, secrets.token_urlsafe(24), gh, a.args[0])).serve_forever()
+            services.begin()
+            try:
+                Server(("127.0.0.1", a.port), handler(a.port, secrets.token_urlsafe(24), gh, a.args[0])).serve_forever()
+            finally:
+                services.end()
         elif a.cmd == "put":
             patch = json.loads(given(), strict=False)  # a shell may turn \n into a real line break
             if not isinstance(patch, dict):

@@ -992,7 +992,7 @@ class Parts(unittest.TestCase):
     def test_nothing_talks_to_an_unlisted_place(self):
         """A new network call in the core must also be written in board.talks()."""
         found = {f.name for f in CORE.glob("*.py") if any(w in f.read_text(encoding="utf-8") for w in ("urlopen", "http.client", "import requests", "socket.", "smtplib"))}
-        self.assertEqual(found, {"board.py", "ready.py"})
+        self.assertEqual(found, {"board.py", "ready.py", "services.py"})
         self.assertNotIn("http", (CORE / "menubar.swift").read_text(encoding="utf-8").replace("http://127.0.0.1", ""))
 
     def test_links_from_messages_are_checked(self):
