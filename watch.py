@@ -17,6 +17,7 @@ import shutil
 
 import config
 import loader
+import repair
 import slack
 import system
 
@@ -67,11 +68,19 @@ def sources():
     return found
 
 
-def known(source):
+def _state():
+    """What was seen last time. Only a missing file is a first look: after a damaged one everything new would pass for old, without a word."""
     try:
-        return source in json.loads(FILE.read_text())
-    except (OSError, ValueError):
-        return False
+        state = json.loads(FILE.read_text())
+    except FileNotFoundError:
+        return {}
+    except ValueError:
+        state = None
+    return state if isinstance(state, dict) else repair.own(FILE)
+
+
+def known(source):
+    return source in _state()
 
 
 FIELDS = ("kind", "from", "ref", "title", "url", "sig")
@@ -91,10 +100,7 @@ def usable(rows):
 
 def tries(new, prs):
     """Count failed fixes for each PR. After three, stop waking the agent: the user must look at the cause."""
-    try:
-        state = json.loads(FILE.read_text())
-    except (OSError, ValueError):
-        state = {}
+    state = _state()
     count = state.get("_tries", {})
     good = {f"ci {p['ref']}" for p in prs if p["ci"] == "SUCCESS"} | {f"conflict {p['ref']}" for p in prs if p.get("mergeable", "MERGEABLE") == "MERGEABLE" and not p["conflict"]}
     refs = {p["ref"] for p in prs}  # right after a push GitHub knows nothing yet, and that is not a success
@@ -114,20 +120,14 @@ def tries(new, prs):
 
 def changes(source, now):
     """What is new or changed since last time. `remember` saves it, only after the news is safely on the page."""
-    try:
-        old = json.loads(FILE.read_text()).get(source)
-    except (OSError, ValueError):
-        old = None
+    old = _state().get(source)
     return [] if old is None else [{**{k: v for k, v in x.items() if k != "sig"}, "size": RULES.get(x["kind"], "small")}
                                    for k, x in now.items() if old.get(k) != x["sig"]]
 
 
 def remember(source, now):
     """Things that vanish are remembered too, so they aren't news when they return."""
-    try:
-        state = json.loads(FILE.read_text())
-    except (OSError, ValueError):
-        state = {}
+    state = _state()
     old = state.get(source)
     gone = {k: v for k, v in (old or {}).items() if k not in now}
     merged = {**dict(list(gone.items())[-1000:]), **{k: x["sig"] for k, x in now.items()}}
