@@ -84,7 +84,7 @@ GitHub can be turned off in Settings. It is one query a minute. It costs about 1
 | Work that waits for a named person or event | after the days in Settings, with a text to copy. "I reminded them" lets it wait again, "They answered" gives it to your assistant, "Skip this task" ends it. The last two are in the menu of the item |
 | Your PR that nobody reviews | after the days in Settings, with a reminder to copy |
 | Work that waits for another PR (`after`) | when that one is merged or closed |
-| Routines | on their day and time |
+| Routines | on their day and time. They are listed under Workflows, as Reminders |
 
 Closing works the same way: a merged PR and a closed issue leave the list by themselves. "Put back" undoes it, and then it stays until you close it.
 
@@ -113,16 +113,28 @@ Every call reads the whole chat again, so a chat that starts small stays cheap. 
 
 ## Flows
 
-The core knows no workflow. A **flow** is a set of instructions plus a tab:
+A **flow** tells your assistant how to work with you. It is a set of instructions plus a tab:
 
 - `work`: your own `flows/work.md`, or the core's general one
 - your own: add it to `flows` in `flncli.json` and it gets a tab and the command `flncli <flow>`
+
+## Workflows
+
+A **workflow** is something you do again and again, as a list of steps: a script, a model, your assistant or you. flncli starts it at its time, does what it can, and stops where it needs you. The core has none: yours are in `workflows/` of your folder, and [WORKFLOWS.md](WORKFLOWS.md) says how one is written.
+
+1. Under Workflows, say what you do again and again. Your assistant writes it. It does nothing yet
+2. Open it. You see when it starts, who does each step and what leaves your computer. Below is what it runs: every command and every file
+3. **Turn on** works after all commands, or all changes since your last yes, were on your screen. It is a yes to exactly these files. **Try it** runs it once, and what would be sent is only shown
+4. Each run is an item under Work. It is your turn only when a step needs you: a question, a text that waits for Allow, or an error
+
+The server starts the scripts itself (`runner.py`), so a workflow of scripts costs no tokens and needs no assistant. Steps for a model or your assistant cost tokens.
 
 ## The tabs
 
 | Tab | For |
 |---|---|
 | Work | **Today** (what to do first, what only needs your yes, what is ready to check, what is coming, your daily note), everything that waits for you, and what your assistant is doing |
+| Workflows | what you do again and again: turn on, try, run and turn off, the last runs, and your reminders (`routines`) |
 | Settings | all settings, **Statistics** (work done, answers, tokens, what you use in flncli, what left this computer) and **About flncli**: every tab, flow, connection and agent you have now |
 | your own flows | one tab each |
 
@@ -203,6 +215,8 @@ The page can do everything that needs you: start, allow, refuse, answer, review,
 | `watch.py`, `ready.py` | the one-minute check, and sources that need no script |
 | `pre.py` | checks and lessons before others see your work |
 | `routine.py` | what comes back by the calendar |
+| `workflows.py` | reads and checks your workflows, and keeps your yes to each |
+| `runner.py` | starts them and does their steps |
 | `slack.py` | the Slack check |
 | `same.py` | finds two items about the same task and merges them |
 | `chats.py`, `memory.py` | past chats, and what shapes the assistant's behaviour |
@@ -223,6 +237,7 @@ The page can do everything that needs you: start, allow, refuse, answer, review,
 | `flncli.json` | your setup |
 | `flows/` | your ways of working |
 | `sources.py`, `scripts/` | your own connections |
+| `workflows/` | your workflows, one folder each |
 | `lang/` | your own translations (optional) |
 | `lessons.md`, `learned.md` | what you learned from mistakes, and what your assistant must remember |
 | `state/` | the data below |
@@ -235,6 +250,8 @@ The page can do everything that needs you: start, allow, refuse, answer, review,
 | `stats/log.jsonl` | one line for each thing that happened |
 | `stats/usage.jsonl` | how the page is used, see Usage record |
 | `recaps/` | saved recaps |
+| `runs/` | one folder for each run of a workflow: its files, its output and a copy of the scripts it began with |
+| `.grants` | which workflows you turned on, signed |
 | `chats/` | past chats with the assistant |
 | `memory/` | every change to the memory, and the older versions |
 | `archive/` | items finished or skipped more than a week ago. What you skipped still does not come back |

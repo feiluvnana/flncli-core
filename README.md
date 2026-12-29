@@ -36,10 +36,28 @@ The icon uses only what the system has: Swift from Xcode's command line tools on
 - **Finds work**: GitHub, folders, feeds, Slack (with Claude Code), Sentry and your own scripts, checked every minute without a model
 - **Takes work through your stages**: you check, you try, the assistant checks strictly, you answer questions about it, it goes out after your yes
 - **Brings things back**: put away for later, no answer, no review, waiting for another PR, calendar routines
+- **Does your routine work**: a list of steps with scripts, a model, your assistant and you, started by the calendar, a new file or news
 - **Checks before others do**: tests, size, old base, open comments, and your own lessons that fit the change
 - **Makes you better**: multiple-choice questions about your own work, checked on this computer, and your weak points
 - **Continues**: a new chat picks up where the last one stopped
 - **Nothing leaves your computer without your yes**, and Statistics shows what did
+
+## Workflows
+
+Tell your assistant what you do again and again, under **Workflows** on the page:
+
+> On the last workday of each month: collect my numbers, write a summary, let me read it, then put it in the shared folder.
+
+It becomes a list of steps:
+
+| Step | Who does it |
+|---|---|
+| Collect the numbers | a script |
+| Write a summary | a model |
+| You read it | you |
+| Put it in the shared folder | a script, after your yes |
+
+You read what it runs, press **Try it** to see it without sending anything, and **Turn on**. From then on it starts by itself and comes to you only when a step needs you. [How to write one](docs/WORKFLOWS.md).
 
 ## Two folders
 
@@ -75,6 +93,7 @@ Your agent writes it. `{}` is enough to start.
 ## Learn how it works
 
 - [How it works](docs/HOW-IT-WORKS.md): every part, what costs tokens, safety, problems
+- [Workflows](docs/WORKFLOWS.md): what a workflow can do, and how one is written
 - [Protocol](docs/PROTOCOL.md): how an agent talks to flncli
 - [Extend](docs/EXTEND.md): add agents, sources, routines, lessons, languages and flows
 
