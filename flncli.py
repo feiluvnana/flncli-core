@@ -265,7 +265,7 @@ def main():
             prompt += "\n\n" + improve.ASK
         if loader.has("tidy") and tidy.start():
             prompt += "\n\n" + tidy.ASK
-        line = agents.command(name, "chat", prompt, role, model or config.setting("assistant_model"), ids)
+        line = agents.command(name, "chat", prompt, role, model or config.setting("assistant_model"), ids, full=bool(flows[flow].get("skill")) and "skill" in agents.ALL[name])
         if not config.WORK.is_dir():
             sys.exit(f"{config.WORK} does not exist. Correct work_dir in {config.ROOT / config.NAME}")
         os.chdir(config.WORK)

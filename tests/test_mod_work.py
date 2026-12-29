@@ -41,7 +41,7 @@ class Modules(unittest.TestCase):
     def test_all_are_on_and_empty_without_any_setting(self):
         self.use({})
         self.assertEqual({n: loader.state(n) for n in NAMES}, {n: ("on", "") for n in NAMES})
-        self.assertEqual(self.values(), {"work.review_limit": 3, "work.nudge_days": 3, "work.checklists": {}, "work.text_rules": {}, "memory.places": {}})
+        self.assertEqual(self.values(), {"work.review_limit": 0, "work.nudge_days": 3, "work.checklists": {}, "work.text_rules": {}, "memory.places": {}})
 
     def test_the_old_keys_still_work_and_the_file_stays_as_it_is(self):
         self.use(OLD)
@@ -66,7 +66,7 @@ class Modules(unittest.TestCase):
 
     def test_the_limits_are_the_same_as_before(self):
         self.use({})
-        for key, low, high in (("review_limit", 1, 20), ("nudge_days", 0, 60)):
+        for key, low, high in (("review_limit", 0, 20), ("nudge_days", 0, 60)):
             for v in (low, high):
                 loader.save("work", {key: v})
                 self.assertEqual(loader.setting(f"work.{key}"), v)

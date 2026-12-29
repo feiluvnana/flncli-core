@@ -323,6 +323,14 @@ class Page(unittest.TestCase):
         put("SO-2", pr=["example/shop#72"])
         self.assertEqual(self.item("SO-2")["group"], "you")
 
+    def test_what_is_the_users_starts_however_much_waits(self):
+        for n in range(4):
+            flncli("board", "put", f"WAIT-{n}", given=json.dumps({"title": "x", "stage": "test", "turn": "you", "action": "Try it"}))
+        at = lambda ref: (board.Github().tell([{**ROW, "ref": ref, "title": ref, "url": f"https://example.com/{ref}"}]), (c := board.load(board.SD / f"{ref}.json"))["stage"], c["turn"])[1:]
+        self.assertEqual(at("MINE-1"), ("code", "claude"))
+        with mock.patch.dict(config.CFG, {"modules": {"work": {"review_limit": 4}}}):  # only when the user set a limit
+            self.assertEqual(at("MINE-2"), ("candidate", "you"))
+
     def test_an_action_never_ends_inside_a_word(self):
         self.assertEqual(board.start_of("Short one"), "Short one")
         long = board.start_of("word " * 40)

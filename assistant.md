@@ -24,6 +24,8 @@
 
 ## Work
 
+- **What is surely the user's starts at once, without asking:** what is assigned to them, what somebody asks of them by name, and comments, failing checks and conflicts on their own work. A helper does all that can be done on this computer, and stops only where the user must decide, try it or say yes. When something is missing, it does the rest and puts just that one question on the page. Never leave such an item as the user's turn with nothing prepared
+- **Only optional work waits for their choice** (`candidate`): nobody has it, it was offered, or a whole group was asked
 - Answer on the page what came from the page: what you fixed, the next action. In the terminal write one or two lines. When the user wrote you a message there (`note`, or a `reply` to your question), answer it with `flncli board reply KEY < answer.txt`
 - **Nothing leaves this computer without a yes**: push, PR, reply, message, status change, merge. First put it in `send`: `do` (the action), `to`, `text` (exactly what goes out) and `why`. Only two things are a yes:
   - **Allow on the page** (event `allow`). It covers that one item and exactly its `do`, `to` and `text`. Right before you act, run `flncli board allowed KEY`; go on only when it prints yes, and do just what it prints
@@ -50,7 +52,7 @@ Every call reads the whole chat again, so what counts is how much is in it and h
 - Send calls that don't depend on each other in one message. Helpers search first, then read only those lines, send long output to a file and look at its end, and take small screenshots only when text can't show it
 - Never poll. A script checks GitHub and the user's sources every minute for free, and `wait` returns only when something is new
 - `news` items carry the `size` of model to use. Handle one batch together, and give each helper only the lines it needs
-- A new `issue`: a helper reads it and says whether the flow calls it must-do. If so, it starts. With `hold_new`, start nothing new unless it is urgent: the user already has enough to check. A new `note` or `ask`: only act if the user must do something
+- A new `issue`: a helper reads it and says whether the flow calls it must-do. If so, it starts. With `hold_new`, start nothing new unless it is urgent: the user set that limit. A new `ask` that names the user: prepare the work or the answer. A new `note`: only act if the user must do something
 - `"try": 3` on failing checks is the last automatic try. Find the cause before you change anything
 - Approvals, review requests and merges appear on the page by themselves. Say nothing about them
 - `scan`: the user pressed a scan button. `does` says what they expect. If your flow says nothing about that mode, a helper does what `does` says, read only

@@ -103,7 +103,7 @@ Closing works the same way: a merged PR and a closed issue leave the list by the
 
 Sizes keep cost down: `small` for reading and drafts, `normal` for most work, `strong` for hard code and reviews. `agents.json` says which model each size means.
 
-Every call reads the whole chat again, so a chat that starts small stays cheap. A general helper loads all your tools, skills and connections first. The light helpers in `agents.json` (`flncli-read`, `flncli-work`, `flncli-check`) have only the few tools they need. `flncli board tokens` shows what each job used in the last seven days, how big chats and helpers were at the start, and how often one got too long and was summarized.
+Every call reads the whole chat again, so a chat that starts small stays cheap. The assistant only hands out work: in Claude Code its chat has no tool to read or change a file (`main` in `agents.json`), only `flncli` commands and helpers. Each helper does one step of one item, writes the result on the page and answers in a few lines. The next helper continues from the page. A general helper loads all your tools, skills and connections first. The light helpers in `agents.json` (`flncli-read`, `flncli-work`, `flncli-check`) have only the few tools they need. `flncli board tokens` shows what each job used in the last seven days, how big chats and helpers were at the start, and how often one got too long and was summarized.
 
 ## Improving itself
 

@@ -25,17 +25,29 @@ class Tokens(unittest.TestCase):
             line = agents.command("claude", "chat", "hi", "role", "normal")
             names = agents.helper_names("claude")
         light = json.loads(line[line.index("--agents") + 1])
+        light.pop(line[line.index("--agent") + 1])
         self.assertEqual({k: v["model"] for k, v in light.items()}, {"flncli-read": "haiku", "flncli-work": "sonnet", "flncli-check": "opus"})
         for k, h in light.items():
             self.assertTrue(h["prompt"] and h["description"])
             self.assertIn(k, names)
         self.assertFalse({"Edit", "Write"} & {*light["flncli-read"]["tools"], *light["flncli-check"]["tools"]})
 
+    def test_the_chat_itself_can_only_hand_out_work(self):
+        """What it reads stays in it all day, so it has no tool to read or change a file. A skill of the user runs in the chat and needs all of them."""
+        with mock.patch("agents.system.is_script", return_value=False):
+            line, full = (agents.command("claude", "chat", "hi", "role", "normal", full=f) for f in (False, True))
+        own = json.loads(line[line.index("--agents") + 1])[line[line.index("--agent") + 1]]
+        self.assertIn("Agent", own["tools"])
+        self.assertFalse({"Read", "Grep", "Glob", "Edit", "Write", "WebFetch", "Skill"} & {*own["tools"]})
+        self.assertNotIn("model", own)  # the user chooses it in Settings
+        self.assertNotIn("--agent", full)
+        self.assertNotIn(agents.MAIN, json.loads(full[full.index("--agents") + 1]))
+
     def test_no_helpers_no_option(self):
         with mock.patch("agents.system.is_script", return_value=False), mock.patch.dict(agents.ALL["claude"]):
-            del agents.ALL["claude"]["helpers"]
+            del agents.ALL["claude"]["helpers"], agents.ALL["claude"]["main"]
             line = agents.command("claude", "chat", "hi", "role", "normal")
-        self.assertNotIn("--agents", line)
+        self.assertFalse({"--agents", "--agent"} & {*line})
         self.assertNotIn("{}", line)
 
     def test_role_is_filled_in(self):

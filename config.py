@@ -102,11 +102,11 @@ def _interface(v):
 SETTINGS = {"agent": _word, "assistant_model": _word, "languages": _languages, "interface": _interface, "usage_on": _yes_no, "check_seconds": _number(60, 3600),
             "slack_on": _yes_no, "slack_minutes": _number(5, 240), "notify": _yes_no,
             "github_on": _yes_no,
-            "nudge_days": _number(0, 60), "review_days": _number(0, 60), "review_limit": _number(1, 20),
+            "nudge_days": _number(0, 60), "review_days": _number(0, 60), "review_limit": _number(0, 20),
             "quiet_from": _number(0, 24), "quiet_to": _number(0, 24)}
 DEFAULTS = {"agent": "claude", "assistant_model": "normal", "languages": ["Vietnamese", "English"], "interface": CFG.get("interface", "vi"), "usage_on": True, "check_seconds": 60,
             "slack_on": False, "slack_minutes": 10, "notify": True, "github_on": True,
-            "nudge_days": 3, "review_days": 1, "review_limit": 3, "quiet_from": 21, "quiet_to": 8}
+            "nudge_days": 3, "review_days": 1, "review_limit": 0, "quiet_from": 21, "quiet_to": 8}
 
 
 # Where a key of 1.0.0 is now, when that module is there. Without its folder, or with a broken one, the old key counts as before

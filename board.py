@@ -716,7 +716,7 @@ class Github:
         new = [x for x in new if not unwanted(x, gone) and not answered(x, items)]
         waits = [i for e in load(SD / "news.json").get("inbox", []) if e["seq"] > load(SD / "news.json").get("seen", 0) for i in e.get("items", [])]
         waiting = sum(i.get("stage") in ("code", "test", "review") and i.get("turn") == "you" for i in map(load, SD.glob("*.json")))
-        hold = f"{waiting} things already wait for the user's review" if waiting >= config.setting("review_limit") else ""
+        hold = f"{waiting} things already wait for the user's review" if 0 < config.setting("review_limit") <= waiting else ""
         for x in new:  # on the page first, so it shows even with no chat open
             own = same.find(x, [c for c in map(load, SD.glob("*.json")) if c.get("key")])
             old = x["key"]
