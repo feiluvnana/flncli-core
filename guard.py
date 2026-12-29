@@ -389,6 +389,8 @@ def decide(d, state):
         what = f"{name} ({word})" if word else ""
     elif name in ("Bash", "PowerShell", "Monitor"):
         text = str(given.get("command") or "")
+        if name == "PowerShell" or re.search(r"\b[A-Za-z]:\\[\w.]", text):  # C:\Users: there a backslash is a part of the path, not a sign for the next letter
+            text = text.replace("\\", "/")
         try:
             if (how := keys(text, state, cwd)) == "show":
                 return "deny", "This prints a key of flncli. Nobody but the page needs it."

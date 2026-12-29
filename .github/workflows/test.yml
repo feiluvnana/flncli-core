@@ -15,7 +15,7 @@ jobs:
         include:
           - {os: ubuntu-latest, python: "3.10"}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6

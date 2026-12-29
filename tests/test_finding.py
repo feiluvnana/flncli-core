@@ -160,7 +160,7 @@ class Lists(Case):
         def ask(text):
             asked.append(text)
             return {"viewer": {"login": "me"}, **empty, **lists} if len(asked) == 1 else answers.pop(0)
-        self.gh.env = {}
+        self.gh.env = {"PATH": ""}  # known already, so `gh` is not asked
         with mock.patch.object(self.gh, "ask", ask):
             return self.gh.read(), asked
 

@@ -7,6 +7,7 @@ import threading
 import http.server
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from home import CORE  # noqa: E402
@@ -95,6 +96,13 @@ class Hook(unittest.TestCase):
         for d in (bash("git status"), {"tool_name": "mcp__chat__read_channel", "tool_input": {}}, {"tool_name": "Read", "tool_input": {"file_path": "/a/git push"}}):
             self.assertEqual(run("tool", d, self.state), (None, "", 0))
         self.assertNotIn('"allow"', (CORE / "guard.py").read_text())
+
+    def test_paths_of_windows(self):
+        with mock.patch.object(guard, "_secret", lambda path, state, cwd: path == "C:/me/state/.browser-key"):
+            for tool in ("Bash", "PowerShell"):
+                self.assertEqual(guard.decide({"tool_name": tool, "tool_input": {"command": r"cat C:\me\state\.browser-key"}}, "C:/me/state")[0], "deny")
+        self.assertIsNone(guard.decide({"tool_name": "PowerShell", "tool_input": {"command": r"type .\notes.txt"}}, "x"))
+        self.assertEqual(guard.decide({"tool_name": "PowerShell", "tool_input": {"command": r"cd C:\work; git push"}}, "x")[0], "ask")
 
     def test_an_open_allow_leaves_it_to_claude(self):
         self.assertEqual(run("tool", bash("git push"), Page(self, ["AB-1"]).state)[0], None)
