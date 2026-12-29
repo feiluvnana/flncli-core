@@ -33,6 +33,8 @@ workflows/
 A new workflow does nothing by itself. On the page, under **Workflows**, you see every step, every command and the text of every script. **Turn on** is your yes to exactly these files. From then on it starts by itself at its time. When one letter of the definition or a script changes, that yes is over, and the page asks again.
 
 - **Run once** is a yes for one run only
+- **Try it** runs everything with the newest real row or file, but a step with `sends` only shows what it would send. It is no cage: a script that sends without saying so in `sends` still sends. A script can ask for `FLNCLI_TRIAL`
+- When something changed since your last yes, the page shows only the difference
 - No command, no file and no assistant can turn one on. The yes is kept as a signed line in `state/.grants.json`, and a line that something else wrote counts for nothing. The limit is the same as for Allow: a program that already runs as you could do what you can do
 - A run keeps a copy of the files it began with, so a change never touches a run in the middle
 
@@ -47,7 +49,7 @@ A new workflow does nothing by itself. On the page, under **Workflows**, you see
 | `{"file": "~/Inbox/*.csv"}` | For each new or changed file, once it stopped growing. Gives `{file}` |
 | `{"after": "other-workflow"}` | When a run of another one is finished. Gives `{before}`, the folder with its files |
 
-What was there before you turned it on starts nothing. One workflow has one run at a time: a new time is left out while the last run is still open, and the page says so; news and files wait. News and files start at most 20 runs a day.
+What was there before you turned it on starts nothing. One workflow has one run at a time: what comes while the last run is open waits. A time that waits longer than `within` is left out, and the page says which day and why. A run that starts late has the dates of its planned day, so `{month}` stays right. News and files start at most 20 runs a day. After three runs in a row that ended with an error, it starts no more by itself until you turn it on again.
 
 `inputs` are values that a start by hand asks for: `[{"id": "place", "label": "Which place?", "default": "north"}]`. A workflow that starts by itself needs a `default` for each.
 
@@ -81,9 +83,9 @@ And these fit `run` and `write`:
 
 ## Values
 
-`{name}` is replaced in every text: an input, a value of the event, `{step.name}` from an earlier step, `{today}`, `{yesterday}`, `{month}`, `{last_month}`, `{year}`, `{run}` (the folder of this run, where every step works) and `{flow}` (the folder with the scripts). `{{` and `}}` are the signs themselves. A missing value stops the step.
+`{name}` is replaced in every text: an input, a value of the event, `{step.name}` from an earlier step, `{today}`, `{yesterday}`, `{month}`, `{last_month}`, `{year}`, `{run}` (the folder of this run, where every step works) and `{flow}` (the folder with the scripts). `{{` and `}}` are the signs themselves. A missing value stops the step. `flow check` finds names that not every start gives, and values of a step that may be left out.
 
-A script also finds all values in the file `$FLNCLI_VALUES`. Values can be the words of other people, such as the title of an issue. So they are only ever arguments: never the program, never inside `sh -c`, and never something that begins with `-`.
+A script also finds all values in the file `$FLNCLI_VALUES`. `$FLNCLI_ONCE` is the same at each try of one step: give it to a service that can refuse a repeat. Values can be the words of other people, such as the title of an issue. So they are only ever arguments: never the program, never inside `sh -c`, and never something that begins with `-`.
 
 ## What leaves the computer
 
@@ -99,7 +101,7 @@ A step for your assistant never sends. It puts the text on the item, and you all
 - **The computer or flncli stopped during a step:** nobody can know whether it finished. It is not repeated. You are asked, unless the step is `safe`
 - **You corrected a script:** turn the workflow on again, then press "Run again". The open run takes the new files, when the steps that are done are still the same
 
-Every run is in `state/runs/<KEY>/`: `run.json`, the copy of the workflow, and `files/`. What looks like a password is hidden in the output that is kept.
+Every run is in `state/runs/<KEY>/`: `run.json`, the copy of the workflow, and `files/`. What looks like a password, and each value named in `secrets`, is hidden in the output that is kept.
 
 ## Commands
 

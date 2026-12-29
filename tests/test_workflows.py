@@ -90,6 +90,7 @@ class Definition(Base):
         return "\n".join(workflows.problems(workflows.read(where), where)[0])
 
     def test_a_good_one(self):
+        self.make(LOOK, id_="other")
         self.assertEqual(self.wrong(SAY, LOOK, when=[{"at": "last workday 14:00", "within": 8}, {"news": {"from": "GitHub", "title": "bill"}}, {"file": "~/Inbox/*.csv"}, {"after": "other"}]), "")
 
     def test_each_mistake_says_what_to_do(self):
@@ -523,6 +524,7 @@ class Start(Base):
     def test_a_flood_stops(self):
         self.make(LOOK | {"how": []}, when=[{"news": {"from": "Tracker"}}])
         self.on()
+        self.rows()
         self.r.triggers()
         self.rows(*(f"T-{n}" for n in range(5)))
         with mock.patch.object(runner, "FLOOD", 2), mock.patch.object(self.r, "open_runs", return_value=[]):
@@ -562,6 +564,166 @@ class OnThePage(Base):
         self.assertIn("1 steps", board.flow_command(["check", "weekly"], lambda: ""))
         self.assertIn("weekly | not turned on yet", board.flow_command(["list"], lambda: ""))
         self.assertIn("You check it", board.flow_command(["show", "weekly"], lambda: ""))
+
+
+class Later(Base):
+    """What the first runs of real workflows showed, and what other tools learned the hard way."""
+    ASK = {"id": "q", "name": "Q", "do": "you", "choices": ["Yes, send", "No"]}
+
+    def wrong(self, *steps, **more):
+        where = self.make(*steps, **more)
+        return "\n".join(workflows.problems(workflows.read(where), where)[0])
+
+    def rows(self, *refs):
+        Start.rows(self, *refs)
+
+    def runs(self):
+        return sorted(Start.runs(self), key=lambda r: r["key"])
+
+    def clock(self, text):
+        t = datetime.datetime.fromisoformat(text)
+
+        class Then(datetime.datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return t.astimezone(tz) if tz else t
+
+        class Day(datetime.date):
+            @classmethod
+            def today(cls):
+                return t.date()
+        return mock.patch.object(runner, "datetime", mock.Mock(datetime=Then, date=Day, timedelta=datetime.timedelta))
+
+    def test_what_would_only_go_wrong_later(self):
+        two = lambda **k: ({**SAY, "id": "a", "gives": ["n"], **k}, {**LOOK, "id": "b", "how": ["{a.n}"]})
+        same, look = {"value": "q.choice", "is": "No"}, {**LOOK, "how": []}
+        for steps, more, says in (
+            ([{**LOOK, "how": ["{title}"]}], {"when": [{"at": "daily 09:00"}, {"news": {"from": "X"}}]}, "comes only from a start by news"),
+            (two(fails="skip"), {}, "may be left out"),
+            ([self.ASK, *two(**{"if": same})], {}, "may be left out"),
+            ([self.ASK, {**look, "if": {"value": "q.choice", "is": "yes"}}], {}, "no answer there"),
+            ([look], {"when": [{"after": "report"}]}, "start itself"),
+            ([look], {"when": [{"after": "nobody"}]}, "not there"),
+            ([look], {"when": [{"at": "2001-01-01 09:00"}]}, "never comes"),
+            ([SAY], {"files": {"count.py": "print("}}, "not valid Python"),
+        ):
+            with self.subTest(says):
+                self.assertIn(says, self.wrong(*steps, **more))
+        self.assertEqual(self.wrong(self.ASK, *(s | {"if": same} for s in two())), "")
+        self.assertEqual(self.wrong(self.ASK, two(**{"if": same})[0], two()[1] | {"if": {"value": "a.n", "over": 0}}), "")
+
+    def test_a_circle_of_two(self):
+        self.make({**LOOK, "how": []}, id_="other", when=[{"after": "report"}])
+        self.assertIn("start itself", self.wrong({**LOOK, "how": []}, when=[{"after": "other"}]))
+
+    def test_what_a_look_at_the_scripts_warns_about(self):
+        where = self.make(SAY, files={"count.py": "import os\nos.environ['MY_TOKEN']\n# git push origin\n", "x.sh": "npx tool@latest\n"})
+        warn = "\n".join(workflows.problems(workflows.read(where), where)[1])
+        for x in ("MY_TOKEN", "git push", "another program tomorrow"):
+            self.assertIn(x, warn)
+
+    def test_the_checks_start_no_program_again_while_nothing_changed(self):
+        where = self.make(SAY, files={"x.sh": "true\n"})
+        d = workflows.read(where)
+        workflows.checked(d, where)
+        with mock.patch.object(workflows, "problems", side_effect=AssertionError):
+            workflows.checked(d, where)
+        (where / "count.py").write_text("print(")
+        self.assertIn("not valid Python", "".join(workflows.checked(d, where)[0]))
+
+    def test_the_next_dates_of_two_times(self):
+        d = {"when": [{"at": "day 1 09:00"}, {"at": "mon 09:00"}]}
+        self.assertEqual(workflows.coming(d, datetime.datetime(2030, 1, 2), most=3), ["2030-01-07T09:00", "2030-01-14T09:00", "2030-01-21T09:00"])
+
+    def test_the_change_since_the_last_yes_is_shown(self):
+        where = self.make(SAY)
+        self.on()
+        (where / "count.py").write_text(COUNT + "# more\n")
+        self.assertIn("+# more", workflows.describe("report", text=True)["changed"])
+
+    def test_a_source_that_answers_late_brings_no_old_things(self):
+        self.make({**LOOK, "how": []}, when=[{"news": {"from": "Tracker"}}])
+        self.on()
+        self.r.triggers()  # the source did not answer yet
+        self.rows("T-1", "T-2")
+        self.r.triggers()
+        self.assertEqual(self.runs(), [])
+        self.rows("T-1", "T-2", "T-3")
+        self.r.triggers()
+        self.assertEqual(len(self.runs()), 1)
+
+    def test_a_late_run_has_the_dates_of_its_planned_day(self):
+        self.make({**LOOK, "how": ["{month} {today}"]}, when=[{"at": "last workday 18:00", "within": 90}])
+        self.on()
+        for t in ("2030-01-30 10:00", "2030-02-01 09:00"):
+            with self.clock(t):
+                self.r.triggers()
+        run = self.runs()[0]
+        self.assertEqual((run["day"], self.go(run["key"])["how"]), ("2030-01-31", ["2030-01 2030-01-31"]))
+
+    def test_a_time_that_comes_during_a_run_waits_and_is_never_lost_silently(self):
+        self.make({**LOOK, "how": []}, when=[{"at": "daily 09:00", "within": 3}])
+        self.on()
+        with self.clock("2030-01-01 08:00"):
+            self.r.triggers()
+        key = self.r.start("report", "you")
+        with self.clock("2030-01-01 09:30"):
+            self.r.triggers()
+        self.assertEqual(len(self.runs()), 1)
+        self.go(key)
+        self.r.act(key, "look", "done")
+        self.r.advance(key)
+        with self.clock("2030-01-01 10:00"):
+            self.r.triggers()
+        self.assertEqual(len(self.runs()), 2)  # still inside its time
+        for t in ("2030-01-02 09:30", "2030-01-02 13:00"):
+            with self.clock(t):
+                self.r.triggers()
+        self.assertEqual(len(self.runs()), 2)
+        self.assertIn("2030-01-02 is left out: the run before", runner.listing()[0]["missed"]["why"])
+
+    def test_a_time_that_was_slept_through_is_told(self):
+        self.make({**LOOK, "how": []}, when=[{"at": "daily 09:00", "within": 1}])
+        self.on()
+        for t in ("2030-01-01 08:00", "2030-01-01 20:00"):
+            with self.clock(t):
+                self.r.triggers()
+        self.assertEqual(self.runs(), [])
+        self.assertIn("2030-01-01 is left out: the computer", runner.listing()[0]["missed"]["why"])
+
+    def test_it_stops_starting_after_three_errors_in_a_row(self):
+        self.make({**SAY, "run": ["python3", "bad.py"], "gives": [], "fails": "stop"}, when=[{"news": {"from": "Tracker"}}], files={"bad.py": "raise SystemExit(1)"})
+        self.on()
+        real = workflows.grants
+        with mock.patch.object(workflows, "grants", lambda: {k: {**v, "at": "2000-01-01T00:00:00+00:00"} for k, v in real().items()}):
+            self.rows()
+            self.r.triggers()
+            for n in range(1, 6):
+                self.rows(*(f"T-{i}" for i in range(n)))
+                self.r.triggers()
+                for r in self.runs():
+                    if r["state"] == "open":
+                        self.go(r["key"])
+            self.assertEqual([r["state"] for r in self.runs()], ["failed"] * 3)
+            self.assertIn("Paused", runner.listing()[0]["missed"]["why"])
+
+    def test_a_trial_sends_nothing(self):
+        self.make(SAY, {**SAY, "id": "share", "run": ["python3", "send.py", "{count.total}"], "gives": [], "sends": {"do": "Send {count.total}", "to": "the team"}}, files={"send.py": "open('sent','w')"})
+        self.on()
+        workflows.always("report", "share", workflows.digest(workflows.DIR / "report"), True)
+        key = self.r.start("report", "you", trial=True)
+        c = self.go(key)
+        self.assertEqual((c["stage"], (runner.DIR / key / "files" / "sent").exists()), ("done", False))
+        self.assertIn("send.py", json.dumps(runner.load(key)["steps"]["share"]["trial"]))
+        self.assertTrue(c["title"].startswith("Trial: "))
+
+    def test_a_secret_that_a_script_prints_is_hidden(self):
+        self.make({**SAY, "run": ["python3", "p.py"], "gives": ["x"], "secrets": ["PLAIN_TOKEN"]}, files={"p.py": "import os,json;print(json.dumps({'x': os.environ['PLAIN_TOKEN']}))"})
+        self.on()
+        with mock.patch.dict(os.environ, PLAIN_TOKEN="harmless-looking-words"):
+            key = self.r.start("report", "you")
+            self.go(key)
+        self.assertNotIn("harmless-looking", (runner.DIR / key / "run.json").read_text())
 
 
 if __name__ == "__main__":
