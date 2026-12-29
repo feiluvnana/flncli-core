@@ -15,6 +15,7 @@
   flncli setup [folder]       your agent asks about your work and writes your setup (default ~/flncli). Again: change it
   flncli check                test your setup
   flncli improve [done FILE]  what flncli found to improve in itself | close that run
+  flncli missed               compare everything that is open for you with the page, and show what was on no list
   flncli tidy                 move stale data to the archive, and list what may be out of date
   flncli install | update     put flncli on your PATH and build the icon | get the newest core
   flncli use <folder>         switch to another setup
@@ -167,6 +168,7 @@ def main():
     import board
     import improve
     import loader
+    import missed
     import stats
     import tidy
     if cmd == "check":
@@ -193,6 +195,8 @@ def main():
     if cmd == "add":
         due, assistant = take(args, "--due", True), take(args, "--assistant")
         print("Added: " + board.add_task(" ".join(args[1:]), due or "", not assistant))
+    elif cmd == "missed":
+        print(missed.report(board.Github()))
     elif cmd == "tidy" and here("tidy"):
         print(tidy.report())
     elif cmd == "improve" and here("improve"):

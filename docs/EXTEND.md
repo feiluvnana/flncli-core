@@ -58,7 +58,9 @@ def read(url):          # optional: text for Recap and Translate
 SOURCES = {"tickets": tickets}
 ```
 
-A row can also have `"path"` (a file on this computer) instead of a `url`, and `"settled": "you answered at 14:10"`, which closes an item that nobody has started. A row that is just missing closes nothing, because a read can be incomplete.
+A row can also have `"path"` (a file on this computer) instead of a `url`, and `"settled": "you answered at 14:10"`, which closes an item that nobody has started. A row that is just missing closes nothing, because a read can be incomplete. A `settled` row is also forgotten, so the ticket is news again when it comes back. `"at"` (ISO time, optional) says when it happened: a new row from long before the last check is shown quietly.
+
+`MISSED = {"tickets": all_my_open_tickets}` is optional: functions of the same form that give everything open for you, also what was told before. Once a day, and with `flncli missed`, it is compared with the page, and what is on no list is added.
 
 Without a script: `"watch": [{"folder": "~/Inbox"}, {"rss": "https://example.com/feed.xml", "kind": "note"}]`.
 
