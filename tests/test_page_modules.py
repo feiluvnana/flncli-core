@@ -1,10 +1,17 @@
 """The settings pages and the tabs, drawn in node with made-up data: one place for each setting, and nothing is left of a module that is off."""
+import html.parser
 import json
 import re
 import shutil
 import subprocess
 import unittest
 from pathlib import Path
+from unittest import mock
+
+import home  # noqa: F401  a made-up setup, before the program is imported
+import board
+import config
+import loader
 
 PAGE = (Path(__file__).resolve().parent.parent / "board.html").read_text(encoding="utf-8")
 SCRIPT = PAGE[PAGE.index("<script>") + 8:PAGE.rindex("</script>")]
@@ -16,7 +23,6 @@ globalThis.localStorage=globalThis.sessionStorage={getItem:()=>null,setItem(){}}
 globalThis.MutationObserver=class{observe(){}disconnect(){}};globalThis.setInterval=()=>0;globalThis.innerWidth=1200;
 globalThis.fetch=async p=>{asked.push(p);throw new Error("no server")};
 """
-OLD = {"github_on": True, "slack_on": True, "notify": True, "usage_on": True, "quiet_from": 21, "quiet_to": 8, "slack_minutes": 10, "review_days": 1, "nudge_days": 3, "review_limit": 3}
 
 
 def module(name, state="on", settings=(), **more):
@@ -32,7 +38,7 @@ ALL = [module("work", settings=[number("review_limit"), number("nudge_days")], a
 
 
 def run(code, modules, **more):
-    data = {"settings": {**OLD, "interface": "en", "languages": ["English"], "agent": "fake", "assistant_model": "normal", "check_seconds": 60}, "items": [], "asked": [], "flows": [], "coming": [], "checks": {}, "modules": modules,
+    data = {"settings": {"github_on": True, "slack_on": True, "notify": True, "interface": "en", "languages": ["English"], "agent": "fake", "assistant_model": "normal", "check_seconds": 60}, "items": [], "asked": [], "flows": [], "coming": [], "checks": {}, "modules": modules,
             "agents": {"fake": True, "claude": True}, "interfaces": {"en": "English"}, "languages": ["English"], "uses": [], "lang": {}, "project": "/made/up", "learned": "", "listening": True, "chat": {}, **more}
     js = f"{BROWSER}\n{SCRIPT}\n;(async()=>{{await new Promise(r=>setImmediate(r));asked.length=0;D={json.dumps(data)};const out=await(async()=>{{{code}}})();console.log(JSON.stringify(out))}})()"
     done = subprocess.run(["node", "-"], input=js, capture_output=True, text=True, encoding="utf-8")
@@ -45,8 +51,37 @@ def pages(modules, **more):
     return run("return[overviewPage(),modulePage()]", modules, **more)
 
 
-def keys(html):
-    return re.findall(r'data-m?set="([^"]+)"', html)
+def keys(page):
+    return re.findall(r'data-m?set="([^"]+)"', page)
+
+
+class Texts(html.parser.HTMLParser):
+    """The texts a person reads and the page translates. What is marked data-raw is somebody's own text."""
+    def __init__(self, page):
+        super().__init__()
+        self.raw, self.texts = [], []
+        self.feed(page)
+
+    def handle_starttag(self, tag, attrs):
+        if tag not in ("input", "br", "path", "circle"):
+            self.raw.append((tag, any(k == "data-raw" for k, _ in attrs) or tag == "textarea"))
+        if not any(r for _, r in self.raw):
+            self.texts += [v for k, v in attrs if k in ("placeholder", "title", "aria-label") and v]
+
+    def handle_endtag(self, tag):
+        if tag in [t for t, _ in self.raw]:
+            while self.raw.pop()[0] != tag:
+                pass
+
+    def handle_data(self, text):
+        if not any(r for _, r in self.raw) and re.search(r"[A-Za-z]{2}", text):
+            self.texts.append(text.strip())
+
+
+def english(texts, words):
+    """What stays as it was after the page translated these texts itself."""
+    code = f"const T={json.dumps(texts)}.map(data=>({{data}}));let n=-1;globalThis.NodeFilter={{}};document.createTreeWalker=()=>({{nextNode:()=>++n<T.length,get currentNode(){{return T[n]}}}});localise({{querySelectorAll:()=>[]}});return T.map(t=>t.data)"
+    return [t for t, now in zip(texts, run(code, ALL, lang=words)) if t == now and words.get(t) != t]
 
 
 def off(*names):
@@ -68,18 +103,54 @@ class Pages(unittest.TestCase):
         self.assertEqual((overview + modules).count("data-clearuse"), 1)
         self.assertEqual(modules.count('data-f="mod:'), len(ALL))
 
-    def test_without_the_folders_it_is_as_before(self):
-        overview, modules = pages([])
-        got = keys(overview + modules)
-        self.assertEqual(len(got), len(set(got)))
-        self.assertEqual(set(got), {*OLD, "agent", "assistant_model", "check_seconds", "interface", "languages"})
-        self.assertEqual((overview + modules).count("data-clearuse"), 1)
-        self.assertEqual(run("return mods().map(m=>m.id)", []), ["work", "chat", "challenge", "memory", "settings"])
-        self.assertEqual(set(re.findall(r'data-f="mod:([^"]+)"', modules)), {"work", "chat", "challenge", "memory", "github", "slack"})
+    def test_the_real_modules_are_drawn_in_vietnamese(self):
+        words = board.phrases()
+        self.assertEqual(words.get("Modules"), "Module")  # the made-up setup shows Vietnamese
+        for name, on, found in (("on", True, "/bin/x"), ("a program is missing", True, None), ("off", False, "/bin/x")):
+            with self.subTest(name), mock.patch.dict(config.CFG, {"modules": {n: {"on": on} for n in loader.modules()}}), mock.patch.object(loader.shutil, "which", return_value=found):
+                rows = loader.listing()
+                overview, modules = pages(rows, listening=False)
+                self.assertEqual(sorted(re.findall(r'data-f="mod:([^"]+)"', modules)), sorted(m["name"] for m in rows))
+                want = {f"{m['name']}.on" for m in rows if not m.get("always")} | {f"{m['name']}.{r['key']}" for m in rows if m["state"] != "off" for r in m["settings"] if not r.get("file_only") and r["type"] != "json"}
+                many = {f"{m['name']}.{r['key']}" for m in rows for r in m["settings"] if r.get("options") and r["type"] == "list"}  # one box for each choice
+                got = [k for k in keys(overview + modules) if "." in k]
+                self.assertEqual(set(got), want)
+                self.assertEqual([k for k in set(got) - many if got.count(k) > 1], [])
+                labels = re.findall(r'<label for="s-([^"]+)"', overview + modules)
+                self.assertEqual(len(labels), len(set(labels)))
+                self.assertLessEqual({f"{m['name']}.{r['key']}" for m in rows if m["state"] != "off" for r in m["settings"]}, set(labels))
+                self.assertEqual(english(Texts(overview + modules).texts, words), ["fake", "claude"])  # only the names of the agents
+
+    def test_the_settings_tab_counts_what_does_not_work(self):
+        count = "return[mods().find(m=>m.id==='settings').count(),mods().find(m=>m.id==='settings').home()]"
+        self.assertEqual(run(count, off("slack")), [0, "overview"])
+        bad = [module("github", failed={"hook": "read", "error": "x"}), module("slack", "needs"), module("tracker", "error", own=True)]
+        self.assertEqual(run(count, bad, checks={"github": {"error": "x"}, "tickets": {"error": "x"}}), [4, "modules"])
+
+    def test_an_item_is_not_stuck_at_a_challenge_that_is_off(self):
+        item = {"key": "W-1", "title": "Fix", "stage": "quiz", "turn": "you", "label": None}
+        text = "Go on without the challenge"
+        for tally, turn, there in (({"total": 0, "open": 0}, "you", True), ({"total": 0, "open": 0}, "claude", True), ({"total": 2, "open": 2}, "you", False)):
+            page = run("sel='W-1';return detail()", ALL, items=[{**item, "turn": turn, "tally": tally}])
+            self.assertEqual(f'id="skipquiz">{text}' in page, there)
+        self.assertNotIn(text, run("sel='W-1';return detail()", ALL, items=[{**item, "stage": "code", "tally": {"total": 0}}]))
+
+    def test_about_knows_when_recaps_are_off(self):
+        about = "AB={version:'1',sources:[],talks:[],flows:[],routines:[],agents:[],commands:{},help:''};return aboutPage().match(/<td>Recap<.*?<.tr>/s)[0]"
+        self.assertIn(">On<", run(about, ALL))
+        self.assertIn(">Off<", run(about, off("recap")))
+
+    def test_without_the_chat_today_still_adds_and_scans(self):
+        flows = [{"id": "work", "name": "Work", "modes": {"mail": "Look at my mail"}}]
+        there, gone = (run("return todayPage()", m, flows=flows) for m in (ALL, off("chat")))
+        self.assertIn('id="asknote"', there)
+        self.assertNotIn('id="asknote"', gone)
+        for part in ('id="addtask"', 'data-scan="mail">Look at my mail<'):
+            self.assertIn(part, gone)
 
     def test_a_module_that_is_off_has_no_tab_and_only_its_switch(self):
         self.assertEqual(run("return mods().map(m=>m.id)", off("chat", "challenge", "memory")), ["work", "settings"])
-        self.assertEqual(run("return mods().map(m=>m.id)", [module("memory", "needs", why="needs chat")]), ["work", "chat", "challenge", "settings"])
+        self.assertEqual(run("return mods().map(m=>m.id)", [*off("memory", "challenge", "chat")[:-1], module("memory", "needs", why="needs chat")]), ["work", "settings"])
         modules = pages(off("notify", "github"))[1]
         self.assertEqual([k for k in keys(modules) if k.split(".")[0] in ("notify", "github")], ["github.on", "notify.on"])
         self.assertNotRegex(modules, r'data-mset="notify.on"[^>]*checked')
@@ -93,7 +164,7 @@ class Pages(unittest.TestCase):
         self.assertEqual(there["chat"][1], ["/chats", "/daily"])
         self.assertEqual(there["mem:x"], ["mem:x", ["/memory", "/memory/entry", "/daily"]])
         self.assertEqual(there["quiz:W-1"][0], "quiz:W-1")
-        self.assertEqual([run("return todayPage().includes('Your daily note')", m) for m in (ALL, [], off("daily"))], [True, True, False])
+        self.assertEqual([run("return todayPage().includes('Your daily note')", m) for m in (ALL, off("daily"))], [True, False])
 
     def test_a_module_that_is_always_on_has_no_switch(self):
         modules = pages(ALL)[1]
