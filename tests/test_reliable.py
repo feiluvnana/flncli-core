@@ -40,6 +40,10 @@ PORT = int(os.environ.get("FLNCLI_TEST_PORT", 8950)) + 5
 until = lambda test, seconds=5: any(test() or time.sleep(0.02) for _ in range(int(seconds * 50)))
 
 
+def setUpModule():
+    SD.mkdir(parents=True, exist_ok=True)  # so that each test also runs alone
+
+
 class Clean(unittest.TestCase):
     """The state folder is empty before and after each test."""
     def setUp(self):
