@@ -885,6 +885,21 @@ class Parts(unittest.TestCase):
             gone = [x for x in rows.values() if x.get("settled")]
             self.assertEqual([x["settled"] for x in gone if x.get("pick")], ["Somebody else took it"])
 
+    def test_a_group_of_others_never_counts_in_a_mention_only_channel(self):
+        """Neither a new call, one in a thread the user wrote in, nor a row that was kept from before the channel was listed."""
+        slack.FILE.unlink(missing_ok=True)
+        t = int(time.time()) - 5000
+        at = lambda n: f"{t + n}.000100"
+        texts = [("C9", at(1), at(1), "U2", "<!subteam^S9> please review"), ("C9", at(2), at(2), "UME", "I wrote here"), ("C9", at(2), at(3), "U2", "<!subteam^S9> please review")]
+        picked = {n: "asks a group for a review" for n in range(3)}
+        ask = {"kind": "ask", "from": "Slack", "title": "asks a group", "url": "https://team.slack.com/archives/C9/p1", "sig": "new", "since": time.time()}
+        with mock.patch.dict(config.CFG, {"slack_groups": ["S1"], "slack_named_only": []}):
+            self.assertTrue(self.slack_check(texts, picked)[0])  # the same messages do count in another channel
+        for extra in ({}, {"named": False, "thread": f"C9:{at(1)}"}):  # rows of an earlier version have no `named`
+            system.save(slack.FILE, json.dumps({"at": t, "rows": {"slack:C9:1": {**ask, "ref": "slack-C9-1", **extra}, "slack:C9:2": {**ask, "ref": "slack-C9-2", "named": True}, "slack:C8:1": {**ask, "ref": "slack-C8-1"}}}))
+            with mock.patch.dict(config.CFG, {"slack_groups": ["S1"], "slack_named_only": ["C9"]}):
+                self.assertEqual(sorted(self.slack_check(texts, picked)[0]), ["slack:C8:1", "slack:C9:2"])
+
     def test_a_skipped_channel_line_stays_away(self):
         b = object.__new__(board.Github)
         row = {"kind": "choice", "ref": "slack-C5-all", "from": "Slack", "url": "https://team.slack.com/archives/C5/p1", "title": "Requests in #c5 not aimed at you", "again": True, "size": "small",

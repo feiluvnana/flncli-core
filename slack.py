@@ -383,6 +383,8 @@ def check(at=None):
     me = me or old.get("me", "")
     if not any(texts for texts, _ in read):
         raise RuntimeError("Slack was not read. Is the Slack connection of claude.ai still on?")
+    # what an earlier version, or the time before the channel was listed, let in from a channel where only the user's name counts
+    old["rows"] = {k: x for k, x in old.get("rows", {}).items() if k.split(":")[1] not in named_only or x.get("named") or x.get("thread") in old.get("threads", [])}
     seen, got, until = set(old.get("seen", [])), {}, start
     for texts, end in read:
         here = [m for t in texts for m in messages(t)]
