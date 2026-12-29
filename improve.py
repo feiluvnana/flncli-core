@@ -9,6 +9,7 @@ import json
 import re
 
 import config
+import loader
 import stats
 import system
 import watch
@@ -253,9 +254,9 @@ def collect():
 
 
 def start():
-    """Should the assistant be asked now? Yes at most once a day, and only with something new. "improve": false in flncli.json turns it off."""
+    """Should the assistant be asked now? Yes at most once a day, and only with something new. Never with the module `improve` off."""
     state = _load()
-    if not config.CFG.get("improve", True) or state.get("asked", "") > (_now() - datetime.timedelta(hours=HOURS)).isoformat(timespec="seconds"):
+    if not loader.on("improve") or state.get("asked", "") > (_now() - datetime.timedelta(hours=HOURS)).isoformat(timespec="seconds"):
         return False
     try:
         if not collect()["reasons"]:

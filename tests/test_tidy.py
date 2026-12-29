@@ -100,6 +100,21 @@ class Tidy(unittest.TestCase):
         self.assertTrue(tidy.start())
         self.assertFalse(tidy.start())
 
+    def test_off_asks_nothing_but_the_rules_still_run(self):
+        self.put("a", stage="code", turn="claude", title="English")
+        self.put("done", stage="done", turn="you")
+        for off in ({"tidy": False}, {"modules": {"tidy": {"on": False}}}):
+            with mock.patch.dict(config.CFG, off):
+                self.assertFalse(tidy.start())
+        with mock.patch.dict(config.CFG, {"modules": {"tidy": {"on": False}}}):
+            self.assertEqual(tidy.run(), ["done: closed or cleared turn"])
+        self.assertTrue(tidy.start())
+
+    def test_without_the_daily_note_its_lines_are_not_checked(self):
+        self.put("a", stage="code", turn="claude", title="English")
+        with mock.patch.dict(config.CFG, {"modules": {"daily": {"on": False}}}):
+            self.assertEqual(len(tidy.check()), 1)
+
 
 if __name__ == "__main__":
     unittest.main()
