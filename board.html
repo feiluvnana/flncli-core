@@ -52,7 +52,8 @@ nav h2.you .count{background:var(--you);color:#fff}
 .item>svg{margin-top:2px}
 .li>.btns{margin:-2px 16px 10px 40px;gap:6px}
 .empty{padding:14px 16px;color:var(--mute);margin:0}
-main{padding:20px 28px 60px;overflow-y:auto}
+/* the only padding of a page. The gutter keeps the right side the same with and without a scrollbar */
+main{padding:20px 28px 60px;overflow-y:auto;scrollbar-gutter:stable}
 main>*{max-width:1000px}main.wide>*{max-width:none}
 main h2{font-size:24px;font-weight:400;line-height:1.3;margin:0 0 8px;text-wrap:balance}main h2 span{color:var(--mute);font-weight:300}
 main h3{font-size:14px;font-weight:600;margin:24px 0 8px}
@@ -131,12 +132,12 @@ body[data-ex=off] .ex,body[data-ex=off] .exw{display:none}
 .chart{display:block;width:100%;height:auto;overflow:visible}.chart text{fill:var(--mute);font-size:11px}.chart .grid{stroke:var(--line);stroke-width:1}.chart .bar{fill:var(--accent)}.chart g:hover .bar,.chart g:focus .bar{fill:var(--ink)}.chart g{outline:0}
 #tip{position:fixed;z-index:9;pointer-events:none;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:6px 10px;font-size:12px;white-space:pre;display:none}
 .tbl{border-collapse:collapse;width:100%}.tbl th,.tbl td{text-align:left;padding:7px 12px;border-bottom:1px solid var(--line);font-variant-numeric:tabular-nums}.tbl th{color:var(--mute);font-weight:500;font-size:12px}.tbl .num{text-align:right}
-.set{display:flex;gap:20px;align-items:center;justify-content:space-between;border-bottom:1px solid var(--line);padding:11px 0;max-width:760px}.set:last-child{border-bottom:0}.set label b,.set label span{display:block}.set input:not([type=checkbox]),.set select,.fl select{background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:5px 10px;color:var(--ink);width:220px}.set input[type=number]{width:100px}.set input[type=checkbox]{width:18px;height:18px;accent-color:var(--go)}
+.set{display:flex;gap:20px;align-items:center;justify-content:space-between;border-bottom:1px solid var(--line);padding:11px 0;flex-wrap:wrap}.set label{flex:1 1 200px;min-width:0}.set:last-child{border-bottom:0}.set label b,.set label span{display:block}.set input:not([type=checkbox]),.set select,.fl select{background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:5px 10px;color:var(--ink);width:220px}.set input[type=number]{width:100px}.set input[type=checkbox]{width:18px;height:18px;accent-color:var(--go)}
 .fl{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:12px 0}.fl select{width:auto;max-width:260px}
 #toast{position:fixed;z-index:20;left:50%;bottom:24px;transform:translateX(-50%);max-width:min(560px,90vw);background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:10px 16px;box-shadow:0 8px 24px var(--shade);display:none}#toast.bad{border-color:var(--bad)}
 .add{padding:10px 16px;border-bottom:1px solid var(--line)}.add>summary{display:flex;gap:6px;align-items:center;color:var(--accent)}.add>div{display:flex;gap:6px;margin-top:8px}.add input{flex:1;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:5px 10px;color:var(--ink)}
 .two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(320px,100%),1fr));gap:12px}.two .att{margin:0}
-@media(max-width:860px){body{display:block}.app{grid-template-columns:1fr}nav{border-right:0;max-height:30vh}main{padding:16px}.next{grid-template-columns:1fr}.next>.ic{display:none}header{flex-wrap:wrap}body[data-sel=today] .app main{order:-1}body[data-sel=today] nav{max-height:none}}
+@media(max-width:860px){body{display:block}.app{grid-template-columns:1fr}nav{border-right:0;max-height:30vh}main{padding:16px;scrollbar-gutter:auto}.next{grid-template-columns:1fr}.next>.ic{display:none}header{flex-wrap:wrap}body[data-sel=today] .app main{order:-1}body[data-sel=today] nav{max-height:none}}
 .fl.ask{margin-top:20px}.fl.ask input{flex:1;min-width:0}
 .item b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.hot{color:var(--bad);font-weight:600}
 .q .ask{white-space:normal}.q .ask p,.keep p{margin:0 0 8px}.q .ask pre{font-weight:400}
@@ -146,7 +147,9 @@ pre.code i,.snip i{font-style:normal}i.k{color:var(--bad)}i.s{color:var(--accent
 .keep{border-left:3px solid var(--done);background:var(--done-bg);border-radius:0 6px 6px 0;padding:10px 14px;margin:12px 0}
 /* no list here, but the text starts at the same place as on the other tabs */
 body[data-mod=chat] nav,body[data-mod=chat] #find{display:none}@media(min-width:861px){body[data-mod=chat] main{grid-column:2}}
-.many{display:flex;flex-wrap:wrap;gap:4px 12px}.many label{display:inline-flex;gap:4px;align-items:center}.mods summary .state{margin-left:6px}
+.many{display:flex;flex-wrap:wrap;gap:4px 12px}.many label{display:inline-flex;gap:4px;align-items:center}
+.mods{border:1px solid var(--line);border-radius:6px;overflow:clip;margin:12px 0}.mods .fold{border:0;border-radius:0;margin:0}.mods .fold+.fold{border-top:1px solid var(--line)}.mods .fold>summary{background:none;border-radius:0}.mods .fold>summary:hover,.mods .fold[open]>summary{background:var(--inset)}.mods .set:first-child{padding-top:0}
+.mods .stp{padding-inline:0!important}.mods .ln{border:0;background:none;padding:0;color:var(--accent)}.mods .ln:hover{text-decoration:underline}.mods .nm{flex:1;min-width:0}.mods .nm>*{display:block}.mods .nm .sub{font-weight:400}.mods .fold:not([open]) .nm .sub{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 main .box>button.stp{width:100%;border:0;border-radius:0;background:none;text-align:left;font-weight:400}main .box>button.stp:hover{background:var(--inset)}main .box>button.stp+.stp{border-top:1px solid var(--line)}h3.mt{margin-top:28px}.df span{display:block;padding:0 8px}.df .a{background:var(--ok-bg)}.df .d{background:var(--bad-bg)}.df .h{color:var(--mute)}
 .talk>div{border-left:2px solid var(--line);padding:0 0 14px 16px;margin-left:7px}.talk>div>svg{margin-left:-25px;background:var(--bg)}.talk>.you{border-color:var(--accent)}.talk p{margin:0 0 4px}
 .chips{display:flex;flex-wrap:wrap;gap:6px}.chips button{border-radius:2em;font-weight:400;font-size:12px;padding:3px 12px;color:var(--mute)}
@@ -292,44 +295,61 @@ BUILTIN.push({id:"memory",name:"Memory",icon:"bulb",home:()=>"memory",count:()=>
 BUILTIN.push({id:"settings",name:"Settings",icon:"gear",home:()=>Object.values(D.checks).some(c=>c.error)?"modules":"overview",list:()=>[["overview","Overview","eye"],["modules","Modules","gear"],["stats","Statistics","graph"],["about","About flncli","info"]].map(([k,t,i])=>navRow(`data-k="${k}"`,i,t,sel===k)).join("")+`<p class="empty">Settings are saved in flncli.json in your flncli folder. They work at once, except the assistant's own, which start with your next chat.</p>`,count:()=>Object.values(D.checks).some(c=>c.error)?1:0});
 const CHECKS={github:"GitHub",slack:"Slack"},checkName=k=>CHECKS[k]||k[0].toUpperCase()+k.slice(1);
 const setRow=(k,t,h,c)=>`<div class="set"><label for="s-${k}"><b>${t}</b><span class="sub">${h}</span></label>${c}</div>`,setYes=k=>`<input type="checkbox" data-set="${k}" id="s-${k}" ${D.settings[k]?"checked":""}>`,setNum=(k,a,b)=>`<input type="number" data-set="${k}" id="s-${k}" min="${a}" max="${b}" value="${D.settings[k]}">`;
+// a part that has no folder in modules/ works as before
+const part=n=>D.modules.find(m=>m.name===n),works=n=>(m=>!m||m.state==="on")(part(n));
 // flncli's own settings only. What belongs to one module is on the page "Modules"
 const overviewPage=()=>{const S=D.settings,row=setRow,run=D.items.filter(i=>i.running).length;return `<div class="top2"><h2>Overview</h2>${menu("flncli",`<button data-do="assistant">Open the assistant</button><button data-do="restart">Restart flncli</button><button data-do="stop" class="danger">Stop flncli</button>`)}</div><p class="sub"><span>Your flncli folder:</span> <code data-raw>${esc(D.project)}</code></p>
  <div class="box"><div class="bh">Your assistant</div><div class="stp">${ic(D.listening?"check":"ring",D.listening?"g":"m")}<b>${D.listening?"On":"Off"}</b>${run?`<span class="r sub">${run} running now</span>`:""}</div>${D.listening?"":`<div><button data-do="assistant">Open the assistant</button></div>`}</div>
- ${fold("set:agent","Assistant and languages",row("interface","Language of this page","",`<select data-set="interface" id="s-interface">${Object.entries(D.interfaces).map(([k,n])=>`<option value="${esc(k)}" data-raw ${k===S.interface?"selected":""}>${esc(n)}</option>`).join("")}</select>`)
+ ${fold("set:agent","General",row("interface","Language of this page","",`<select data-set="interface" id="s-interface">${Object.entries(D.interfaces).map(([k,n])=>`<option value="${esc(k)}" data-raw ${k===S.interface?"selected":""}>${esc(n)}</option>`).join("")}</select>`)
   +row("languages","Languages of your assistant","Separate with commas. The first is for answers, explanations and recaps.",`<input data-set="languages" id="s-languages" value="${esc(S.languages.join(", "))}">`)
   +row("agent","Agent","The default when flncli asks, and the one for recaps and small jobs.",`<select data-set="agent" id="s-agent">${Object.entries(D.agents).map(([a,ok])=>`<option value="${esc(a)}" ${a===S.agent?"selected":""} ${ok?"":"disabled"}>${esc(a)}${ok?"":" (not installed)"}</option>`).join("")}</select>`)
-  +row("assistant_model","Model for your chat","Hard work still goes to stronger helpers.",`<select data-set="assistant_model" id="s-assistant_model">${[...new Set(["small","normal","strong",S.assistant_model])].map(m=>`<option value="${esc(m)}" ${m===S.assistant_model?"selected":""}>${esc(m)}</option>`).join("")}</select>`),true)}
- ${fold("set:remind","Checks, notifications and quiet hours",row("check_seconds","Check every (seconds)","GitHub and your own sources. Free.",setNum("check_seconds",60,3600))
-  +row("notify","Desktop notifications","When something new needs you.",setYes("notify"))
+  +row("assistant_model","Model for your chat","Hard work still goes to stronger helpers.",`<select data-set="assistant_model" id="s-assistant_model">${[...new Set(["small","normal","strong",S.assistant_model])].map(m=>`<option value="${esc(m)}" ${m===S.assistant_model?"selected":""}>${esc(m)}</option>`).join("")}</select>`)
+  +row("check_seconds","Check every (seconds)","GitHub and your own sources. Free.",setNum("check_seconds",60,3600)),true)}
+ ${part("notify")?"":fold("set:remind","Notifications",row("notify","Desktop notifications","When something new needs you.",setYes("notify"))
   +row("quiet_from","Quiet from (hour)","No notifications until the hour below. Then you get them together. Equal hours turn it off.",setNum("quiet_from",0,24))
   +row("quiet_to","Quiet until (hour)","",setNum("quiet_to",0,24)),true)}
  ${fold("set:learned",`<label for="learned">What your assistant should always remember</label>`,`<p class="sub">One wish on each line, such as "shorter replies". Every agent gets this in every new chat. Your assistant adds a line when you correct it.</p>
  <textarea id="learned" rows="6" data-d="learned">${esc(drafts.learned??D.learned)}</textarea><div class="btns"><button id="savelearned">Save</button></div>`)}
- ${fold("set:usage","Usage record",row("usage_on","Remember which buttons and pages I use","Only names and times, such as \"Skip\" at 9:12. Never titles or what you type. It stays on this computer, and your assistant can read a summary to make flncli fit you better.",setYes("usage_on"))+`<div class="btns"><button class="danger" data-clearuse>Delete the usage record</button></div>`)}`};
-// every module with its own settings: the built-in parts first, then what is in modules/ (docs/MODULE-API.md)
+ ${part("usage")?"":fold("set:usage","Usage record",row("usage_on","Remember which buttons and pages I use","Only names and times, such as \"Skip\" at 9:12. Never titles or what you type. It stays on this computer, and your assistant can read a summary to make flncli fit you better.",setYes("usage_on"))+CLEAR)}`};
+const CLEAR=`<div class="btns"><button class="danger" data-clearuse>Delete the usage record</button></div>`;
+// every module with its own settings, from modules/ (docs/MODULE-API.md)
 const readRow=(k,name="")=>{const c=D.checks[k]||{};return `<div class="stp">${ic(c.error?"alert":c.at?"check":"ring",c.error?"x":c.at?"g":"m")}${name?`<b data-raw>${esc(name)}</b>`:""}<span class="sub">${c.error?esc(c.error):c.at?`<span>read at</span> ${new Date(c.at).toTimeString().slice(0,5)}`:"Not read yet"}</span></div>`};
 const field=(m,r)=>{const id=`${m.name}.${r.key}`,at=`data-mset="${esc(id)}" data-type="${esc(r.type)}" id="s-${esc(id)}"`,v=r.value;
- const input=r.file_only?`<span class="sub">${r.type==="json"?r.set?"Set in flncli.json":"Not set. Change it in flncli.json":`<code data-raw>${esc(Array.isArray(v)?v.join(", "):v)}</code>`}</span>`
-  :r.type==="yes_no"?`<input type="checkbox" ${at} ${v?"checked":""}>`:r.type==="number"?`<input type="number" ${at} min="${r.min}" max="${r.max}" value="${v}">`
+ const input=r.file_only?`<span class="sub">${r.type==="json"?r.set?"Set in flncli.json":"Not set. Change it in flncli.json":String(v)?`<code data-raw>${esc(Array.isArray(v)?v.join(", "):v)}</code>`:"Not set. Change it in flncli.json"}</span>`
+  :r.type==="yes_no"?`<input type="checkbox" ${at} ${v?"checked":""}>`:r.type==="number"?`<input type="number" ${at} min="${esc(r.min)}" max="${esc(r.max)}" value="${esc(v)}">`
   :r.type==="choice"?`<select ${at}>${r.options.map(o=>`<option value="${esc(o)}" ${o===v?"selected":""}>${esc(o)}</option>`).join("")}</select>`
   :r.type==="list"&&r.options?`<span class="many" id="s-${esc(id)}" role="group">${r.options.map(o=>`<label><input type="checkbox" data-mset="${esc(id)}" data-type="many" value="${esc(o)}" ${v.includes(o)?"checked":""}><span>${esc(o)}</span></label>`).join("")}</span>`
   :`<input ${at} value="${esc(Array.isArray(v)?v.join(", "):v)}">`;
  return setRow(esc(id),esc(r.label),(r.help?`<span>${esc(r.help)}</span>`:"")+(r.wrong?`<span class="hot" data-raw>${esc(r.wrong)}</span>`:""),input)};
-const modulePage=()=>{const S=D.settings,row=setRow,own=Object.keys(D.checks).filter(k=>!CHECKS[k]&&k!=="check");
- const box=(id,icn,t,about,on,body)=>fold("mod:"+id,`${ic(icn,"m")} <b>${t}</b> <span class="state ${on==="On"?"g":""}">${on}</span>`,`<p class="sub">${about}</p>${body}`);
- const always="Always on",go=(k,t)=>`<p><button class="ln" data-k="${esc(k)}">${t}</button></p>`;
- const theirs=D.flows.filter(f=>f.id!=="work").map(f=>box("flow:"+f.id,"pr",esc(f.name),`<span data-raw>${esc(f.about||"")}</span> <span>Your own tab. It is set up in flncli.json.</span>`,"On","")).join("");
- return `<h2>Modules</h2><p class="sub">Each part of flncli with its own settings. Open one to change it.</p>
- <div class="btns"><button id="checknow" ${D.check?"disabled":""}>Check everything now</button></div>${runLine(D.check)}${D.checks.check?.error?`<p class="err" role="alert">${esc(D.checks.check.error)}</p>`:""}
- <div class="mods">${box("work","inbox","Work",TABS.work,always,row("review_limit","Finished work waiting for you, at most","Above this your assistant starts nothing new, except urgent work.",setNum("review_limit",1,20))
-  +row("nudge_days","Remind me after (working days)","Work that waits for someone else comes back to you when nobody answers. 0 turns it off.",setNum("nudge_days",0,60)))}
- ${box("github","pr","GitHub","Your PRs, review requests and issues. Needs gh with a login.",S.github_on?"On":"Off",row("github_on","Use this module","",setYes("github_on"))+(S.github_on?row("review_days","Tell me when nobody reviews my PR (working days)","You get a reminder to copy and send. 0 turns it off.",setNum("review_days",0,60))+readRow("github"):""))}
- ${box("slack","chat","Slack","Reads every new message in your chats and channels, and shows the ones that need you. A small Claude model does it. Needs the Slack connection of your claude.ai account.",S.slack_on&&D.agents.claude?"On":"Off",D.agents.claude?row("slack_on","Use this module","",setYes("slack_on"))+(S.slack_on?row("slack_minutes","Read Slack every (minutes)","Nothing between two checks is missed, so a longer time only saves tokens. It is read in your work hours only.",setNum("slack_minutes",5,240))+readRow("slack"):""):`<p class="sub">The Slack check needs Claude Code with its Slack connection. Without it, add your own Slack source.</p>`)}
- ${own.length?box("sources","inbox","Your own sources","Other places flncli reads, set up in your flncli folder.",always,own.map(k=>readRow(k,k)).join("")):""}
- ${D.modules.map(m=>box("m:"+m.name,m.icon||"dot",esc(m.title),`<span>${esc(m.about)}</span>${m.own?` <span>Your own module.</span>`:""}`,{on:"On",off:"Off",needs:"Not ready",error:"Not working"}[m.state],(m.why?`<p class="err" data-raw>${esc(m.why)}</p>`:"")+(m.failed?`<p class="err" data-raw>${esc(m.failed.error)}</p>`:"")
-  +(m.state==="error"&&!m.settings.length?"":row(`m-${esc(m.name)}`,"Use this module","",`<input type="checkbox" data-mset="${esc(m.name)}.on" data-type="yes_no" id="s-m-${esc(m.name)}" ${m.state==="off"?"":"checked"}>`)+(m.state==="off"?"":m.settings.map(r=>field(m,r)).join("")))
-  +Object.entries(m.programs).filter(([,ok])=>!ok).map(([p])=>`<p class="sub"><span>Program missing:</span> <code data-raw>${esc(p)}</code></p>`).join("")+Object.entries(m.secrets).filter(([,ok])=>!ok).map(([p])=>`<p class="sub"><span>Secret missing:</span> <code data-raw>${esc(p)}</code></p>`).join(""))).join("")}
- ${theirs}${box("chat","chat","Chat",TABS.chat,always,go("chat","Open the chat"))}${box("challenge","book","Challenge",TABS.challenge,always,go("challenge","Open the questions"))}${box("memory","bulb","Memory",TABS.memory,always,go("memory","Open the memory"))}</div>`};
+// how a built-in part looks when its folder in modules/ is missing
+const FIXED={
+ work:()=>({title:"Work",icon:"inbox",about:TABS.work,always:true,body:setRow("review_limit","Finished work waiting for you, at most","Above this your assistant starts nothing new, except urgent work.",setNum("review_limit",1,20))
+  +setRow("nudge_days","Remind me after (working days)","Work that waits for someone else comes back to you when nobody answers. 0 turns it off.",setNum("nudge_days",0,60))}),
+ chat:()=>({title:"Chat",icon:"chat",about:TABS.chat,always:true}),
+ challenge:()=>({title:"Challenge",icon:"book",about:TABS.challenge,always:true}),
+ memory:()=>({title:"Memory",icon:"bulb",about:TABS.memory,always:true}),
+ github:()=>({title:"GitHub",icon:"pr",about:"Your PRs, review requests and issues. Needs gh with a login.",state:D.settings.github_on?"on":"off",body:setRow("github_on","Use this module","",setYes("github_on"))+(D.settings.github_on?setRow("review_days","Tell me when nobody reviews my PR (working days)","You get a reminder to copy and send. 0 turns it off.",setNum("review_days",0,60)):"")}),
+ slack:()=>({title:"Slack",icon:"chat",about:"Reads every new message in your chats and channels, and shows the ones that need you. A small Claude model does it. Needs the Slack connection of your claude.ai account.",state:D.settings.slack_on&&D.agents.claude?"on":"off",
+  body:D.agents.claude?setRow("slack_on","Use this module","",setYes("slack_on"))+(D.settings.slack_on?setRow("slack_minutes","Read Slack every (minutes)","Nothing between two checks is missed, so a longer time only saves tokens. It is read in your work hours only.",setNum("slack_minutes",5,240)):""):`<p class="sub">The Slack check needs Claude Code with its Slack connection. Without it, add your own Slack source.</p>`})};
+const ORDER=["work","chat","challenge","memory","github","slack","feeds","hours","notify","daily","recap","tidy","improve","usage"];
+const modulePage=()=>{const place=m=>(ORDER.indexOf(m.name)+1)||99,bad=k=>!!D.checks[k]?.error;
+ const row=(id,icn,name,about,[look,word],body,open=false)=>{const f="mod:"+id;return `<details class="fold" data-f="${esc(f)}" ${folds[f]??open?"open":""}><summary>${ic(Object.hasOwn(I,icn)?icn:"dot","m")}<span class="nm"><b>${name}</b><span class="sub">${about}</span></span><span class="tag ${look}">${word}</span></summary><div>${body||`<p class="sub">No settings.</p>`}</div></details>`};
+ const list=(title,rows)=>rows.length?`${title?`<h3>${title}</h3>`:""}<div class="mods">${rows.join("")}</div>`:"";
+ const tabs=mods().map(t=>t.id),go=id=>tabs.includes(id)?`<p><button class="ln" data-mod="${esc(id)}">Open this tab</button></p>`:"";
+ const lost=(o,t)=>Object.entries(o||{}).filter(([,ok])=>!ok).map(([p])=>`<p class="sub"><span>${t}</span> <code data-raw>${esc(p)}</code></p>`).join("");
+ // the settings as listed by the loader. While a module is off only its switch is here
+ const body=m=>(m.why&&!m.why.startsWith("needs the program ")?`<p class="err">${esc(m.why)}</p>`:"")+lost(m.programs,"Program missing:")+lost(m.secrets,"Secret missing:")+(m.failed?`<p class="err" data-raw>${esc(m.failed.error)}</p>`:"")
+  +(m.always||m.state==="error"&&!m.settings.length?"":setRow(`m-${esc(m.name)}`,"Use this module","",`<input type="checkbox" data-mset="${esc(m.name)}.on" data-type="yes_no" id="s-m-${esc(m.name)}" ${m.state==="off"?"":"checked"}>`))
+  +(m.state==="off"?"":m.settings.map(r=>field(m,r)).join("")+((m.talks||[]).length?`<p class="sub"><span>Connects to:</span> <span data-raw>${esc(m.talks.map(t=>t[0]).join(", "))}</span></p>`:""))+(m.name==="usage"?CLEAR:"");
+ const show1=m=>{const state=m.state||"on",on=state==="on",wrong=on&&(bad(m.name)||m.failed);
+  return row(m.name,m.icon,esc(m.title),esc(m.about),wrong?["wrong","Error"]:state==="error"?["wrong","Not working"]:state==="needs"?["partial","Not ready"]:m.always?["","Always on"]:on?["pass","On"]:["","Off"],
+   (m.settings?body(m):m.body||"")+(on?(CHECKS[m.name]||D.checks[m.name]?readRow(m.name):"")+(m.name==="work"?"":go(m.name)):""),!!wrong||["error","needs"].includes(state))};
+ const core=[...Object.keys(FIXED).filter(k=>!part(k)).map(k=>({name:k,...FIXED[k]()})),...D.modules.filter(m=>!m.own)].sort((a,b)=>place(a)-place(b));
+ const places=Object.keys(D.checks).filter(k=>!CHECKS[k]&&k!=="check"&&!part(k)),tabs_=D.flows.filter(f=>f.id!=="work"&&!part(f.id));
+ return `<div class="top2"><h2>Modules</h2><button id="checknow" ${D.check?"disabled":""}>Check everything now</button></div><p class="sub">Each part of flncli with its own settings. Open one to change it.</p>${runLine(D.check)}${D.checks.check?.error?`<p class="err" role="alert">${esc(D.checks.check.error)}</p>`:""}
+ ${list("",core.map(show1))}
+ ${list("Your own",[...D.modules.filter(m=>m.own).map(show1),...(places.length?[row("sources","inbox","Your own sources","Other places flncli reads, set up in your flncli folder.",places.some(bad)?["wrong","Error"]:["pass","On"],places.map(k=>readRow(k,k)).join(""),places.some(bad))]:[]),
+  ...tabs_.map(f=>row("flow:"+f.id,"pr",esc(f.name),"Your own tab. It is set up in flncli.json.",["pass","On"],go(f.id)))])}`};
 let AB=null;
 const modesOf=id=>{const m=D.flows.find(f=>f.id===id)?.modes||[];return Array.isArray(m)?m.map(x=>[x,""]):Object.entries(m)};
 const pullAbout=async()=>{try{const r=await fetch("/about",{headers:{"X-Board-Token":TOKEN}});if(r.ok){AB=await r.json();if(sel==="about")draw(true)}}catch(e){}};
@@ -353,7 +373,7 @@ const aboutPage=()=>{if(!AB)return `<h2>About flncli</h2><p class="sub">Reading�
  ${fold("about:dirs","Folders",tbl(["Folder","Where"],[["Core, the same for everyone",AB.core],["Your setup",AB.home],["Where your assistant works",AB.work],["Data of this page",AB.state]].map(([a,b])=>[a,`<code>${esc(b)}</code>`])))}
  ${fold("about:help","All commands",`<pre style="white-space:pre-wrap" data-raw>${esc(AB.help)}</pre>`)}`};
 // every other flow of the project gets a plain tab with its own items (items whose "kind" is the flow's id)
-const mods=()=>[BUILTIN[0],...D.flows.filter(f=>f.id!=="work").map(f=>({id:f.id,name:f.name,icon:"pr",home:()=>D.items.find(i=>i.kind===f.id&&i.stage!=="done")?.key||f.id,list:()=>list(f.id),count:()=>D.items.filter(i=>i.kind===f.id&&group(i)==="you").length})),...BUILTIN.slice(1)];
+const mods=()=>[BUILTIN[0],...D.flows.filter(f=>f.id!=="work").map(f=>({id:f.id,name:f.name,icon:"pr",home:()=>D.items.find(i=>i.kind===f.id&&i.stage!=="done")?.key||f.id,list:()=>list(f.id),count:()=>D.items.filter(i=>i.kind===f.id&&group(i)==="you").length})),...BUILTIN.slice(1).filter(m=>works(m.id))];
 const mod=()=>mods().find(m=>m.id!=="work"&&(sel===m.id||m.id==="settings"&&["overview","modules","about","stats"].includes(sel)||m.id==="chat"&&sel.startsWith("chat:")||m.id==="challenge"&&sel.startsWith("quiz:")||m.id==="memory"&&sel.startsWith("mem:")||D.items.find(i=>i.key===sel)?.kind===m.id))||BUILTIN[0];
 const PERIODS=[[7,"Last 7 days"],[30,"Last 30 days"],[0,"Since the start"]];
 let period=7,ST=null,metric="work";
@@ -474,6 +494,7 @@ const TALK={},get=async p=>{try{const r=await fetch(p,{headers:{"X-Board-Token":
 let CHATS=null,chatOpen="",chatN=20,MEM=null;const MEMT={};
 const nowChat=()=>{const c=CHATS?.[0];if(c&&(c.open||["you","claude"].includes(D.chat?.turn)))chatOpen=c.id;return c&&c.id===chatOpen?c.id:""};
 const pullTalk=async()=>{const k=sel;if(!D||!k||document.hidden)return;let old,now;
+ const of=k==="chat"||k.startsWith("chat:")?"chat":inMem(k)?"memory":k==="challenge"||k.startsWith("quiz:")?"challenge":"";if(of&&!works(of))return show("today"); // an old link to a page that is off
  if(k==="chat"||k.startsWith("chat:")){old=JSON.stringify([CHATS,TALK[k]]);CHATS=await get("/chats")||CHATS;const id=k==="chat"?nowChat():k.slice(5);TALK[k]=id?await get("/chat?"+encodeURIComponent(id))||TALK[k]:[];now=JSON.stringify([CHATS,TALK[k]])}
  else if(k==="memory"||k.startsWith("mem:")){old=JSON.stringify([MEM,MEMT[k]]);MEM=await get("/memory")||MEM;if(k!=="memory")MEMT[k]=await get("/memory/entry?id="+encodeURIComponent(k.slice(4)))||{gone:true};now=JSON.stringify([MEM,MEMT[k]])}
  else if(D.items.some(i=>i.key===k)){old=JSON.stringify(TALK[k]);TALK[k]=await get("/history?"+encodeURIComponent(k))||TALK[k];now=JSON.stringify(TALK[k])}
@@ -491,7 +512,7 @@ const prRows=i=>i.prs?.length?`<div>${i.prs.map(p=>{const bad=p.ci==="FAILURE"||
 const att=(t,k)=>`<div class="att" data-raw>${md(t)}</div><button class="sm" data-copyof="${k}">Copy</button>`;
 const checksBox=i=>{const C=i.checks||[],row=r=>`<div class="row"><span class="tag ${r.ok===true?"pass":r.ok===false?"wrong":""}">${r.ok===true?"Passed":r.ok===false?String(r.id||"").startsWith("pre-")?"Look at this":"Failed":"Not run"}</span> <span>${inline(r.name)}</span> <span class="sub" data-raw>${inline(r.note)}</span></div>`,ok=C.filter(r=>r.ok===true),not=C.filter(r=>r.ok!==true);
  return C.length?fold("checks:"+i.key,"Checks",not.map(row).join("")+(ok.length?`<details class="row" data-f="passed:${esc(i.key)}" ${folds["passed:"+i.key]?"open":""}><summary>${ok.length} passed</summary>${ok.map(row).join("")}</details>`:""),true,not.length||""):""};
-const noteBox=()=>`<div class="att" id="dailyview" data-raw>${md(drafts.daily??DN)}</div><details data-f="daily:edit" ${folds["daily:edit"]?"open":""}><summary>Change the text</summary><textarea id="daily" rows="9" data-d="daily" aria-label="Your daily note">${esc(drafts.daily??DN)}</textarea></details><div class="btns" style="margin-top:8px"><button data-copyof="daily">Copy</button></div>`;
+const noteBox=()=>!works("daily")?"":`<div class="att" id="dailyview" data-raw>${md(drafts.daily??DN)}</div><details data-f="daily:edit" ${folds["daily:edit"]?"open":""}><summary>Change the text</summary><textarea id="daily" rows="9" data-d="daily" aria-label="Your daily note">${esc(drafts.daily??DN)}</textarea></details><div class="btns" style="margin-top:8px"><button data-copyof="daily">Copy</button></div>`;
 const NOTYET=`<p><span class="tag partial">Not explained yet</span></p>`;
 // the exact text that would leave this computer. A yes here is for this text only: when it changes, the yes is gone
 const sendBox=i=>{const s=i.send;if(!s||i.stage==="done")return"";const k="deny:"+i.key;
@@ -506,7 +527,7 @@ const draftWord=k=>(drafts[k]||"").trim()?"Send my changes":"The draft is good";
 const draftBox=i=>{if(!i.draft||i.repos?.length)return"";const mine=i.stage==="code"&&i.turn==="you",k="draft:"+i.key;
  return (i.asked?`<div class="row"><b>You asked:</b> <div class="md" data-raw>${md(i.asked.text)}</div>${i.asked.draft&&i.asked.draft!==i.draft?`<details data-f="before:${esc(i.key)}" ${folds["before:"+i.key]?"open":""}><summary>The draft before</summary><div class="md" data-raw>${md(i.asked.draft)}</div></details>`:""}</div>`:"")+`<div class="two">${i.source?`<div><h3>Source</h3>${att(i.source,"source")}</div>`:""}<div><h3>Draft</h3>${att(i.draft,"draft")}</div></div>`+(mine?`<textarea id="dnote" data-d="${esc(k)}" rows="3" style="margin-top:12px" aria-label="What should change?" placeholder="What should change? Leave it empty when the draft is good">${esc(drafts[k])}</textarea><div class="btns"><button class="primary" id="dsend" data-draft>${draftWord(k)}</button></div>`:"")};
 // your edits stay until the note itself changes
-let DN=null,dnSig="";const pullDaily=async()=>{try{const r=await fetch("/daily",{headers:{"X-Board-Token":TOKEN}});if(r.ok){DN=(await r.json()).text;if(drafts.dailyOf!==DN){delete drafts.daily;drafts.dailyOf=DN}if(sel==="today"||D.items.find(i=>i.key===sel)?.note===true)draw(true)}}catch(e){}};
+let DN=null,dnSig="";const pullDaily=async()=>{if(!works("daily")){DN=null;return}try{const r=await fetch("/daily",{headers:{"X-Board-Token":TOKEN}});if(r.ok){DN=(await r.json()).text;if(drafts.dailyOf!==DN){delete drafts.daily;drafts.dailyOf=DN}if(sel==="today"||D.items.find(i=>i.key===sel)?.note===true)draw(true)}}catch(e){}};
 const boxed=(icn,t,rows,n)=>`<div class="box"><div class="bh">${ic(icn)} <span>${t}</span> <span class="count">${n}</span></div>${rows}</div>`;
 const todayPage=()=>{const you=D.items.filter(i=>group(i)==="you"),first=you.find(i=>!i.auto)||you[0],others_=you.filter(i=>i!==first),yes=others_.filter(i=>i.send),check=others_.filter(i=>!i.send&&["code","test","review"].includes(i.stage)&&!i.nudge),rest=others_.filter(i=>!yes.includes(i)&&!check.includes(i)&&(i.urgent||i.nudge||i.due&&days(i.due)>=0)).slice(0,6),soon=you.filter(i=>i.due&&days(i.due)<0&&days(i.due)>=-21).map(i=>({day:i.due,time:"",title:nameOf(i),key:i.key,in:-days(i.due)}));
  const T=new Date(),asks=D.asked.filter(p=>!p.later),with_=D.items.filter(i=>group(i)==="claude").length,wait=D.items.filter(i=>group(i)==="others").length,coming=[...D.coming,...soon].sort((a,b)=>a.day.localeCompare(b.day)).slice(0,8),pick=D.items.filter(i=>group(i)==="candidate");
@@ -518,7 +539,7 @@ const todayPage=()=>{const you=D.items.filter(i=>group(i)==="you"),first=you.fin
  ${asks.length?boxed("pr","Reviews asked of you",asks.slice(0,5).map(p=>askRow(p)).join(""),asks.length):""}
  ${pick.length&&!you.length&&!asks.length?boxed("issue","Work you could pick up",pick.slice(0,3).map(i=>itemRow(i)).join(""),pick.length):""}
  ${coming.length?fold("coming","Coming up",coming.map(x=>`<div class="stp">${ic("clock",x.in<=2?"y":"m")}<span data-raw>${x.key?`<button data-k="${esc(x.key)}">${esc(plain(x.title))}</button>`:link(x.url,x.title)}</span><span class="r sub">${x.in===0?`<span>Today</span> ${esc(x.time)}`:x.in===1?`<span>Tomorrow</span> ${esc(x.time)}`:`<span data-raw>${esc(weekday(x.day))} ${x.day.slice(5)}</span> · <span>in ${x.in} days</span>`}</span></div>`).join(""),false,coming.length):""}
- ${fold("daily","Your daily note",`<p class="sub">Made from this page, without a model. Change it, copy it and send it yourself.</p>${noteBox()}`)}`};
+ ${works("daily")?fold("daily","Your daily note",`<p class="sub">Made from this page, without a model. Change it, copy it and send it yourself.</p>${noteBox()}`):""}`};
 const pastChats=()=>{if(!CHATS)return busyLine("Loading");const now=nowChat(),X=CHATS.filter(c=>c.id!==now);return X.length?`<h3 class="mt">Past chats</h3><div class="box">${X.slice(0,chatN).map(c=>`<button class="stp" data-k="${esc("chat:"+c.id)}">${ic("chat","m")}<b data-raw>${esc(plain(c.topic||c.id))}</b><span class="r sub"><span data-raw>${esc(c.at.slice(0,10))}</span> · <span>${c.count===1?"1 message":c.count+" messages"}</span></span></button>`).join("")}</div>${X.length>chatN?`<div class="btns"><button id="pastmore">Show more</button></div>`:""}`:""};
 const oldChat=()=>{const c=CHATS?.find(x=>"chat:"+x.id===sel);return `<div class="btns"><button data-k="chat">Back to the chat</button></div>${c?`<h2 data-raw>${esc(plain(c.topic||c.id))}</h2><p class="sub" data-raw>${esc(c.at.slice(0,16).replace("T"," "))}</p>`:""}${TALK[sel]?talkBox(sel)||`<p class="sub">This chat is not there any more.</p>`:busyLine("Loading")}`};
 // What shapes the assistant. The texts are only shown. The assistant changes them, after you asked for it
