@@ -1992,9 +1992,9 @@ def sweep_starts(mode):
 
 def swept(mode):
     """A mode was done to its end. One that was only started counts as not done."""
-    known = {"work", *(m for f in config.flows().values() for m in (*(f.get("modes") or []), f.get("default")) if m)}
+    known = {m for f in config.flows().values() for m in (*(f.get("modes") or []), f.get("default")) if m}
     if mode not in known:
-        raise ValueError(f"no such mode: {mode[:60]}. There are: {', '.join(sorted(known))}")
+        raise ValueError(f"no such mode: {mode[:60]}. There are: {', '.join(sorted(known)) or 'none in this setup'}")
     with system.lock(SD / ".lock"):
         d = notes_of(SWEPT, {})
         at = d.get(mode, {}).get("started") or now()
@@ -2068,7 +2068,7 @@ def open_items():
 def resume_short():
     """After a summary of the chat: what is open now, because the summary may be wrong about it."""
     items, team = open_items(), [h for h in helpers.look() if not h["ended"]]
-    print(f"Open in flncli now. This counts, not what you remember. {len(items)} with you:")
+    print(f"From flncli, because this chat was just summarized. What is open now counts, not what you remember. {len(items)} with you:")
     for c in items[:15]:
         h = helpers.of(c["key"], team)
         print(" | ".join([c["key"], str(c.get("title"))[:80], str(c.get("action")), "a helper works on it" if h else "no helper works on it", *(["answer the user's note"] if "back" in c else [])]))

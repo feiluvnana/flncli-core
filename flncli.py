@@ -249,9 +249,9 @@ def main():
         role += f"\n## What the user taught you\n\n{board.learned()}" if board.learned().strip() else ""
         words = " ".join(args) or (flows[flow].get("default", "") if cmd == flow else cmd)
         prompt = agents.ask(name, flow, words)
-        if flow == "work" and (mode := words or "work") in ("work", *flows["work"].get("modes", []), flows["work"].get("default")):
-            prompt += "\n\n" + board.sweep_note(mode)
-            board.sweep_starts(mode)
+        if words and words in (*(flows[flow].get("modes") or []), flows[flow].get("default")):
+            prompt += "\n\n" + board.sweep_note(words)
+            board.sweep_starts(words)
         stats.log("chat", agent=name, id=ids[-1] if ids else "", flow=flow)
         if loader.has("improve") and improve.start():
             prompt += "\n\n" + improve.ASK
