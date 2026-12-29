@@ -34,7 +34,7 @@ class Health(Clean):
         rows = health.now(self.gh if gh == "mine" else gh)
         for x in rows:
             self.assertEqual(set(x), {"id", "what", "do", "since"})
-            self.assertNotEqual(board.say(x["what"], WORDS), x["what"] if not x["what"].startswith("flncli.json: ") else None)  # every line has its Vietnamese
+            self.assertNotEqual(board.say(x["what"], WORDS), x["what"])  # every line has its Vietnamese
             if not x["id"].startswith(("part:", "icon")):  # there it is the error itself
                 self.assertNotEqual(board.say(x["do"], WORDS), x["do"])
         return {x["id"]: x for x in rows}

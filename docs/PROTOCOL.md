@@ -18,6 +18,7 @@ An agent needs one skill: running shell commands. All text is UTF-8, all data is
 | `flncli board reply KEY < answer.txt` | answer the user in the discussion of the item |
 | `flncli board said KEY "their words" ["your answer"]` | keep what was said in the terminal in that discussion |
 | `flncli board history KEY` | print the discussion |
+| `flncli board repair KEY` | for an item whose file is damaged: puts its newest readable version from the backups in its place, or an item with only its title when no backup has it. The damaged file is kept. Then check at the source what happened since, and correct the item with `put` |
 | `flncli board explain KEY < notes.json` | explain each change: `[{"file", "lines": "10-24", "what", "why", "for"}]`. `what` the change does, `why` it is there and done this way, `for` (optional) the review comment, finding or bug it answers. Markdown. One note covers at most 10 changed lines, so a new file needs several; send them all in one list. `"side": "old"` for removed lines. The page shows it right at the change. Prints what is still unexplained |
 | `flncli board tokens` | what each job used in the last seven days |
 | `flncli board sent KEY "what"` | write down what left this computer. Removes `send`. An item that only waited for this goes to `turn: "others"` by itself; with more to do on it, `put` `turn: "claude"` again |

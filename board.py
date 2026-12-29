@@ -376,7 +376,7 @@ def snooze(key, until):
             s.pop("later", None) if until is None else s.update(later=until)
         return
     with system.lock(SD / ".lock"):
-        rows = {k: v for k, v in snoozed().items() if isinstance(v, str) and v > now() and k != key}
+        rows = {k: v for k, v in snoozed().items() if v > now() and k != key}
         if until:
             rows[key] = until
         system.save(LATER, json.dumps(rows))
@@ -386,11 +386,11 @@ REMINDED = SD / "hunt" / "reminded.json"  # {PR: when the user reminded its revi
 
 
 def reminded():
-    return system.stored(REMINDED)
+    return {k: v for k, v in system.stored(REMINDED).items() if isinstance(v, str)}
 
 
 def snoozed():
-    return system.stored(LATER)
+    return {k: v for k, v in system.stored(LATER).items() if isinstance(v, str)}
 
 
 def until(word):
@@ -832,8 +832,11 @@ class Github:
         self.left = fresh  # until they are on the page
         self.part("news", lambda: self.tell(fresh))
         row, left = lambda x: (x["kind"], x["ref"], x["url"]), {(x["kind"], x["ref"], x["url"]) for x in self.left}
-        for name, rows in read.items():  # saved last, so a crash repeats news instead of losing it. So does a row that failed
-            self.part("remembering news", lambda: watch.remember(name, {k: x for k, x in rows.items() if row(x) not in left}))
+
+        def remember():
+            for name, rows in read.items():
+                watch.remember(name, {k: x for k, x in rows.items() if row(x) not in left})
+        self.part("remembering news", remember)  # saved last, so a crash repeats news instead of losing it. So does a row that failed
         self.part("finished work", self.settle)
         self.part("routines", self.calendar)
         self.part("tools", lambda: loader.each("tick", datetime.datetime.now()))
@@ -1443,9 +1446,11 @@ def _snapshot(gh, at, leave):
     listening, busy = age(LISTEN) < 10, working()
     quizzes, talk, team = loader.has("challenge"), loader.has("chat"), helpers.look()
     for path in sorted(SD.glob("*.json")):
-        c = load(path) if path.stem not in leave else {}
+        c = load(path)
         at[0] = c.get("key", "")
-        if not c and path.name not in NO_ITEMS and (why := leave.get(path.stem) or flaw(path)):
+        if lost := leave.get(at[0]):
+            c = {}
+        if not c and path.name not in NO_ITEMS and (why := lost or flaw(path)):
             if why == DAMAGED:
                 bad.append(health.row(path))
             broken.append({"key": path.stem, "title": f"This item cannot be read: {path.name}", "stage": "action", "turn": "you", "auto": True, "broken": True,
@@ -1484,7 +1489,7 @@ def _snapshot(gh, at, leave):
     items += broken
     taken, asks = hidden(items), {p["url"] for p in gh.data["asked"]}
     items += [{"key": p["ref"], "title": p["title"], "url": p["url"], "stage": "ready", "turn": p["turn"],
-               "action": p["action"], "why": p.get("why", ""), "prs": [p], "auto": True, "since": p["since"] if p["action"] == "Waiting for review" else p["at"], "recap": recap.get(p["ref"])} for r, p in prs.items() if r not in linked]
+               "action": p["action"], "why": p.get("why", ""), "prs": [p], "auto": True, "since": p["since"] if p["action"] == "Waiting for review" else p["at"], "recap": recap.get(p["ref"])} for r, p in prs.items() if r not in linked and r not in leave]
     away, today, days = snoozed(), datetime.date.today().isoformat(), config.setting("nudge_days")
     asked = [{**p, "recap": recap.get(f"ask:{p['ref']}"), "later": away.get(f"ask:{p['ref']}", "")} for p in gh.data["asked"] if not {p["url"], p["ref"]} & taken]
     for c in items + asked:

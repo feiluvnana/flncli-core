@@ -145,6 +145,25 @@ class Round(Clean):
         with zipfile.ZipFile(SD / "backup" / f"{TODAY}.zip") as z:
             self.assertEqual(json.loads(z.read("state/KEEP-1.json"))["title"], "Good")
 
+    def test_half_files_of_old_saves_go(self):
+        old, new = SD / ".A-1.json.1.1.part", SD / ".A-2.json.1.1.part"
+        for f in (old, new):
+            f.write_text("{")
+        os.utime(old, (1, 1))
+        board.housekeeping()
+        self.assertEqual((old.exists(), new.exists()), (False, True))
+        new.unlink()
+
+    def test_a_full_disk_ends_no_check(self):
+        gh = self.round({"0": {**ROW, "ref": "OLD-2"}})
+        with mock.patch.object(system, "append", side_effect=OSError(28, "No space left")), mock.patch.object(system, "save", side_effect=OSError(28, "No space left")):
+            self.round({"1": {**ROW, "ref": "FULL-1"}}, gh)
+            for _ in range(3):
+                gh.failed("check", ValueError("x"))
+            services._note()
+        self.assertIn("No space left", gh.parts["news"]["error"])
+        self.assertEqual(list(watch._state()["made"]), ["0"])  # nothing was told, so nothing is remembered
+
     def test_a_cut_line_of_a_history_stops_no_tidying(self):
         for key, day, more in (("TW-1", "2026-01-01", {}), ("ask-tw", "2026-01-02", {"from": "Slack"})):
             self.item(key, url="https://tracker.example.com/TW-1", since=f"{day}T00:00:00+00:00", **more)
@@ -337,6 +356,19 @@ class Files(Clean):
             self.assertEqual(len(routine.due()[0]), 1)
             routine.given(routine.due()[0][0])
             self.assertEqual(routine.due()[0], [])
+
+    def test_a_source_is_read_again_after_the_clock_was_wrong(self):
+        with mock.patch.dict(loader._next, {"a": time.time() + 9_000_000}), mock.patch.object(loader, "modules", lambda: {"a": {"hooks": ["read"], "about": ""}}), \
+             mock.patch.object(loader, "on", lambda n: True), mock.patch.object(loader, "setting", lambda k: 600), mock.patch.object(loader, "call", lambda *a: ["read"]):
+            self.assertEqual(loader.sources()["a"](), ["read"])
+            self.assertIsNone(loader.sources()["a"]())
+
+    def test_a_restart_keeps_the_address(self):
+        ports = []
+        with mock.patch.object(board, "running", lambda stop=False: (8777, "v")), mock.patch.object(board, "free", lambda p: True), mock.patch.object(board, "held", list), \
+             mock.patch.object(board, "address", str), mock.patch.object(board, "start", lambda p: ports.append(p)):
+            self.cli("restart")
+        self.assertEqual(ports, [8777])
 
     def test_an_item_is_repaired_from_the_backup(self):
         good = {"key": "FIX-1", "title": "Good", "stage": "action", "turn": "you", "send": {"do": "Reply", "to": "x", "text": "hi", "id": "old"}}
