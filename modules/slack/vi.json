@@ -8,6 +8,8 @@
   "Nothing between two checks is missed, so a longer time only saves tokens. It is read in your work hours only.": "Không bỏ sót tin nào giữa hai lần kiểm tra, nên thời gian dài hơn chỉ giúp tiết kiệm token. Chỉ đọc trong giờ làm việc của bạn.",
   "Your Slack groups": "Nhóm Slack của bạn",
   "Their ids, such as S0123. A request to such a group that names nobody is lower than one to you.": "Mã nhóm, ví dụ S0123. Yêu cầu gửi nhóm mà không nêu tên ai thì xếp thấp hơn yêu cầu gửi bạn.",
+  "Groups that are only in copy": "Nhóm chỉ được gắn để biết",
+  "Ids from the list above. A request that names a person and such a group is not for you. For every other group it is work you could pick up.": "Mã lấy từ danh sách trên. Yêu cầu nêu tên một người kèm nhóm này thì không phải cho bạn. Với các nhóm khác, đó là việc bạn có thể nhận.",
   "Channels where only your name counts": "Kênh chỉ tính tin có tên bạn",
   "Their ids, such as C0123. Threads you wrote in or about your own PRs still count.": "Mã kênh, ví dụ C0123. Thread bạn đã viết hoặc nói về PR của bạn vẫn được tính.",
   "Bots to leave out": "Bot cần bỏ qua",

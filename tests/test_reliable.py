@@ -112,7 +112,7 @@ class Round(Clean):
         watch.FILE.write_text(watch.FILE.read_text()[:9])
         self.round({**rows, "2": {**ROW, "ref": "NEW-1"}})
         self.assertTrue(board.load(SD / "NEW-1.json"))
-        self.assertFalse(board.load(SD / "OLD-1.json"))
+        self.assertEqual([x["ref"] for e in board.load(SD / "news.json")["inbox"] for x in e.get("items", [])], ["NEW-1"])  # the first look showed the old one, and it is not told again
         self.assertEqual(len(list((SD / "archive" / "damaged").glob("watch-*.json"))), 1)
 
     def test_a_damaged_mailbox_is_brought_back(self):

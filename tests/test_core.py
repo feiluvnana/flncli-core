@@ -1251,7 +1251,7 @@ class Parts(unittest.TestCase):
         self.assertEqual(board.say("Written by the user", words), "Written by the user")
 
     def test_slack_searches_everything(self):
-        self.assertEqual(len(slack.searches(9e5)) + 1, len(slack.searches(9e5, ["S1"])))
+        self.assertEqual(len(slack.searches(9e5)) + 2, len(slack.searches(9e5, ["S1"])))
         first = slack.searches(9e5, [], ["U9"])
         self.assertIn("-from:<@U9>", first[0]["filters"])
         self.assertFalse(any("U9" in json.dumps(x) for x in first[1:]))  # what a listed bot writes to the user is still read
@@ -1317,8 +1317,8 @@ class Parts(unittest.TestCase):
         picked = {n: {"ask": f"ask {n}", **({"take": "You built the cart"} if n > 5 else {})} for n in range(9)}
         with mock.patch.dict(config.CFG, {"slack_groups": ["S1"], "slack_named_only": ["C9"]}):
             rows, _ = self.slack_check(texts, picked)
-            self.assertEqual({x["title"]: x.get("team", False) for x in rows.values() if x["kind"] == "ask"}, {"ask 0": False, "ask 3": True, "ask 5": False})
-            self.assertEqual([x["name"] for x in rows["slack:C8:all"]["refs"]], ["ask 1 · U2", "ask 2 · U2", "ask 4 · U2"])
+            self.assertEqual({x["title"]: x.get("team", False) for x in rows.values() if x["kind"] == "ask"}, {"ask 0": False, "ask 3": True, "ask 4": True, "ask 5": False})
+            self.assertEqual([x["name"] for x in rows["slack:C8:all"]["refs"]], ["ask 1 · U2", "ask 2 · U2"])
             self.assertNotIn("slack:C9:all", rows)  # that channel is silent, and the model never sees its other messages
             free = [x for x in rows.values() if x.get("pick")]
             self.assertEqual([(x["kind"], x["title"], x["why"]) for x in free], [("choice", "ask 6", "You built the cart")])

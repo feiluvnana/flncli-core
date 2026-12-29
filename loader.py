@@ -24,7 +24,7 @@ CORE, OWN = config.HOME / "modules", config.ROOT / "modules"
 FILE = config.ROOT / config.NAME
 # hook: seconds it may take. `command` runs in the terminal, where the user can stop it
 HOOKS = {"read": 120, "read_url": 60, "settle": 120, "page": 10, "changed": 10, "clicked": 10, "before": 60, "tick": 60, "tidy": 120,
-         "signals": 30, "check": 60, "command": None, "working": 5, "quiet": 5}
+         "signals": 30, "missed": 120, "check": 60, "command": None, "working": 5, "quiet": 5}
 VIEWS = ("text", "changes", "try", "findings", "questions", "send")
 NAME, WORD, FLOW = re.compile(r"[a-z][a-z0-9-]{0,39}"), re.compile(r"[A-Za-z][\w-]{0,59}"), re.compile(r"\w[\w-]*\.md")
 errors = {}  # {module: {"hook", "error", "at"}}, the last failure of each one

@@ -80,7 +80,8 @@ A hook is a function at the top level of `module.py`: a plain `def` at the start
 
 | Hook | Returns | Seconds |
 |---|---|---|
-| `read()` | Rows for the list: `[{"id", "kind", "from", "ref", "title", "url", "sig"}]`, all texts and all needed. `sig` changes when there is news; the kinds are in `watch.py`. The kind `fyi` is for News: worth knowing, nothing to do, wakes nobody; an optional `day` (`2030-01-31`) says when it is over. `{id: row}` also works. `None` = did not look | 120 |
+| `read()` | Rows for the list: `[{"id", "kind", "from", "ref", "title", "url", "sig"}]`, all texts and all needed. `sig` changes when there is news; the kinds are in `watch.py`. An optional `at` (ISO time) says when it happened: a new row from long before the last check is shown quietly. The kind `fyi` is for News: worth knowing, nothing to do, wakes nobody; an optional `day` (`2030-01-31`) says when it is over. `{id: row}` also works. `None` = did not look | 120 |
+| `missed()` | Everything that is open for the user now, in the form of `read`, also what was told before. Called once a day and by `flncli missed`; what is on no list then goes to the page | 120 |
 | `read_url(url)` | One row for a link the user pasted, or `None` if it is not yours | 60 |
 | `settle(refs)` | `{ref: "merged" or "closed"}` for what is finished elsewhere | 120 |
 | `page()` | Data for its page | 10 |
@@ -95,7 +96,7 @@ A hook is a function at the top level of `module.py`: a plain `def` at the start
 | `working(now)` | Only `hours`: is it working time? `now` can be a date, which asks about the whole day | 5 |
 | `quiet(now)` | Only `notify`: must notifications wait? | 5 |
 
-- The core calls `read`, `tick`, `check`, `command`, `working` and `quiet`. **The others are not called yet**: their form is decided, but a module cannot rely on them in 1.0.1. The same is true for `sends`, `tab`, `steps`, `kinds` and `uses` in `module.json`
+- The core calls `read`, `missed`, `tick`, `check`, `command`, `working` and `quiet`. **The others are not called yet**: their form is decided, but a module cannot rely on them in 1.0.1. The same is true for `sends`, `tab`, `steps`, `kinds` and `uses` in `module.json`
 - Arguments are copies. What you return must be plain data that fits in JSON; `(a, b)` becomes `[a, b]`
 - Raise an error with a text a person can read. The core shows it at the module, keeps the old data and goes on with the other modules. Do not catch an error only to return an empty list: then every row looks finished
 - A hook that takes too long is left behind and is not started again until it ends

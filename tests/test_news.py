@@ -73,12 +73,13 @@ class FromSlack(Case):
         self.start = getattr(self, "start", int(time.time()) - 60)
         return f"{self.start + n}.000100"
 
-    def test_news_is_one_row_for_each_thread_and_never_a_request(self):
+    def test_news_is_one_row_for_each_thread_and_can_come_with_a_request(self):
         t = [("C1", self.at(0), self.at(0), "Ann", "we go with the blue cart"), ("C1", self.at(0), self.at(1), "Ann", "no, the green one"), ("C2", self.at(2), self.at(2), "Bo", "<@UME> please look, the plan changed"),
              ("C2", self.at(2), self.at(3), "Bo", "the plan is out"), ("C1", self.at(4), self.at(4), "UME", "I did it"), ("C9", self.at(5), self.at(5), "Cy", "<@UME> released")]
         rows = self.check(t, {0: {"news": "Blue cart"}, 1: {"news": "Green  cart\nit is"}, 2: {"ask": "wants a look", "news": "Plan changed"}, 3: {"news": "The plan is out"}, 4: {"news": "Mine"}, 5: {"news": "Released"}}, named_only=["C9"])
         self.assertEqual(len(self.asked), 1)  # the same question finds the requests
-        self.assertEqual([(x["ref"], x["title"], x["by"]) for x in rows.values() if x["kind"] == "fyi"], [(f"slack-C1-{self.at(0).replace('.', '')}-news", "Green cart it is", "Ann · #c1")])
+        self.assertEqual([(x["ref"], x["title"], x["by"]) for x in rows.values() if x["kind"] == "fyi"], [(f"slack-C1-{self.at(0).replace('.', '')}-news", "Green cart it is", "Ann · #c1"), (f"slack-C2-{self.at(2).replace('.', '')}-news", "Plan changed", "Bo · #c2")])  # not told again by the later message there
+        self.assertEqual([x["name"] for x in rows["slack:C9:all"]["refs"]], ["@you: <@UME> released · Cy"])  # no news from that channel, but it names the user
         self.assertEqual([x["title"] for x in rows.values() if x["kind"] == "ask"], ["wants a look"])
         self.assertEqual(watch.usable(rows)[1], [])
         self.assertTrue(next(x for x in rows.values() if x["kind"] == "fyi")["url"].startswith("https://team.slack.com/archives/C1/p"))

@@ -187,7 +187,7 @@ Every event has `key`, `seq`, `at` and `type`.
 | `news` | the one-minute check found something | `items: [{key, kind, from, ref, title, url, size, try}]`, `hold_new` | handle the batch with a helper of that `size` |
 | `scan` | the user picked a suggestion in the text box, or a routine | `mode`, `does` | run that mode of the work flow, or do what `does` says |
 
-`news` kinds: `issue` (assigned to the user), `ask` (a person asks something), `choice` (a file or other offer; it waits on the page and wakes nobody), `fyi` (only worth knowing; it goes to News on the page and never comes as an event), `note` (an update), `review`, `ci`, `conflict`, and any word a source uses. `key` is the item to use; `issue` and `ask` already have one on the page. `try` counts failed fixes: after three, the user is asked instead of you. `hold_new` is there when enough work already waits for the user.
+`news` kinds: `issue` (assigned to the user), `ask` (a person asks something), `choice` (a file or other offer; it waits on the page and wakes nobody), `fyi` (only worth knowing; it goes to News on the page and never comes as an event), `note` (an update), `review`, `ci`, `conflict`, and any word a source uses. `key` is the item to use; `issue` and `ask` already have one on the page. `late` says why it was found late, `new` that the source did not have it before. `try` counts failed fixes: after three, the user is asked instead of you. `hold_new` is there when enough work already waits for the user.
 A finished PR needs its item to have `pr`; without it the PR shows as a separate row.
 
 To add agents, sources, routines, lessons, languages or flows, see [EXTEND.md](EXTEND.md).

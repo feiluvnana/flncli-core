@@ -37,6 +37,8 @@ def _rss(name, url, kind):
         LAST[name, url] = time.time()  # also when it fails
         with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "flncli"}), timeout=20) as r:
             text = r.read(3_000_000).decode(errors="replace")
+        if not re.search(r"<(rss|feed|rdf:RDF|channel)\b", text):  # such as a login page. Zero entries would look like a quiet feed
+            raise ValueError("this address gives no RSS or Atom feed now")
         out = {}
         for e in re.findall(r"<(?:item|entry)\b.*?</(?:item|entry)>", text, re.S)[:50]:  # no XML parser: some Python installs lack a working one
             clean = lambda m: html.unescape(re.sub(r"<!\[CDATA\[(.*?)\]\]>", r"\1", m[1], flags=re.S)).strip() if m else ""
