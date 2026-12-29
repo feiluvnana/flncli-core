@@ -33,14 +33,14 @@ USES = {
     "v": "Mark a file as viewed", "t": "Mark a test result", "tdone": "Send test results", "recap": "Recap or translate", "autorecap": "Automatic recaps", "reveal": "Show a file in its folder",
     "copy": "Copy a path", "copyof": "Copy a text", "pickq": "Answer a question", "idk": "Say I don't know", "next": "Next question",
     "skipquiz": "Skip the challenge", "resume": "Take a skipped challenge", "scan": "Ask for a scan", "checknow": "Check all sources now", "set": "Change a setting", "savelearned": "Edit what it learned",
-    "k": "Open something from a list", "mod": "Change the tab", "link": "Open a link", "fill": "Take a suggested text", "csave": "Save a comment", "ccancel": "Cancel a comment", "un": "Delete a comment",
-    "do": "Start or stop the assistant or flncli", "svc": "Start or stop a test environment", "pastmore": "Show more past chats",
     "undo": "Undo a memory change", "dailynew": "Make the daily note again", "metric": "Change the chart", "period": "Change the period", "clearuse": "Clear this list",
     "fold:grp": "Fold a group", "fold:daily": "Open the daily note", "fold:coming": "Open Coming up", "fold:did": "Open older explanations", "fold:steps": "Open the steps",
     "fold:refs": "Open the references", "fold:plain": "Open In plain words", "fold:checks": "Open the checks", "fold:notes": "Open the notes", "fold:reading": "Open the reading order",
     "fold:menu": "Open the menu of an item", "fold:hints": "Open the hints", "fold:q": "Open an answered question", "fold:stats": "Open a statistics part",
     "fold:mod": "Open a module", "fold:before": "Open the draft before", "fold:tried": "Open the steps that were tried", "fold:passed": "Open the checks that passed",
-    "fold:set": "Open a settings part", "fold:mem": "Open a memory change", "fold:about": "Open a part of About"}
+    "fold:set": "Open a settings part", "fold:mem": "Open a memory change", "fold:about": "Open a part of About",
+    "k": "Open something from a list", "mod": "Change the tab", "link": "Open a link", "fill": "Take a suggested text", "csave": "Save a comment", "ccancel": "Cancel a comment", "un": "Delete a comment",
+    "do": "Start or stop the assistant or flncli", "svc": "Start or stop a test environment", "pastmore": "Show more past chats"}
 
 
 LENGTHS = ("0", "1-20", "21-100", "101-400", "400+")  # all that is ever known about a text
