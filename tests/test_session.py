@@ -30,7 +30,7 @@ def end(*a):
     say("ends politely")
     sys.exit(5)
 signal.signal(signal.SIGTERM, end)
-say("ready", os.getpid(), os.environ.get("BASH_MAX_OUTPUT_LENGTH", "-"))
+say("ready", os.getpid(), os.environ.get("BASH_MAX_OUTPUT_LENGTH", "-"), "known" if os.environ.get("FLNCLI_CHAT") == str(os.getpid()) else "unknown")
 if "raw" in sys.argv:
     mode = termios.tcgetattr(0)
     mode[3] &= ~(termios.ECHO | termios.ICANON | termios.ISIG)
@@ -122,7 +122,7 @@ class Terminal(unittest.TestCase):
         import fcntl
         import struct
         import termios
-        self.start().see(r"AGENT ready \d+ 12000")
+        self.start().see(r"AGENT ready \d+ 12000 known")  # the page asks whether this process still lives
         fcntl.ioctl(self.fd, termios.TIOCSWINSZ, struct.pack("HHHH", 40, 133, 0, 0))
         self.see("AGENT size 133")
         os.write(self.fd, b"\x03")  # Ctrl-C ends neither of them when the agent does not want to

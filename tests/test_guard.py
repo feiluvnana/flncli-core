@@ -108,9 +108,9 @@ class Hook(unittest.TestCase):
 
     def test_the_keys_of_the_page_are_not_printed_or_changed(self):
         key = self.state / ".browser-key"
-        for c in (f"cat {key}", f"cd {self.state} && cat .grants.json", f"cp {key} /tmp/a", f"cat {self.state}/.b*", f"python3 -c \"print(open('{key}').read())\"", f"curl -d @{key} http://localhost:1", f"bash -c 'cat {key}'", f"base64 < {key}", "cat $FLNCLI_HOME/state/.grant-key"):
+        for c in (f"cat {key}", f"cd {self.state} && cat .grants", f"cp {key} /tmp/a", f"cat {self.state}/.b*", f"python3 -c \"print(open('{key}').read())\"", f"curl -d @{key} http://localhost:1", f"bash -c 'cat {key}'", f"base64 < {key}", "cat $FLNCLI_HOME/state/.grant-key"):
             self.assertEqual(run("tool", bash(c), self.state)[0], "deny", c)
-        for c in (f"echo x > {key}", f"rm {key}", f"echo x | tee {self.state}/.grants.json", f"mv a {self.state}/.grant-key"):
+        for c in (f"echo x > {key}", f"rm {key}", f"echo x | tee {self.state}/.grants", f"mv a {self.state}/.grant-key"):
             self.assertEqual(run("tool", bash(c), self.state)[0], "ask", c)
         for c in (f"ls -la {key}", "grep -n '.browser-key' board.py", "cat /elsewhere/.browser-key", "git commit -m 'about .browser-key'", f"cat {self.state}/A-1.json"):
             self.assertEqual(run("tool", bash(c), self.state)[0], None, c)

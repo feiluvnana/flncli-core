@@ -105,7 +105,7 @@ def start(line, more):
         try:
             for s in (signal.SIGINT, signal.SIGQUIT, signal.SIGTERM, signal.SIGHUP, signal.SIGCHLD, signal.SIGTSTP):
                 signal.signal(s, signal.SIG_DFL)
-            os.execvpe(args[0], args, {**os.environ, **more})
+            os.execvpe(args[0], args, {**os.environ, **more, system.CHAT: str(os.getpid())})  # the page sees by this when the chat ended
         except OSError as e:
             print(f"{args[0]}: {e.strerror}", file=sys.stderr, flush=True)
         os._exit(127)

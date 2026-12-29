@@ -50,11 +50,18 @@ def told(c):
     return c.get("told", -1) == c.get("seen", 0)
 
 
+def by_itself(c):
+    """A step of a workflow that needs neither the user nor the assistant, such as a script."""
+    return bool(c.get("run")) and c["run"].get("state") not in ("assistant", "fixing") and "back" not in c
+
+
 def of(c, listening, busy, now=None, helper=None):
     """The state of one item, or None when it is not with the assistant. listening: a chat waits for events. busy: a chat took events and works.
     helper: what helpers.of says about the item."""
     if c.get("turn") != "claude" or c.get("stage") == "done":
         return None
+    if by_itself(c):
+        return state("working", c.get("updated"), c.get("action"), "flncli does this step by itself")
     pending = [e for e in c.get("inbox") or [] if e.get("seq", 0) > c.get("seen", 0)]
     if not (listening or busy):
         return state("off", pending[0].get("at")) if pending else state("off", c.get("updated"), name="Interrupted, continues when your assistant is open")

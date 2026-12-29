@@ -13,7 +13,7 @@ import os
 import re
 import sys
 
-KEYS = (".browser-key", ".grant-key", ".grants.json")  # who has one of these could act as the user's click
+KEYS = (".browser-key", ".grant-key", ".grants")  # who has one of these could act as the user's click
 FAILED = ".failed"
 SHELLS = {"sh", "bash", "zsh", "dash", "ksh", "fish"}
 FIRST = {"if", "then", "else", "elif", "do", "while", "until", "!", "{", "time", "command", "builtin", "exec", "nohup", "setsid", "caffeinate", "stdbuf", "env", "nice", "ionice", "sudo", "doas",

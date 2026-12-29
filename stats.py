@@ -17,15 +17,14 @@ _files = {}  # chat file -> (size, rows), so a long chat is read again only when
 
 
 def log(kind, **more):
-    LOG.parent.mkdir(parents=True, exist_ok=True)
-    with LOG.open("a") as f:
-        f.write(json.dumps({"at": datetime.datetime.now().astimezone().isoformat(timespec="seconds"), "kind": kind, **more}, ensure_ascii=False) + "\n")
+    with contextlib.suppress(OSError):  # a full disk loses the line, and never what it is about
+        system.append(LOG, json.dumps({"at": datetime.datetime.now().astimezone().isoformat(timespec="seconds"), "kind": kind, **more}, ensure_ascii=False) + "\n")
 
 
 # What the page may report as used: the name in board.html and what it is. A name that is not here or in EVENTS is never written, so no text of the user can get in
 USES = {
     "view:today": "Today", "view:item": "A task", "view:code": "Code changes", "view:asked": "A review request", "view:quiz": "Challenge",
-    "view:chat": "Chat", "view:memory": "Memory", "view:overview": "Overview", "view:stats": "Statistics", "view:modules": "Tools", "view:about": "About flncli",
+    "view:chat": "Chat", "view:memory": "Memory", "view:overview": "Overview", "view:stats": "Statistics", "view:modules": "Tools", "view:about": "About flncli", "view:changes": "Changes",
     "allow": "Allow a text to be sent", "deny": "Don't send a text", "reply": "Answer your assistant's question", "asknote": "Tell your assistant what to do",
     "skip": "Skip a review", "skipwhy": "Say why a suggestion was skipped", "skipall": "Skip all suggested tasks", "give": "Give a review or a task to your assistant", "pick": "Start a suggested task", "close": "Close or skip a task", "reopen": "Put a task back",
     "later": "Put a task off", "dueday": "Set a due day", "nudge": "Answer a reminder", "todo": "Tick a step that came up", "skiptodo": "Skip a step that came up", "addtask": "Add a task", "rev": "Accept or refuse a code change",
@@ -33,12 +32,12 @@ USES = {
     "v": "Mark a file as viewed", "t": "Mark a test result", "tdone": "Send test results", "recap": "Recap or translate", "autorecap": "Automatic recaps", "reveal": "Show a file in its folder",
     "copy": "Copy a path", "copyof": "Copy a text", "pickq": "Answer a question", "idk": "Say I don't know", "next": "Next question", "redo": "Take questions again",
     "skipquiz": "Leave the questions for later", "scan": "Ask for a scan", "checknow": "Check all sources now", "seen": "Mark news as seen", "set": "Change a setting", "install": "Ask to install a program", "savelearned": "Edit what it learned",
-    "undo": "Undo a memory change", "dailynew": "Make the daily note again", "metric": "Change the chart", "period": "Change the period", "clearuse": "Clear this list",
+    "undo": "Undo a change", "apply": "Apply a change to flncli", "refuse": "Say no to a change of flncli", "dailynew": "Make the daily note again", "metric": "Change the chart", "period": "Change the period", "clearuse": "Clear this list",
     "fold:grp": "Fold a group", "fold:daily": "Open the daily note", "fold:coming": "Open Coming up", "fold:did": "Open older explanations", "fold:steps": "Open the steps",
     "fold:refs": "Open the references", "fold:plain": "Open In plain words", "fold:checks": "Open the checks", "fold:notes": "Open the notes", "fold:reading": "Open the reading order",
     "fold:menu": "Open the menu of an item", "fold:hints": "Open the hints", "fold:q": "Open an answered question", "fold:stats": "Open a statistics part",
     "fold:mod": "Open a tool", "fold:before": "Open the draft before", "fold:tried": "Open the steps that were tried", "fold:passed": "Open the checks that passed",
-    "fold:set": "Open a settings part", "fold:mem": "Open a memory change", "fold:about": "Open a part of About",
+    "fold:set": "Open a settings part", "fold:mem": "Open a change", "fold:run": "Open what a change would run", "fold:about": "Open a part of About",
     "k": "Open something from a list", "mod": "Change the tab", "link": "Open a link", "fill": "Take a suggested text", "csave": "Save a comment", "ccancel": "Cancel a comment", "un": "Delete a comment",
     "do": "Start or stop the assistant or flncli", "svc": "Start or stop a test environment", "pastmore": "Show more past chats"}
 
@@ -136,8 +135,7 @@ def keep(rows):
         if size and (_short.get(USED) != today or size > LIMIT):
             _shorten(today, LIMIT if size <= LIMIT else LIMIT // 2)
         _short[USED] = today
-        with USED.open("a") as f:
-            f.write("".join(json.dumps(x) + "\n" for x in rows))
+        system.append(USED, "".join(json.dumps(x) + "\n" for x in rows))
 
 
 def _shorten(today, goal):
@@ -180,15 +178,13 @@ def clear_used():
 
 
 def _lines(path):
-    try:
-        lines = path.read_text().splitlines()
-    except OSError:
-        return
-    for line in lines:
+    for line in system.lines(path):
         try:
-            yield json.loads(line)
+            x = json.loads(line)
         except ValueError:
             continue
+        if isinstance(x, dict):
+            yield x
 
 
 def usage(agent, size, d, why):

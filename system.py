@@ -1,5 +1,6 @@
 """Everything that differs between macOS, Windows and Linux, in one place."""
 import contextlib
+import json
 import os
 import re
 import shlex
@@ -11,7 +12,8 @@ import time
 import webbrowser
 from pathlib import Path
 
-VERSION = "1.0.1"
+VERSION = "1.0.2"
+CHAT = "FLNCLI_CHAT"
 WINDOWS, MAC = os.name == "nt", sys.platform == "darwin"
 HOME = Path(__file__).resolve().parent
 PYTHON = [sys.executable, "-X", "utf8"]  # Windows would otherwise read and write files in an old encoding
@@ -28,41 +30,131 @@ def utf8():
         sys.exit(subprocess.call([*PYTHON, *sys.argv]))
 
 
+WAIT = 60  # seconds for a lock. Nobody needs one for long, so then its holder hangs, and whoever waits must say so instead of hanging too
+
+
 @contextlib.contextmanager
-def lock(path):
+def lock(path, seconds=None):
+    """One at a time, also between programs. It ends with its process."""
     with open(path, "a+") as f:
+        end = time.monotonic() + (WAIT if seconds is None else seconds)
+        while not _take(f):
+            if time.monotonic() > end:
+                raise TimeoutError(f"another flncli command holds {path} and does not end. Look for one that hangs, then try again")
+            time.sleep(0.01)
+        try:
+            yield
+        finally:
+            if WINDOWS:
+                import msvcrt
+                f.seek(0)
+                msvcrt.locking(f.fileno(), msvcrt.LK_UNLCK, 1)
+
+
+def _take(f):
+    try:
         if WINDOWS:
             import msvcrt
             f.seek(0)
-            while True:
-                try:
-                    msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
-                    break
-                except OSError:
-                    time.sleep(0.02)
-            try:
-                yield
-            finally:
-                f.seek(0)
-                msvcrt.locking(f.fileno(), msvcrt.LK_UNLCK, 1)
+            msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
         else:
             import fcntl
-            fcntl.flock(f, fcntl.LOCK_EX)
-            yield
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        return False
+    except OSError:
+        if not WINDOWS:  # there every refusal means that somebody else has it
+            raise
+        return False
+    return True
 
 
 def save(path, text):
-    """Replace a file in one step, so nobody ever reads half of it."""
+    """Replace a file in one step, so nobody ever reads half of it. It is on the disk before it gets its name, so a power cut leaves the old file or the new one."""
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(f".{path.name}.{os.getpid()}.{threading.get_ident()}.part")
-    tmp.write_text(text)
-    for left in range(20, -1, -1):
+    try:
+        with open(tmp, "wb" if isinstance(text, bytes) else "w") as f:  # bytes: exactly these, also the line ends on Windows
+            f.write(text)
+            f.flush()
+            _sync(f.fileno())
+        for left in range(20, -1, -1):
+            try:
+                tmp.replace(path)
+                break
+            except PermissionError:  # Windows, while someone reads the old file
+                if not left:
+                    raise
+                time.sleep(0.02)
+    except OSError:  # such as a full disk: the half file would only take more room
+        tmp.unlink(missing_ok=True)
+        raise
+    if not WINDOWS:  # the new name is kept by the folder
+        with contextlib.suppress(OSError):  # some network folders cannot do it
+            at = os.open(path.parent, os.O_RDONLY)
+            try:
+                os.fsync(at)
+            finally:
+                os.close(at)
+
+
+def _sync(fd):
+    """The Mac may write in another order than asked unless it gets a barrier (F_BARRIERFSYNC). A full flush would take five times as long."""
+    if MAC:
+        import fcntl
+        with contextlib.suppress(OSError):
+            return fcntl.fcntl(fd, 85)
+    os.fsync(fd)
+
+
+def append(path, text):
+    """Add whole lines. A last line that was cut off when the computer stopped gets its end first, so it never swallows the new one."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, "ab+") as f:
+        if f.seek(0, os.SEEK_END):
+            f.seek(-1, os.SEEK_END)
+            if f.read(1) != b"\n":
+                text = "\n" + text
+        f.write(text.encode())
+
+
+def lines(path):
+    """The lines of a file that `append` writes, [] when it is not there. Only a real line end ends one: a text can hold other signs that `splitlines` takes for one."""
+    try:
+        return [x for x in path.read_text(encoding="utf-8", errors="replace").split("\n") if x.strip()]
+    except OSError:
+        return []
+
+
+def stored(path):
+    """A small file of flncli's own as a dict. Missing or damaged it is {}: what it knew can be found out again, and nothing stops because of it."""
+    try:
+        got = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return got if isinstance(got, dict) else {}
+
+
+def alive(pid):
+    """Does this process run? None of ours is asked anything, and nothing is sent to it."""
+    if WINDOWS:  # os.kill would end it there
+        import ctypes
+        k = ctypes.windll.kernel32
+        k.OpenProcess.restype = ctypes.c_void_p
+        h = k.OpenProcess(0x100000, False, pid)
+        if not h:
+            return k.GetLastError() == 5  # it is there and belongs to somebody else
         try:
-            return tmp.replace(path)
-        except PermissionError:  # Windows, while someone reads the old file
-            if not left:
-                raise
-            time.sleep(0.02)
+            return k.WaitForSingleObject(ctypes.c_void_p(h), 0) == 258
+        finally:
+            k.CloseHandle(ctypes.c_void_p(h))
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except (OSError, OverflowError):
+        pass
+    return True
 
 
 def background(args, log, **more):
@@ -81,8 +173,9 @@ def is_script(name):
 
 
 def become(args):
-    """Hand the terminal over to another program."""
+    """Hand the terminal over to another program. What the chat runs later knows its process by CHAT, so the page sees when the terminal was closed."""
     args = program(args)
+    os.environ[CHAT] = str(os.getpid())  # on Windows this process stays until the chat ends
     if WINDOWS:
         sys.exit(subprocess.call(args))
     os.execvp(args[0], args)

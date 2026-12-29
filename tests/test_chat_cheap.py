@@ -41,7 +41,7 @@ def main(*args):
 class Base(unittest.TestCase):
     def setUp(self):
         board.SD.mkdir(parents=True, exist_ok=True)
-        files = (board.READ_LATER, board.SWEPT, board.WAITED, board.TOLD_LONG, board.SAID, board.LISTEN, board.BUSY, board.SD / guard.FAILED)
+        files = (board.READ_LATER, board.SWEPT, board.WAITED, board.TOLD_LONG, board.TALK, board.LISTEN, board.BUSY, board.SD / guard.FAILED)
         for f in files:
             f.unlink(missing_ok=True)
             self.addCleanup(f.unlink, missing_ok=True)
@@ -173,7 +173,7 @@ class Views(Base):
 
     def test_help_is_one_part_of_the_protocol(self):
         whole = len(manual.FILE.read_text(encoding="utf-8"))
-        for word in ("put", "send", "allow", "judge", "fyi", "wait", "events", "swept", "help", "long_helper"):
+        for word in ("put", "send", "allow", "judge", "fyi", "wait", "events", "swept", "help", "long_helper", "workflow", "step", "change"):
             text = main("help", word)
             self.assertIn(word, text)
             self.assertNotIn("Nothing is called", text)
@@ -208,6 +208,15 @@ class Resume(Base):
         self.assertEqual([n for n in range(30) if f"RL-{n:02}" not in text], [])
         self.assertIn("helpers at once", text)
         self.assertLess(len(told(board.resume_short)), 3500)
+
+    def test_what_a_workflow_does_by_itself_is_not_handed_out(self):
+        self.put("WF-1", action="Collect", run={"flow": "report", "step": "collect", "state": "script"})
+        self.put("WF-2", action="Write", run={"flow": "report", "step": "write", "state": "assistant"})
+        self.put("WF-3", action="Collect", back={"turn": "you"}, run={"flow": "report", "step": "collect", "state": "script"})  # the user wrote a note
+        for text in (told(board.resume), told(board.resume_short)):
+            self.assertNotIn("WF-1", text)
+            self.assertIn("WF-2", text)
+            self.assertIn("WF-3", text)
 
     def test_after_a_summary(self):
         self.put("RS-7", now="Half")

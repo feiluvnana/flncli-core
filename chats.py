@@ -25,10 +25,8 @@ def _dir():
 
 
 def _lines(path):
-    if not path.exists():
-        return []
     out = []
-    for text in path.read_text(encoding="utf-8").splitlines():
+    for text in system.lines(path):
         try:
             x = json.loads(text)
         except ValueError:  # cut off when the computer stopped
@@ -84,7 +82,7 @@ def sync():
                 path = _dir() / f"{x['chat']}.jsonl"
             elif not last or x["by"] == "you" and x["kind"] in ("note", "said") and _silent(last, _time(x)):
                 path = _new_file(x)
-            before = path.read_text(encoding="utf-8") if path.exists() else ""
+            before = path.read_text(encoding="utf-8", errors="replace") if path.exists() else ""
             if before and not before.endswith("\n"):
                 before += "\n"
             system.save(path, before + json.dumps(x, ensure_ascii=False) + "\n")

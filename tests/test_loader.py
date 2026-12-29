@@ -400,9 +400,10 @@ class Core(Case):
 
     def test_an_edit_by_hand_needs_no_restart(self):
         self.parts()
-        loader.FILE.write_text(json.dumps({"flows": {"x": {}}, "modules": {"github": {"review_days": 4}}}), encoding="utf-8")
+        loader.FILE.write_text(json.dumps({"flows": {"x": {}}, "sources": "new.py", "modules": {"github": {"review_days": 4}}}), encoding="utf-8")
         config.reread()
-        self.assertEqual((config.setting("review_days"), config.CFG.get("flows")), (4, None))
+        self.assertEqual((config.setting("review_days"), config.CFG.get("flows")), (4, {"x": {}}))
+        self.assertNotEqual(config.CFG.get("sources"), "new.py")  # new code runs after a restart or a click, not because a file changed
         loader.FILE.write_text("{ half", encoding="utf-8")
         config.reread()
         self.assertEqual(config.setting("review_days"), 4)

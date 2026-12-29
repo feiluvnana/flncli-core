@@ -4,6 +4,7 @@ A note belongs to the changed lines themselves, not to a line number: `flncli bo
 written for. When the change moves, the note moves with it. When that code changed, the note counts as outdated and its
 new lines count as not explained. It never lands on other lines.
 """
+import json
 import os
 import re
 import subprocess
@@ -223,12 +224,30 @@ WHERE = {"What your assistant did, and why": "did", "Why this is your turn": "wh
          "Why each review finding matters, and what was done about it": "review[].why, review[].fix"}
 
 
-def unsaid(c):
+def _sign(entry):
+    return json.dumps(entry, sort_keys=True, default=str)
+
+
+def patches(c):
+    """{sign of a repo entry: its change} of one item, for `unsaid`. None for one that cannot be read."""
+    out = {}
+    for e in c.get("repos") if isinstance(c.get("repos"), list) else []:
+        try:
+            out[_sign(e)] = patch(e)
+        except (KeyError, TypeError, OSError, ValueError, subprocess.SubprocessError):
+            out[_sign(e)] = None
+    return out
+
+
+def unsaid(c, known=None):
     """What stops an item from going to the user as code to read: changed lines and review findings that nothing explains."""
     out = [f"the finding {x.get('id') or x.get('text', '')[:40]!r} needs why (why it matters){' and fix (what you did about it, and why so)' if answered(x) else ''}" for x in c.get("review") or [] if not told(x)]
     for e in c.get("repos") or []:
         try:
-            out += [f"{Path(e['dir']).name}: {x}" for x in left(patch(e), [n for n in c.get("explain") or [] if n["repo"] == e["dir"]])]
+            text = known[_sign(e)] if known and _sign(e) in known else patch(e)
+            if text is None:
+                continue
+            out += [f"{Path(e['dir']).name}: {x}" for x in left(text, [n for n in c.get("explain") or [] if n["repo"] == e["dir"]])]
         except (KeyError, OSError, ValueError, subprocess.SubprocessError):
             continue  # a change that cannot be read cannot be shown either, and the page says so
     return out

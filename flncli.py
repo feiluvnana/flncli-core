@@ -15,6 +15,7 @@
   flncli setup [folder]       your agent asks about your work and writes your setup (default ~/flncli). Again: change it
   flncli check                test your setup
   flncli improve [done FILE]  what flncli found to improve in itself | close that run
+  flncli missed               compare everything that is open for you with the page, and show what was on no list
   flncli tidy                 move stale data to the archive, and list what may be out of date
   flncli install | update     put flncli on your PATH and build the icon | get the newest core
   flncli use <folder>         switch to another setup
@@ -64,6 +65,7 @@ def new_chat(root, name):
 
 def check():
     """Test the setup. An agent runs this at the end of `flncli setup`."""
+    import board
     import config
     import loader
     import watch
@@ -92,9 +94,9 @@ def check():
                 rows = read()
                 wrong = watch.usable({k: r for k, r in (rows or {}).items() if not (isinstance(r, dict) and r.get("settled"))})[1]
                 line(not wrong, f"Source {name}", f"{len(wrong)} bad rows. {wrong[0]}" if wrong else "nothing to read now" if rows is None else f"{len(rows)} rows")
-            except Exception as e:  # any error in the user's own script
+            except (Exception, SystemExit) as e:  # any error in the user's own script
                 line(False, f"Source {name}", f"{type(e).__name__}: {str(e)[:200]}")
-    except Exception as e:
+    except (Exception, SystemExit) as e:
         line(False, "sources", f"{type(e).__name__}: {str(e)[:200]}")
     for x in agents.wrong_helpers("claude"):
         line(False, "Your own helpers", x)
@@ -113,6 +115,8 @@ def check():
             line(True, "Lessons", f"{len(pre.sections())} with a condition")
         except ValueError as e:
             line(False, "Lessons", e)
+    for x in board.well():  # the same list as on the page
+        line(False, "Health", f"{x['what']}{f' (since {t[:16]})' if (t := x['since']) else ''}. {x['do']}")
     if (HOME / ".git").exists():
         git = lambda *a: subprocess.run(["git", "-C", str(HOME), *a], capture_output=True, text=True).stdout.split("\n")[:-1]
         note = [f"{len(n)} {t}" for n, t in ((git("status", "--porcelain"), "changed files not committed"), (git("log", "--oneline", "@{u}..HEAD"), "commits not pushed")) if n]
@@ -153,7 +157,7 @@ def main():
     try:
         import config
     except LookupError as e:
-        if cmd not in ("", "setup", "use") and not cmd.startswith("--"):
+        if cmd not in ("", "setup", "use") and not cmd.startswith("--") or "damaged" in str(e) and cmd != "use":  # who has a folder must not get a new one
             sys.exit(str(e))
         os.environ["FLNCLI_HOME"] = str(HOME / "flows" / "new")  # an empty setup, only to be able to start
         import config
@@ -169,6 +173,7 @@ def main():
     import board
     import improve
     import loader
+    import missed
     import session
     import stats
     import tidy
@@ -196,6 +201,8 @@ def main():
     if cmd == "add":
         due, assistant = take(args, "--due", True), take(args, "--assistant")
         print("Added: " + board.add_task(" ".join(args[1:]), due or "", not assistant))
+    elif cmd == "missed":
+        print(missed.report(board.Github()))
     elif cmd == "tidy" and here("tidy"):
         print(tidy.report())
     elif cmd == "improve" and here("improve"):
