@@ -375,7 +375,7 @@ class Pages(unittest.TestCase):
         self.assertEqual((pages["modules"], pages["overview"]), ("tools", "gear"))
 
     def test_every_icon_that_is_used_exists(self):
-        self.assertEqual(set(re.findall(r'\bic\("(\w+)"', SCRIPT)) - set(run("return Object.keys(I)", ALL)), set())
+        self.assertEqual(set(re.findall(r'\b(?:ic|boxed)\("(\w+)"', SCRIPT)) - set(run("return Object.keys(I)", ALL)), set())
 
     def test_the_state_of_a_step_has_a_word_for_a_screen_reader(self):
         page = run('return stepRows({key:"a",stage:"code",step_list:[{name:"One",state:"past",text:""},{name:"Two",state:"next",text:""}]})', ALL)
