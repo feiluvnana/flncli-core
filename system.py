@@ -11,7 +11,7 @@ import time
 import webbrowser
 from pathlib import Path
 
-VERSION = "1.0.1"
+VERSION = "1.0.2"
 WINDOWS, MAC = os.name == "nt", sys.platform == "darwin"
 HOME = Path(__file__).resolve().parent
 PYTHON = [sys.executable, "-X", "utf8"]  # Windows would otherwise read and write files in an old encoding

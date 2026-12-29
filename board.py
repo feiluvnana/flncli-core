@@ -58,6 +58,7 @@ import pre  # noqa: E402
 import progress  # noqa: E402
 import recap  # noqa: E402
 import routine  # noqa: E402
+import runner  # noqa: E402
 import same  # noqa: E402
 import services  # noqa: E402
 import slack  # noqa: E402
@@ -66,6 +67,7 @@ import stats  # noqa: E402
 import system  # noqa: E402
 import tidy  # noqa: E402
 import watch  # noqa: E402
+import workflows  # noqa: E402
 import worth  # noqa: E402
 
 HERE = Path(__file__).resolve()
@@ -175,7 +177,7 @@ def wrong(c):
     """What the page could not show. One bad item must never take the page down."""
     out = [f"{k} must be text" for k in TEXTS if k in c and not isinstance(c[k], str)]
     out += [f"{k} must be a list" for k in LISTS if k in c and not isinstance(c[k], list)]
-    out += [f"{k} must be an object" for k in ("env", "challenge", "send") if k in c and not isinstance(c[k], dict)]
+    out += [f"{k} must be an object" for k in ("env", "challenge", "send", "run") if k in c and not isinstance(c[k], dict)]
     out += [f"every entry of {k} must be an object" for k in ("refs", "repos", "reading", "checks", "tests", "review", "comments", "did", "explain") if isinstance(c.get(k), list) and not all(isinstance(x, dict) for x in c[k])]
     if c.get("kind") != "news":
         out += [f"{k} is missing" for k in ("title",) if not c.get(k)]
@@ -507,7 +509,7 @@ def housekeeping():
             os.replace(f, SD / "archive" / f.name)
     part = path.with_suffix(".part")
     with zipfile.ZipFile(part, "w", zipfile.ZIP_DEFLATED, strict_timestamps=False) as z:
-        for f in [*SD.glob("*.json"), *(SD / "archive").glob("*.json"), *history.DIR.glob("*.jsonl"), *(SD / "chats").glob("*.jsonl"), *(SD / "memory").rglob("*.*"), *(SD / "archive" / "practice").glob("*.json"), stats.LOG, watch.FILE, config.LEARNED, config.ROOT / config.NAME]:
+        for f in [*SD.glob("*.json"), *(SD / "archive").glob("*.json"), *history.DIR.glob("*.jsonl"), *(SD / "chats").glob("*.jsonl"), *(SD / "memory").rglob("*.*"), *(SD / "archive" / "practice").glob("*.json"), *(f for f in workflows.DIR.rglob("*") if f.is_file() and "__pycache__" not in f.parts), stats.LOG, watch.FILE, config.LEARNED, config.ROOT / config.NAME]:
             if f.exists():
                 z.write(f, next((f"{n}{f.relative_to(d).as_posix()}" for n, d in (("", config.ROOT), ("state/", config.STATE)) if f.is_relative_to(d)), f.name))
     os.replace(part, path)
@@ -1114,6 +1116,90 @@ def row_of(gh, key):
     return {"url": p["url"], "from": "GitHub", "stage": "ready", "turn": "you", **({} if p.get("author") else {"pr": p["ref"]})} if p else {}
 
 
+def flow_act(gh, b):
+    """What the user presses on a workflow or on one of its runs. Only the page itself gets here."""
+    kind, id_ = b["type"], str(b.get("id") or "")
+    if kind == "flow_on":
+        workflows.turn_on(id_, b.get("hash"))
+    elif kind == "flow_off":
+        workflows.turn_off(id_)
+    elif kind == "flow_run":
+        values = b.get("values") if isinstance(b.get("values"), dict) else {}
+        return gh.runner.start(id_, "you", {str(k): said(v) for k, v in values.items()}, once=str(b.get("hash") or ""))
+    elif kind == "flow_always":
+        workflows.always(id_, str(b.get("step")), str(b.get("hash")), b.get("yes") is not False)
+    elif kind == "flow_step":
+        key = str(b["key"])
+        if not KEY_RE.match(key):
+            raise ValueError("unknown item")
+        if b.get("how") == "turn_on":  # on the item of a run that waits for it: exactly the files of this run, for this time
+            r = runner.load(key)
+            if not r or b.get("hash") != r["hash"]:
+                raise ValueError("this workflow changed. Read it again")
+            gh.runner.once[key] = r["hash"]
+        else:
+            gh.runner.act(key, str(b.get("step")), str(b.get("how")), str(b.get("choice") or ""), said(b.get("text")))
+        gh.runner.wake.set()
+        return key
+    else:
+        raise ValueError("unknown action")
+    gh.runner.wake.set()
+    return id_
+
+
+FLOW_HELP = """flow list                     every workflow: is it on, when it runs next, what is wrong
+flow show ID                  one workflow with its steps, commands and last runs
+flow check ID                 test the definition. Runs nothing
+flow new ID "Name"            a first workflow.json to change
+flow start ID [name=value]    a run now. Commands wait until the user turned the workflow on
+flow done KEY STEP            hand back a step that was given to you. Values as JSON on standard input
+flow fail KEY STEP "why"      it cannot be done
+flow again KEY STEP           a script of yours is corrected: run that step again
+How to write one: docs/WORKFLOWS.md. Only the user can turn one on, on the page."""
+
+
+def flow_command(args, given_):
+    what, *rest = args or ["help"]
+    need = {"list": 0, "show": 1, "check": 1, "new": 2, "done": 2, "fail": 3, "again": 2}.get(what)
+    if what == "help" or need is None and what != "start" or need not in (None, len(rest)) or what == "start" and not rest:
+        return FLOW_HELP
+    if what in ("done", "fail", "again") and not KEY_RE.match(rest[0]):
+        raise ValueError("unknown item")
+    states = {"on": "on", "off": "off", "new": "not turned on yet", "changed": "changed, so it must be turned on again", "broken": "cannot run"}
+    if what == "list":
+        return "\n".join(f"{w['id']} | {states[w['on']]} | {'; '.join(w['when']) or 'by hand'}{' | next ' + w['next'] if w['next'] else ''} | {w['name']}" + (f" | {w['bad'][0]}" if w["bad"] else "") for w in runner.listing()) or "No workflow yet. `flncli board flow new ID \"Name\"` makes one"
+    if what == "new":
+        where = workflows.folder(rest[0])
+        if (where / workflows.FILE).exists():
+            raise ValueError(f"{rest[0]} is there already")
+        system.save(where / workflows.FILE, workflows.template(rest[1]))
+        return f"{where / workflows.FILE}\nChange it, then run `flncli board flow check {rest[0]}`"
+    if what in ("show", "check"):
+        w = workflows.describe(rest[0])
+        out = [f"FIX   {x}" for x in w["bad"]] + [f"LOOK  {x}" for x in w["warn"]]
+        if what == "check":
+            return "\n".join(out or [f"ok  {len(w['steps'])} steps. It is {states[w['on']]}" + ("" if w["on"] == "on" else ". The user turns it on under Workflows on the page")] )
+        rows = [f"{n}. {s['id']} | {s['do']} | {s['name']}" + (f" | {s['cmd']}" if s.get("cmd") else "") + (f" | sends: {s['sends']['do']} to {s['sends']['to']}, {'always allowed' if s['always'] else 'asks each time'}" if s.get("sends") else "") for n, s in enumerate(w["steps"], 1)]
+        last = next((x["last"] for x in runner.listing() if x["id"] == rest[0]), [])
+        return "\n".join([f"{w['name']} | {states[w['on']]} | {'; '.join(w['when']) or 'by hand'}", w["about"], *rows, *out, *(f"run {r['key']} | {r['state']} | {r['at'][:16]}" for r in last)])
+    if what == "start":
+        values = dict(x.split("=", 1) if "=" in x else (x, "") for x in rest[1:])
+        key = runner.Runner(None, locked, load, add_event).start(rest[0], "assistant", values)
+        return f"{key} started. Its commands run when the user has turned on the workflow, and what it sends waits for Allow"
+    key, step = rest[0], rest[1]
+    if what == "done":
+        values = json.loads(given_() or "{}", strict=False)
+        if not isinstance(values, dict):
+            raise ValueError("send one JSON object with the values")
+        runner.hand_back(key, step, values)
+    else:
+        runner.hand_back(key, step, why=rest[2] if what == "fail" else None, again=what == "again")
+    with locked(key, "agent") as s:
+        s.pop("open_from", None)
+        s.update(action="Going on", turn="claude")
+    return "ok. The workflow goes on by itself"
+
+
 def mark(c):
     """A short sign of exactly this action, with this text, to this receiver. `id` is new for every new text, so an old yes never fits again."""
     s = c["send"]
@@ -1271,7 +1357,9 @@ def snapshot(gh):
         c["lead"] = worth.state(c) if c.get("stage") == "candidate" else ""
         c["group"], c["waits"], c["about"] = groups.group(c), groups.waits(c), gh.about(c)
         c["label"], c["tally"] = stages.label(c), stages.tally(c)
-        c["step_list"] = stages.steps(c, names.get(c.get("kind") or "work"))
+        c["step_list"] = runner.steps(c) if c.get("run") else stages.steps(c, names.get(c.get("kind") or "work"))
+        if c.get("run") and c["group"] != "done":
+            c["run"] = {**c["run"], "now": runner.now_step(c)}
     items.sort(key=lambda c: (not c.get("urgent"), bool(c.get("low")), str(c.get("due") or "9"), str(c.get("since") or "9")))
     chat = next((c for c in items if c["key"] == CHAT), {})
     items = [c for c in items if c["key"] != CHAT or not talk and (c.get("send") or c.get("question"))]  # what waits for the user's yes never disappears
@@ -1284,7 +1372,7 @@ def snapshot(gh):
             "agents": agents.installed(), "checks": {**{k: {} for k in gh.sources}, **gh.seen, **({"github": {"at": gh.at, "error": gh.error} if gh.error or gh.at else {}} if config.setting("github_on") else {})},
             "modules": loader.listing(), "checklists": config.given("checklists", {}), "coming": routine.coming(), "project": str(config.ROOT), "learned": learned(), "lang": phrases(), "interface": config.setting("interface"), "interfaces": config.interfaces(), "locale": config.setting("interface"), "uses": list(stats.USES) if config.setting("usage_on") else [],
             "quizzes": [{**{k: v for k, v in c.items() if k != "challenge"}, "group": "done", "archived": True, "tally": stages.tally(c), "recap": recap.get(c["key"])} for c in put_away() is not None and quizzes and ARCHIVED["quizzes"] or []],
-            "asked": asked, "github_at": gh.at, "github_error": gh.error}
+            "workflows": runner.listing(), "asked": asked, "github_at": gh.at, "github_error": gh.error}
 
 
 def handler(port, links, gh, owner):
@@ -1368,6 +1456,12 @@ def handler(port, links, gh, owner):
                 return self.send(200, json.dumps({"mark": mark(c) if c and gh.allows(c) else ""}))
             if self.path == f"/held?{owner}" and self.allowed(False):  # for `flncli board restart`
                 return self.send(200, json.dumps(gh.held()))
+            if self.path.startswith(("/workflow?", "/run?")) and self.allowed():
+                what, _, id_ = self.path[1:].partition("?")
+                try:
+                    return self.send(200, json.dumps(workflows.describe(id_, text=True) if what == "workflow" else runner.view(id_) if KEY_RE.match(id_) else {}, ensure_ascii=False))
+                except (ValueError, OSError) as e:
+                    return self.send(400, json.dumps({"error": str(e)[:300]}))
             if self.path == "/data" and self.allowed():
                 snap = snapshot(gh)
                 for c in snap["items"]:
@@ -1413,7 +1507,7 @@ def handler(port, links, gh, owner):
                 b = json.loads(body)
                 if not isinstance(b, dict):
                     raise ValueError("send one JSON object")
-                if b.get("type") in ("restart", "stop", "assistant", "module", "install", "service_run", "service_stop") and not self.own_page():
+                if b.get("type") in ("restart", "stop", "assistant", "module", "install", "service_run", "service_stop", "flow_on", "flow_off", "flow_run", "flow_step", "flow_always") and not self.own_page():
                     return self.send(403, json.dumps({"error": "only this page can do it"}))
                 if (part := PARTS.get(b.get("type"))) and not loader.has(part):
                     raise ValueError(OFF)
@@ -1450,6 +1544,8 @@ def handler(port, links, gh, owner):
                     else:
                         services.stop(key, *ids)
                     return self.send(200, "{}")
+                if str(b.get("type")).startswith("flow_"):
+                    return self.send(200, json.dumps({"key": flow_act(gh, b)}))
                 if b.get("type") == "assistant":
                     system.terminal(system.launcher(config.ROOT))
                     return self.send(200, "{}")
@@ -1539,6 +1635,11 @@ def handler(port, links, gh, owner):
                 if b["type"] == "reopen" and (c := load(SD / f"{b['key']}.json")).get("skipped") and not c.get("was") and c.get("url") in asks:
                     (SD / f"{c['key']}.json").unlink()  # only the skip made this item, so the row of the request comes back
                     return self.send(200, "{}")
+                if b["type"] == "deny" and (c := load(SD / f"{b['key']}.json")).get("run", {}).get("state") == "allow":  # flncli itself sends this one, so no assistant is told
+                    if not c.get("send") or b.get("mark") != mark(c):
+                        raise ValueError("this text changed. Read it again")
+                    gh.runner.deny(c["key"], said(b.get("text")))
+                    return self.send(200, "{}")
                 with locked(b["key"], "you", str(b["type"])) as s:
                     if s["key"] == CHAT and b["type"] in ("allow", "deny", "reply") and s.get("ask_in"):
                         s["talk"] = s["ask_in"]  # it goes on where it was asked
@@ -1551,8 +1652,12 @@ def handler(port, links, gh, owner):
                         text = said(b.get("text"))
                         if b["type"] == "allow":
                             gh.allowed[s["key"]] = (mark(s), time.time())
-                            add_event(s, type="allow", do=s["send"].get("do", ""), to=s["send"].get("to", ""), check=f"flncli board allowed {s['key']}")
-                            s.update(turn="claude", action=DOING)
+                            if (s.get("run") or {}).get("state") == "allow":  # a step of a workflow: flncli runs what was shown
+                                s.update(turn="claude", action="Doing what you allowed")
+                                gh.runner.wake.set()
+                            else:
+                                add_event(s, type="allow", do=s["send"].get("do", ""), to=s["send"].get("to", ""), check=f"flncli board allowed {s['key']}")
+                                s.update(turn="claude", action=DOING)
                         else:
                             no = s.pop("send")
                             add_event(s, type="deny", do=no.get("do", ""), to=no.get("to", ""), **({"text": text} if text else {}))
@@ -1744,7 +1849,7 @@ def version():
 def allowed(key):
     """The exact text the user allowed on the page, or None. It only asks the running page; nothing here can say yes."""
     page, c = running(), read(key)
-    if not page or not c.get("send"):
+    if not page or not c.get("send") or (c.get("run") or {}).get("state") == "allow":  # flncli runs that step itself. Twice would send twice
         return None
     try:
         direct = urllib.request.build_opener(urllib.request.ProxyHandler({}))
@@ -1982,7 +2087,7 @@ def news():
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("cmd", choices=["start", "stop", "restart", "serve", "put", "wait", "show", "list", "news", "sent", "learn", "today", "resume", "pre", "text", "explain", "allowed", "tokens", "usage", "said", "reply", "history", "offers"])
+    ap.add_argument("cmd", choices=["start", "stop", "restart", "serve", "put", "wait", "show", "list", "news", "sent", "learn", "today", "resume", "pre", "text", "explain", "allowed", "tokens", "usage", "said", "reply", "history", "offers", "flow"])
     ap.add_argument("--file", help="read the input from this file instead of standard input")
     ap.add_argument("args", nargs="*")
     ap.add_argument("--all", action="store_true", help="show: also what was read, marked and explained before")
@@ -1991,7 +2096,7 @@ def main():
     ap.add_argument("--now", action="store_true", help="restart: also when a yes of the user is not used yet. That yes is lost")
     a = ap.parse_args()
     need = {"put": 1, "show": 1, "sent": 2, "learn": 1, "pre": 1, "text": 1, "explain": 1, "allowed": 1, "said": 2, "reply": 1, "history": 1}.get(a.cmd, 0)
-    if len(a.args) != need and not (a.cmd == "said" and len(a.args) == 3 or a.cmd == "wait" and len(a.args) == 1):
+    if len(a.args) != need and a.cmd != "flow" and not (a.cmd == "said" and len(a.args) == 3 or a.cmd == "wait" and len(a.args) == 1):
         ap.error(f"{a.cmd} takes {need} arguments")
     talk = ""
     if a.args and a.args[0].startswith(f"{CHAT}:"):  # one of the chats
@@ -2026,14 +2131,19 @@ def main():
             owner, gh, links = PIDFILE.read_text().split()[1], Github(), Links()
             (SD / ".page-key").unlink(missing_ok=True)  # up to 1.0.0. Every server on this computer could get it
             (SD / ".menu-state").unlink(missing_ok=True)  # from the last run, so it may be wrong now
+            gh.runner = runner.Runner(gh, locked, load, add_event)
             threading.Thread(target=gh.loop, daemon=True).start()
+            threading.Thread(target=gh.runner.loop, daemon=True).start()
             threading.Thread(target=menu_loop, args=(a.port, gh, links), daemon=True).start()
             services.begin()
             yes_lost()
             try:
                 Server(("127.0.0.1", a.port), handler(a.port, links, gh, owner)).serve_forever()
             finally:
+                gh.runner.restart()
                 services.end()
+        elif a.cmd == "flow":
+            print(flow_command(a.args, given))
         elif a.cmd == "put":
             patch = json.loads(given(), strict=False)  # a shell may turn \n into a real line break
             if not isinstance(patch, dict):
@@ -2042,6 +2152,8 @@ def main():
                 raise ValueError("nothing saved. There is no separate practice any more. Questions are the optional challenge of a task")
             if patch.get("explain"):
                 raise ValueError("nothing saved. Explain changed lines with `flncli board explain`")
+            if "run" in patch or load(SD / f"{a.args[0]}.json").get("run") and {"stage", "steps"} & set(patch):
+                raise ValueError("nothing saved. flncli itself moves the run of a workflow. Hand a step back with `flncli board flow done`")
             if isinstance(patch.get("send"), dict) and set(patch["send"]) - {*SEND, "why"}:
                 raise ValueError("nothing saved. send has only do, to, text and why. Only the user can allow it")
             off = (patch.get("challenge") or patch.get("stage") == "quiz") and not loader.has("challenge")

@@ -103,7 +103,10 @@ class Field(unittest.TestCase):
     def test_a_click_is_the_only_way_to_start(self):
         """A new caller of services.run must be looked at here first."""
         found = [f.name for f in CORE.rglob("*.py") if "tests" not in f.parts and re.search(r"services\.run\(|from services|services\._", f.read_text(encoding="utf-8"))]
-        self.assertEqual(found, ["board.py"])
+        self.assertEqual(sorted(found), ["board.py", "runner.py"])
+        runner = (CORE / "runner.py").read_text(encoding="utf-8")  # it only follows and ends what it started itself. It starts in one place, after `may` (tests/test_workflows.py)
+        self.assertEqual(set(re.findall(r"services\.(\w+)", runner)) - {"py"}, {"_read", "_over", "_end", "clean", "unseen"})
+        self.assertEqual((runner.count("system.background("), runner.count("self.program("), runner.count("self.may(")), (1, 1, 1))
         self.assertEqual((CORE / "board.py").read_text(encoding="utf-8").count("services.run("), 1)
 
 

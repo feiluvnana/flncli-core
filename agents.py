@@ -118,9 +118,9 @@ def command(name, kind, prompt, role="", size="normal", session=(), full=False):
     return out
 
 
-def text(name, prompt, role, why, cwd, timeout=180):
-    """Answer from the given text alone, with the small model and no tools. Records the tokens when the agent reports them."""
-    line = command(name, "text", prompt, role, "small")
+def text(name, prompt, role, why, cwd, timeout=180, size="small"):
+    """Answer from the given text alone, with no tools. Records the tokens when the agent reports them."""
+    line = command(name, "text", prompt, role, size)
     given = {"stdin": subprocess.DEVNULL}
     if ALL[name].get("stdin"):  # long text goes in through standard input
         given = {"input": line.pop()}
@@ -128,7 +128,7 @@ def text(name, prompt, role, why, cwd, timeout=180):
     out = p.stdout.strip()
     if "json" in ALL[name]["text"] and out.startswith("{"):
         d = json.loads(out)
-        stats.usage(name, model(name, "small"), d, why)  # a failed answer costs tokens too
+        stats.usage(name, model(name, size), d, why)  # a failed answer costs tokens too
         out = "" if d.get("is_error") else str(d.get("result", "")).strip()
     if p.returncode or not out:
         raise RuntimeError("the model gave no answer")

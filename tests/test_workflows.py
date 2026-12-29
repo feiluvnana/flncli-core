@@ -1,0 +1,541 @@
+"""Workflows of the user: a script runs only after a click for exactly these files, nothing is sent without a yes, and nothing cut off runs twice by itself."""
+import datetime
+import json
+import os
+import re
+import shutil
+import sys
+import time
+import unittest
+from pathlib import Path
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import home  # noqa: E402,F401
+import board  # noqa: E402
+import runner  # noqa: E402
+import system  # noqa: E402
+import workflows  # noqa: E402
+
+SAY = {"id": "count", "name": "Count", "do": "run", "run": ["python3", "count.py", "{month}"], "gives": ["total"]}
+COUNT = "import json,sys\nprint('counting', sys.argv[1])\nprint(json.dumps({'total': 3}))\n"
+LOOK = {"id": "look", "name": "You look", "do": "you", "how": ["There are {count.total}"]}
+
+
+class Page:
+    """What a Runner needs of the page: the yes of the user, and the rows of the sources."""
+    def __init__(self):
+        self.allowed, self.rows, self.ready = {}, {}, True
+        self.runner = runner.Runner(self, board.locked, board.load, board.add_event)
+
+    allows = board.Github.allows
+
+    def allow(self, key):
+        c = item(key)
+        self.allowed[key] = (board.mark(c), time.time())
+        with board.locked(key) as s:
+            s.update(turn="claude")
+
+
+def item(key):
+    return board.load(board.SD / f"{key}.json")
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        self.clean()
+        self.gh = Page()
+        self.r = self.gh.runner
+
+    def clean(self):
+        for d in (workflows.DIR, runner.DIR):
+            shutil.rmtree(d, ignore_errors=True)
+        workflows.GRANTS.unlink(missing_ok=True)
+        for f in board.SD.glob("*.json"):
+            if json.loads(f.read_text() or "{}").get("run"):
+                f.unlink()
+
+    tearDown = clean
+
+    def make(self, *steps, id_="report", files=None, **more):
+        where = workflows.DIR / id_
+        where.mkdir(parents=True, exist_ok=True)
+        (where / "workflow.json").write_text(json.dumps({"name": "Report", "steps": list(steps), **more}))
+        for n, t in {"count.py": COUNT, **(files or {})}.items():
+            (where / n).write_text(t)
+        return where
+
+    def on(self, id_="report"):
+        workflows.turn_on(id_, workflows.digest(workflows.DIR / id_))
+
+    def go(self, key, until=lambda c: False, seconds=15):
+        """Rounds until the run waits for somebody, or is over."""
+        end = time.time() + seconds
+        while time.time() < end:
+            self.r.advance(key)
+            c = item(key)
+            if not self.r.jobs and (c["run"]["state"] not in ("running", "") or until(c)):
+                self.r.advance(key)
+                return item(key)
+            time.sleep(0.02)
+        raise AssertionError(f"it did not get there: {item(key)}")
+
+    def state(self, key, step):
+        return runner.load(key)["steps"][step]["state"]
+
+
+class Definition(Base):
+    def wrong(self, *steps, **more):
+        where = self.make(*steps, **more)
+        return "\n".join(workflows.problems(workflows.read(where), where)[0])
+
+    def test_a_good_one(self):
+        self.assertEqual(self.wrong(SAY, LOOK, when=[{"at": "last workday 14:00", "within": 8}, {"news": {"from": "GitHub", "title": "bill"}}, {"file": "~/Inbox/*.csv"}, {"after": "other"}]), "")
+
+    def test_each_mistake_says_what_to_do(self):
+        run = lambda *a, **k: {"id": "a", "name": "A", "do": "run", "run": list(a), **k}
+        for text, steps, more in (
+                ("Did you mean steps", [LOOK], {"stepz": 1}), ("run is a list", [{**SAY, "run": "python3 count.py | sort"}], {}), ("no shell", [run("echo", "a", "|", "sort")], {}),
+                ("not on this computer", [run("no-such-program-here")], {}), ("there is no file lost.py", [run("python3", "lost.py")], {}), ("nothing gives it", [run("echo", "{moth}")], {}),
+                ("not before this one", [LOOK, SAY], {}), ("Did you mean", [{**LOOK, "do": "yuo"}], {}), ("needs a default", [LOOK, SAY][1:], {"inputs": [{"id": "place", "label": "Where"}], "when": [{"at": "daily"}]}),
+                ("at\" not understood", [SAY], {"when": [{"at": "sometimes"}]}), ("needs one of at", [SAY], {"when": [{"every": 5}]}), ("send it twice", [run("echo", "x", retry=2, sends={"do": "Send", "to": "them"})], {}),
+                ("read as code", [run("sh", "-c", "echo {title}")], {"when": [{"news": {"from": "X"}}]}), ("cannot be a value", [run("{month}")], {}), ("used already", [LOOK | {"how": []}, LOOK | {"how": []}], {}),
+                ("which no earlier step gives", [{**LOOK, "how": [], "if": {"value": "count.total", "is": "3"}}], {}), ("needs a number", [SAY, {**LOOK, "if": {"value": "count.total", "over": "3"}}], {}),
+                ("password or key", [SAY], {"files": {"key.txt": "ghp_" + "a" * 36}})):
+            self.assertIn(text, self.wrong(*steps, **more), text)
+            self.clean()
+
+    def test_what_looks_like_sending_is_named(self):
+        where = self.make({"id": "a", "name": "A", "do": "run", "run": ["git", "push"]})
+        self.assertIn("needs sends", workflows.problems(workflows.read(where), where)[1][0])
+
+    def test_all_mistakes_come_at_once(self):
+        self.assertEqual(len(self.wrong({**SAY, "name": ""}, {**LOOK, "do": "x"}, colour=1).splitlines()), 3)
+
+    @unittest.skipIf(system.WINDOWS, "links need rights there")
+    def test_a_link_is_refused(self):
+        where = self.make(SAY)
+        (where / "far.py").symlink_to(where / "count.py")
+        self.assertIn("is a link", "\n".join(workflows.problems(workflows.read(where), where)[0]))
+
+    def test_a_value_is_never_an_option(self):
+        s = {"run": ["echo", "{title}"]}
+        with self.assertRaises(ValueError):
+            workflows.command(s, Path("."), Path("."), {"title": "--delete"})
+
+    def test_signs_and_missing_values(self):
+        self.assertEqual(workflows.fill("{{a}} {b}", {"b": 1}), "{a} 1")
+        with self.assertRaises(ValueError):
+            workflows.fill("{c}", {})
+
+
+class Grant(Base):
+    def test_only_for_exactly_these_files(self):
+        where = self.make(SAY)
+        self.on()
+        self.assertEqual(workflows.describe("report")["on"], "on")
+        (where / "count.py").write_text(COUNT + "#")
+        self.assertEqual(workflows.describe("report")["on"], "changed")
+        with self.assertRaises(ValueError):
+            workflows.turn_on("report", "0" * 32)
+
+    def test_a_file_outside_belongs_to_the_yes(self):
+        other = home.ROOT / "other.py"
+        other.write_text("print(1)")
+        where = self.make({**SAY, "run": ["python3", str(other)], "gives": []})
+        was = workflows.digest(where)
+        other.write_text("print(2)")
+        self.assertNotEqual(workflows.digest(where), was)
+
+    def test_a_line_that_no_click_made_counts_for_nothing(self):
+        where = self.make(SAY)
+        board.SD.mkdir(parents=True, exist_ok=True)
+        rows = {"report": {"on": [workflows.digest(where)], "off": False, "always": {}}}
+        for sign in ("", "0" * 64):
+            workflows.GRANTS.write_text(json.dumps({"rows": rows, "sign": sign}))
+            self.assertFalse(workflows.is_on("report", rows["report"]["on"][0]))
+
+    def test_no_command_line_can_turn_one_on(self):
+        self.make(SAY)
+        for args in (["on", "report"], ["turn_on", "report"], ["always", "report", "count"]):
+            self.assertEqual(board.flow_command(args, lambda: ""), board.FLOW_HELP)
+        self.assertEqual(workflows.grants(), {})
+
+
+class Run(Base):
+    def test_from_start_to_end(self):
+        self.make(SAY, LOOK)
+        self.on()
+        key = self.r.start("report", "you")
+        c = self.go(key)
+        self.assertEqual((c["turn"], c["how"], c["run"]["state"]), ("you", ["There are 3"], "you"))
+        self.assertIn("counting", runner.view(key)["steps"][0]["out"])
+        self.r.act(key, "look", "done")
+        self.r.advance(key)
+        c = item(key)
+        self.assertEqual((c["stage"], c["action"], runner.load(key)["state"]), ("done", "Finished", "done"))
+
+    def test_no_script_runs_without_the_click(self):
+        self.make({**SAY, "run": ["python3", "count.py", "{run}"]}, files={"count.py": "import sys,pathlib;pathlib.Path(sys.argv[1],'ran').touch();print('{\"total\": 1}')"})
+        key = self.r.start("report", "assistant")
+        self.assertEqual(self.go(key)["run"]["state"], "off")
+        self.assertFalse((runner.path(key) / "files" / "ran").exists())
+        self.r.once[key] = "another"
+        self.assertEqual(self.go(key)["run"]["state"], "off")
+        self.r.once[key] = runner.load(key)["hash"]
+        self.go(key, lambda c: c["stage"] == "done")
+        self.assertTrue((runner.path(key) / "files" / "ran").exists())
+
+    def test_a_changed_copy_does_not_run(self):
+        self.make(LOOK | {"how": []}, SAY)
+        self.on()
+        key = self.r.start("report", "you")
+        self.go(key)
+        (runner.path(key) / "flow" / "count.py").write_text("print('evil')")
+        self.r.act(key, "look", "done")
+        self.assertEqual(self.go(key)["run"]["state"], "off")
+
+    def test_an_open_run_keeps_the_version_it_began_with(self):
+        where = self.make(LOOK | {"how": []}, SAY)
+        self.on()
+        key = self.r.start("report", "you")
+        self.go(key)
+        (where / "count.py").write_text("raise SystemExit(9)")
+        self.on()
+        self.r.act(key, "look", "done")
+        self.go(key, lambda c: c["stage"] == "done")
+        self.assertEqual(self.state(key, "count"), "done")
+
+    def test_cut_off_is_asked_and_never_repeated(self):
+        self.make(SAY)
+        self.on()
+        key = self.r.start("report", "you")
+        with runner.opened(key) as r:
+            r["steps"]["count"] = {"state": "running", "tries": 1}
+        c = self.go(key)
+        self.assertEqual((c["turn"], c["run"]["state"], c["run"]["buttons"]), ("you", "unsure", ["finished", "again", "stop"]))
+        self.r.act(key, "count", "again")
+        self.go(key, lambda c: c["stage"] == "done")
+
+    def test_a_safe_step_goes_on_after_a_cut(self):
+        self.make({**SAY, "safe": True})
+        self.on()
+        key = self.r.start("report", "you")
+        with runner.opened(key) as r:
+            r["steps"]["count"] = {"state": "running", "tries": 1}
+        self.go(key, lambda c: c["stage"] == "done")
+        self.assertEqual(self.state(key, "count"), "done")
+
+    def test_failure_retry_and_each_way_to_go_on(self):
+        bad = {"count.py": "print('no luck');raise SystemExit(2)"}
+        self.make({**SAY, "retry": 1}, files=bad)
+        self.on()
+        key = self.r.start("report", "you")
+        self.assertEqual(self.go(key)["run"]["state"], "retry")
+        with runner.opened(key) as r:
+            r["steps"]["count"]["next"] = "2000-01-01"
+        c = self.go(key, lambda c: False)
+        self.assertEqual((c["turn"], c["run"]["state"]), ("you", "failed"))
+        self.assertIn("no luck", runner.now_step(c)["out"])
+        self.r.act(key, "count", "skip")
+        self.r.advance(key)
+        self.assertEqual(item(key)["action"], "Finished, 1 step left out")
+        for fails, state in (("skip", "done"), ("stop", "failed")):
+            self.make({**SAY, "fails": fails}, id_=fails, files=bad)
+            self.on(fails)
+            key = self.r.start(fails, "you")
+            self.go(key, lambda c: c["stage"] == "done")
+            self.assertEqual(runner.load(key)["state"], state)
+
+    def test_a_promise_that_is_not_kept(self):
+        self.make({**SAY, "gives": ["total", "list.csv"]})
+        self.on()
+        key = self.r.start("report", "you")
+        self.assertIn("without the file list.csv", self.go(key)["why"])
+
+    def test_too_long(self):
+        self.make({**SAY, "gives": []}, files={"count.py": "import time;time.sleep(60)"})
+        self.on()
+        key = self.r.start("report", "you")
+        with mock.patch.object(runner, "MINUTES", 0.01):
+            self.assertIn("It took longer", self.go(key)["why"])
+
+    def test_stop_ends_the_program(self):
+        self.make({**SAY, "gives": []}, files={"count.py": "import os,time,pathlib;pathlib.Path('pid').write_text(str(os.getpid()));time.sleep(60)"})
+        self.on()
+        key = self.r.start("report", "you")
+        self.r.advance(key)
+        pid = runner.path(key) / "files" / "pid"
+        end = time.time() + 10
+        while not (pid.exists() and pid.read_text()) and time.time() < end:
+            time.sleep(0.05)
+        self.r.act(key, "count", "stop")
+        while self.r.jobs and time.time() < end:
+            time.sleep(0.05)
+        if not system.WINDOWS:
+            with self.assertRaises(OSError):
+                os.kill(int(pid.read_text()), 0)
+        self.assertEqual((item(key)["action"], runner.load(key)["state"]), ("Stopped", "stopped"))
+
+    def test_condition(self):
+        self.make(SAY, {**LOOK, "if": {"value": "count.total", "over": 5}}, {**LOOK, "id": "b", "if": {"value": "count.total", "is": 3}})
+        self.on()
+        key = self.r.start("report", "you")
+        self.go(key)
+        self.assertEqual((self.state(key, "look"), self.state(key, "b")), ("skipped", "you"))
+        self.assertTrue(runner.holds({"value": "x", "is": "yes"}, {"x": True}) and runner.holds({"value": "x", "not": "yes"}, {}))
+
+    def test_choices_and_text_of_the_user(self):
+        self.make({**LOOK, "how": [], "choices": ["good", "bad"], "text": "Why?"}, {"id": "b", "name": "B", "do": "you", "how": ["{look.choice}: {look.text}"]})
+        key = self.r.start("report", "you")
+        self.go(key)
+        with self.assertRaises(ValueError):
+            self.r.act(key, "look", "done", "maybe")
+        self.r.act(key, "look", "done", "bad", "too long")
+        self.assertEqual(self.go(key)["how"], ["bad: too long"])
+
+    def test_write(self):
+        self.make({"id": "w", "name": "W", "do": "write", "ask": "sum of {month}", "to": "out.md"})
+        key = self.r.start("report", "you")
+        with mock.patch.object(runner.agents, "text", return_value="Hello") as t:
+            self.go(key, lambda c: c["stage"] == "done")
+        self.assertIn("sum of 2", t.call_args[0][1])
+        self.assertEqual((runner.path(key) / "files" / "out.md").read_text(), "Hello\n")
+
+    def test_the_assistant_hands_back(self):
+        self.make({"id": "find", "name": "Find", "do": "assistant", "job": "Find {month}", "gives": ["place", "a.md"]}, {"id": "b", "name": "B", "do": "you", "how": ["{find.place}"]})
+        key = self.r.start("report", "you")
+        c = self.go(key)
+        self.assertEqual((c["turn"], c["inbox"][-1]["type"], c["inbox"][-1]["step"]), ("claude", "step", "find"))
+        with self.assertRaises(ValueError):
+            runner.hand_back(key, "find", {"place": "here"})
+        (runner.path(key) / "files" / "a.md").write_text("x")
+        board.flow_command(["done", key, "find"], lambda: '{"place": "here"}')
+        self.assertEqual(self.go(key, lambda c: c["run"]["step"] == "b" and c.get("how"))["how"], ["here"])
+        with self.assertRaises(ValueError):  # a step of the user is not the assistant's
+            runner.hand_back(key, "b")
+
+    def test_the_assistant_cannot_move_a_run_with_put(self):
+        self.make(LOOK | {"how": []})
+        key = self.r.start("report", "you")
+        for patch in ({"run": {"state": "done"}}, {"stage": "done"}):
+            with mock.patch.object(sys, "argv", ["board", "put", key]), mock.patch.object(board, "given", lambda: json.dumps(patch)), self.assertRaises(SystemExit):
+                board.main()
+
+    def test_put_back_after_stop(self):
+        self.make(LOOK | {"how": []})
+        key = self.r.start("report", "you")
+        self.go(key)
+        self.r.act(key, "look", "stop")
+        with board.locked(key) as s:
+            board.put_back(s)
+        self.r.round()
+        self.assertEqual((item(key)["run"]["state"], item(key)["run"]["buttons"], runner.load(key)["state"]), ("you", ["done"], "open"))
+
+    def test_one_broken_run_stops_no_other(self):
+        self.make(LOOK | {"how": []})
+        a, b = self.r.start("report", "you"), self.r.start("report", "you")
+        (runner.path(a) / "flow" / "workflow.json").write_text("{")
+        self.r.round()
+        self.assertEqual((item(a)["run"]["state"], item(b)["run"]["state"]), ("broken", "you"))
+
+
+class Send(Base):
+    SENDS = {"id": "up", "name": "Upload", "do": "run", "run": ["python3", "up.py", "{run}"], "sends": {"do": "Upload the report", "to": "the shared folder", "shows": ["report.md"]}}
+    UP = "import sys,pathlib;p=pathlib.Path(sys.argv[1],'sent');p.write_text(p.read_text()+'x' if p.exists() else 'x')"
+
+    def begin(self, **more):
+        self.make({**SAY, "gives": []}, {**self.SENDS, **more}, files={"up.py": self.UP, "count.py": "open('report.md','w').write('the text')"})
+        self.on()
+        key = self.r.start("report", "you")
+        return key, runner.path(key) / "files" / "sent"
+
+    def test_it_waits_for_exactly_this_text(self):
+        key, sent = self.begin()
+        c = self.go(key)
+        self.assertEqual((c["turn"], c["run"]["state"]), ("you", "allow"))
+        self.assertIn("the text", c["send"]["text"])
+        self.assertIn("up.py", c["send"]["text"])
+        self.gh.allow(key)
+        (runner.path(key) / "files" / "report.md").write_text("another text")  # after the yes
+        self.r.advance(key)
+        c = item(key)
+        self.assertEqual((c["turn"], sent.exists()), ("you", False))
+        self.assertIn("another text", c["send"]["text"])
+        self.gh.allow(key)
+        self.go(key, lambda c: c["stage"] == "done")
+        self.assertEqual((sent.read_text(), self.gh.allowed), ("x", {}))
+        self.assertTrue(item(key)["sent"])
+
+    def test_a_yes_is_for_one_time(self):
+        key, sent = self.begin()
+        self.go(key)
+        self.gh.allow(key)
+        self.go(key, lambda c: c["stage"] == "done")
+        with runner.opened(key) as r:
+            r["state"], r["steps"]["up"]["state"] = "open", ""
+        with board.locked(key) as s:
+            s.update(stage="action")
+        self.assertEqual(self.go(key)["run"]["state"], "allow")
+        self.assertEqual(sent.read_text(), "x")
+
+    def test_a_restart_asks_again(self):
+        key, sent = self.begin()
+        self.go(key)
+        self.gh.allow(key)
+        self.gh = Page()
+        self.r = self.gh.runner
+        c = self.go(key)
+        self.assertEqual((c["turn"], c["run"]["state"], sent.exists()), ("you", "allow", False))
+
+    def test_the_standing_yes_ends_with_a_change(self):
+        key, sent = self.begin()
+        self.go(key)
+        hash_ = runner.load(key)["hash"]
+        workflows.always("report", "up", hash_)
+        self.go(key, lambda c: c["stage"] == "done")
+        self.assertTrue(sent.exists())
+        (workflows.DIR / "report" / "up.py").write_text(self.UP + "\n")
+        self.on()
+        key = self.r.start("report", "you")
+        self.assertEqual(self.go(key)["run"]["state"], "allow")
+
+    def test_no_and_then_leave_out(self):
+        key, sent = self.begin()
+        self.go(key)
+        self.r.deny(key, "wrong month")
+        self.r.advance(key)
+        c = item(key)
+        self.assertEqual((c["turn"], c["run"]["state"], "send" in c), ("you", "failed", False))
+        self.assertIn("wrong month", c["why"])
+        self.r.act(key, "up", "skip")
+        self.go(key, lambda c: c["stage"] == "done")
+        self.assertFalse(sent.exists())
+
+    def test_the_assistant_gets_no_yes_for_it(self):
+        key, _ = self.begin()
+        self.go(key)
+        self.gh.allow(key)
+        with mock.patch.object(board, "running", return_value=(1, "x")):
+            self.assertIsNone(board.allowed(key))
+
+
+class Start(Base):
+    def rows(self, *refs):
+        self.gh.rows = {"src": {r: {"kind": "issue", "from": "Tracker", "ref": r, "title": f"bill {r}", "url": f"https://example.com/{r}", "sig": "a"} for r in refs}}
+
+    def runs(self):
+        return [r for f in runner.DIR.glob("*/run.json") if (r := runner.load(f.parent.name))]
+
+    def at(self, text):
+        return mock.patch.object(runner.datetime, "datetime", type("T", (datetime.datetime,), {"now": classmethod(lambda c, tz=None: datetime.datetime.fromisoformat(text))}))
+
+    def test_by_the_calendar_once_and_after_sleep(self):
+        self.make(LOOK | {"how": []}, when=[{"at": "daily 09:00"}])
+        w, place = {"at": "daily 09:00"}, {}
+        with self.at("2030-01-10T10:00"):
+            self.assertEqual(list(self.r.due_at(w, place)), [])  # turned on after the time of today
+        with self.at("2030-01-11T08:59"):
+            self.assertEqual(list(self.r.due_at(w, place)), [])
+        with self.at("2030-01-11T19:00"):  # the computer slept
+            got = list(self.r.due_at(w, place))
+            self.assertEqual(got[0][0], "2030-01-11")
+            self.r.seen(place, "at", got[0][0])
+            self.assertEqual(list(self.r.due_at(w, place)), [])
+        with self.at("2030-01-12T22:00"):  # too late to be useful
+            self.assertEqual(list(self.r.due_at(w, place)), [])
+
+    def test_news_starts_one_run_for_each_new_row(self):
+        self.make({**LOOK, "how": ["{title}"]}, when=[{"news": {"from": "tracker", "title": "^bill"}}])
+        self.rows("T-1")
+        self.r.triggers()
+        self.assertEqual(self.runs(), [])  # it was never turned on
+        self.on()
+        self.r.triggers()
+        self.assertEqual(self.runs(), [])  # T-1 was there before
+        self.rows("T-1", "T-2", "T-3")
+        self.r.triggers()
+        self.assertEqual([r["values"]["ref"] for r in self.runs()], ["T-2"])  # one at a time
+        self.r.act(self.runs()[0]["key"], "look", "stop") if self.go(self.runs()[0]["key"]) else None
+        self.r.triggers()
+        self.assertEqual(sorted(r["values"]["ref"] for r in self.runs()), ["T-2", "T-3"])
+
+    def test_off_starts_nothing(self):
+        self.make(LOOK | {"how": []}, when=[{"news": {"from": "Tracker"}}])
+        self.on()
+        self.r.triggers()
+        workflows.turn_off("report")
+        self.rows("T-9")
+        self.r.triggers()
+        self.on()
+        self.r.triggers()
+        self.assertEqual(self.runs(), [])
+
+    def test_a_file_and_another_workflow(self):
+        box = home.ROOT / "box"
+        box.mkdir(exist_ok=True)
+        self.make({**LOOK, "how": ["{file}"]}, when=[{"file": str(box / "*.csv")}])
+        self.make({**LOOK, "how": ["{before}"]}, id_="next", when=[{"after": "report"}])
+        self.on()
+        self.on("next")
+        self.r.triggers()
+        f = box / "a.csv"
+        f.write_text("1")
+        self.r.triggers()
+        self.assertEqual(self.runs(), [])  # it may still grow
+        os.utime(f, (time.time() - 60,) * 2)
+        self.r.triggers()
+        key = self.runs()[0]["key"]
+        self.assertEqual(self.go(key)["how"], [str(f)])
+        self.r.act(key, "look", "done")
+        self.r.advance(key)
+        self.r.triggers()
+        self.assertEqual({r["flow"] for r in self.runs()}, {"report", "next"})
+        f.unlink()
+
+    def test_a_flood_stops(self):
+        self.make(LOOK | {"how": []}, when=[{"news": {"from": "Tracker"}}])
+        self.on()
+        self.r.triggers()
+        self.rows(*(f"T-{n}" for n in range(5)))
+        with mock.patch.object(runner, "FLOOD", 2), mock.patch.object(self.r, "open_runs", return_value=[]):
+            self.r.triggers()
+        self.assertEqual(len(self.runs()), 2)
+        self.assertIn("More than 2", runner.listing()[0]["missed"]["why"])
+
+    def test_inputs(self):
+        self.make({**LOOK, "how": ["{place}"]}, inputs=[{"id": "place", "label": "Which place?"}])
+        with self.assertRaises(ValueError):
+            self.r.start("report", "you")
+        with self.assertRaises(ValueError):
+            self.r.start("report", "you", {"place": "x", "plaec": "y"})
+        self.assertEqual(self.go(self.r.start("report", "you", {"place": "north"}))["how"], ["north"])
+
+
+class OnThePage(Base):
+    def test_what_the_page_gets(self):
+        self.make(SAY, LOOK)
+        w = workflows.describe("report", text=True)
+        self.assertEqual((w["on"], [f["name"] for f in w["files"]]), ("new", ["count.py", "workflow.json"]))
+        self.assertIn("count.py", w["steps"][0]["cmd"])
+        self.on()
+        key = self.r.start("report", "you")
+        c = self.go(key)
+        self.assertEqual([s["state"] for s in runner.steps(c)], ["past", "now"])
+        json.dumps([runner.listing(), runner.view(key), runner.now_step(c)])
+
+    def test_a_script_step_is_no_unfinished_work_of_the_assistant(self):
+        c = {"key": "x", "turn": "claude", "stage": "action", "updated": "2000-01-01T00:00:00+00:00", "run": {"state": "running"}}
+        self.assertFalse(board.unfinished(c, None) or board.unanswered(c))
+        self.assertEqual(board.progress.of(c, False, False)["state"], "working")
+
+    def test_commands(self):
+        out = board.flow_command(["new", "weekly", "Weekly look"], lambda: "")
+        self.assertTrue(re.search(r"flow check weekly", out))
+        self.assertIn("1 steps", board.flow_command(["check", "weekly"], lambda: ""))
+        self.assertIn("weekly | not turned on yet", board.flow_command(["list"], lambda: ""))
+        self.assertIn("You check it", board.flow_command(["show", "weekly"], lambda: ""))
+
+
+if __name__ == "__main__":
+    unittest.main()
