@@ -27,7 +27,7 @@ SERVICES, ACTIONS, ARGS, LONG = 6, 5, 40, 500
 KEEP, LINES, WIDE, GRACE = 8000, 20, 300, 2
 NOTE = config.STATE / ".services"  # what runs now, by id only. What is still here at the next start was not stopped by flncli
 TURN, LOCK = threading.Lock(), threading.RLock()  # one start or stop at a time; and nobody signals a process that was just reaped
-RUNS, LOST = {}, set()  # {(item, service, action): run}, and those that a crash left behind
+RUNS, LOST, CUT = {}, set(), set()  # {(item, service, action): run}, those that a crash left behind, and those that a restart of flncli stopped
 closed = False
 ESC = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]|\x9b[0-?]*[ -/]*[@-~]|\x1b[\]PX^_][^\x07\x1b\n]*(?:\x07|\x1b\\)?|\x1b.?")
 NAME = r"(?:token|secret|passw(?:or)?d|passphrase|pwd|api[_-]?key|private[_-]?key|credentials?)"
@@ -132,7 +132,7 @@ def view(c):
         for a in s["actions"]:
             id_, (_, args, mark) = (c["key"], s["id"], a["id"]), _command(c["key"], s, a)
             r = RUNS.get(id_)
-            state = _state(r) if r else "unknown" if id_ in LOST else ""
+            state = _state(r) if r else "unknown" if id_ in LOST else "cut" if id_ in CUT else ""
             row["actions"].append({"id": a["id"], "label": a["label"], "cmd": _shown(subprocess.list2cmdline(args) if system.WINDOWS else shlex.join(args)), "hash": mark, "state": state,
                                    **({"at": r["at"]} if r else {}), **({"code": r["code"], "out": clean(r["out"])} if state == "failed" else {})})
         out.append(row)
@@ -185,7 +185,7 @@ def _end(runs):
 
 def _note():
     with LOCK:
-        system.save(NOTE, json.dumps(sorted([*LOST, *(k for k, r in RUNS.items() if r["code"] is None)])))
+        system.save(NOTE, json.dumps(sorted([*LOST, *(k for k, r in RUNS.items() if r["code"] is None), *((*k, "cut") for k in CUT)])))
 
 
 def _read(r):
@@ -238,6 +238,7 @@ def run(key, item, sid, aid, mark):
         with LOCK:
             r = RUNS[id_] = {"p": p, "at": time.time(), "code": None, "out": b"", "stopped": False}
             LOST.discard(id_)
+            CUT.difference_update({k for k in CUT if k[:2] == id_[:2]})
             _note()
         threading.Thread(target=_read, args=(r,), daemon=True).start()
         threading.Thread(target=_watch, args=(r, still), daemon=True).start()
@@ -255,7 +256,8 @@ def stop(key, sid, aid):
 def begin():
     """The page starts. What the last one left running is not known: a number of a process may belong to somebody else by now."""
     with contextlib.suppress(OSError, ValueError, TypeError):
-        LOST.update(tuple(x) for x in json.loads(NOTE.read_text()) if len(x) == 3)
+        for x in json.loads(NOTE.read_text()):
+            LOST.add(tuple(x)) if len(x) == 3 else CUT.add(tuple(x[:3])) if x[3:] == ["cut"] else None
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))  # so `end` also runs when the computer shuts down
 
 
@@ -264,4 +266,8 @@ def end():
     global closed
     closed = True
     with TURN:
+        cut = [k for k, r in RUNS.items() if not _over(r)]
         _end(list(RUNS.values()))
+        with LOCK:
+            CUT.update(k for k in cut if RUNS[k]["code"] is not None)
+            _note()
