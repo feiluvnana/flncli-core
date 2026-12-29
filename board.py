@@ -49,6 +49,7 @@ import explain  # noqa: E402
 import groups  # noqa: E402
 import history  # noqa: E402
 import improve  # noqa: E402
+import loader  # noqa: E402
 import memory  # noqa: E402
 import challenge  # noqa: E402
 import pre  # noqa: E402
@@ -499,6 +500,7 @@ class Github:
     def loop(self):
         while True:
             try:
+                loader.refresh()
                 self.round()
                 self.fails.pop("check", None)
                 self.seen.pop("check", None)
@@ -1093,7 +1095,7 @@ def snapshot(gh):
     return {"items": items, "chat": {k: chat.get(k) for k in ("turn", "action", "updated", "running", "send", "question")}, "check": gh.running, "scan": progress.scan(load(SD / "news.json"), progress.took(BUSY), listening, busy),
             "flows": [{"id": k, "name": f["name"], "steps": f.get("steps"), "modes": f.get("modes") or []} for k, f in config.flows().items()], "listening": listening or busy, "busy": busy and not listening, "trouble": gh.trouble, "languages": config.setting("languages"), "settings": {k: config.setting(k) for k in config.SETTINGS},
             "agents": agents.installed(), "checks": {**{k: {} for k in gh.sources}, **gh.seen, **({"github": {"at": gh.at, "error": gh.error} if gh.error or gh.at else {}} if config.setting("github_on") else {})},
-            "checklists": config.CFG.get("checklists", {}), "coming": routine.coming(), "project": str(config.ROOT), "learned": learned(), "lang": phrases(), "interface": config.setting("interface"), "interfaces": config.interfaces(), "locale": config.setting("interface"), "uses": list(stats.USES) if config.setting("usage_on") else [],
+            "modules": loader.listing(), "checklists": config.CFG.get("checklists", {}), "coming": routine.coming(), "project": str(config.ROOT), "learned": learned(), "lang": phrases(), "interface": config.setting("interface"), "interfaces": config.interfaces(), "locale": config.setting("interface"), "uses": list(stats.USES) if config.setting("usage_on") else [],
             "asked": asked, "github_at": gh.at, "github_error": gh.error}
 
 
@@ -1201,13 +1203,17 @@ def handler(port, token, gh, owner):
                     config.save(b["values"])
                     gh.wake.set()
                     return self.send(200, "{}")
+                if b.get("type") == "module":
+                    loader.save(b["name"], b["values"])
+                    gh.wake.set()
+                    return self.send(200, "{}")
                 if b.get("type") == "used":
                     stats.used(str(b.get("what", "")))
                     return self.send(200, "{}")
                 if b.get("type") == "clear_usage":
                     stats.clear_used()
                     return self.send(200, "{}")
-                if b.get("type") in ("restart", "stop", "assistant") and not self.own_page():
+                if b.get("type") in ("restart", "stop", "assistant", "module") and not self.own_page():
                     return self.send(403, json.dumps({"error": "only this page can do it"}))
                 if b.get("type") == "assistant":
                     system.terminal(system.launcher(config.ROOT))
@@ -1438,7 +1444,7 @@ def about():
 
 def phrases():
     """The page in the chosen language: {English: translation}. English needs no file."""
-    out = {}
+    out = loader.words(config.setting("interface"))
     for folder in (HERE.with_name("lang"), config.ROOT / "lang"):  # your own file can name your own steps and modes, and wins
         f = folder / f"{config.setting('interface')}.json"
         try:

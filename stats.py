@@ -21,7 +21,7 @@ def log(kind, **more):
 # What the page may report as used: the name in board.html and what it is. Nothing else is ever written, so no text of the user can get in
 USES = {
     "view:today": "Today", "view:item": "A task", "view:code": "Code changes", "view:asked": "A review request", "view:quiz": "Challenge",
-    "view:chat": "Chat", "view:memory": "Memory", "view:overview": "Overview", "view:stats": "Statistics", "view:settings": "Settings", "view:about": "About flncli",
+    "view:chat": "Chat", "view:memory": "Memory", "view:overview": "Overview", "view:stats": "Statistics", "view:modules": "Modules", "view:about": "About flncli",
     "allow": "Allow a text to be sent", "deny": "Don't send a text", "reply": "Answer your assistant's question", "asknote": "Tell your assistant what to do",
     "skip": "Skip a review", "skipall": "Skip all suggested tasks", "give": "Give a review to the agent", "pick": "Start a suggested task", "close": "Close or skip a task", "reopen": "Put a task back",
     "later": "Put a task off", "dueday": "Set a due day", "nudge": "Answer a reminder", "todo": "Tick a step that came up", "addtask": "Add a task", "rev": "Accept or refuse a code change",

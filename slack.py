@@ -25,7 +25,7 @@ import time
 
 import agents
 import config
-import routine
+import loader
 import stats
 import system
 
@@ -424,7 +424,7 @@ def check(at=None):
 def read():
     """In working hours only. What comes in outside them is read at the start of the next working day."""
     t = datetime.datetime.now()
-    quiet = not routine.workday(t.date(), routine.off()) or not config.setting("slack_from") <= t.hour < config.setting("slack_to")
+    quiet = not loader.working(t)
     soon = time.time() - due["at"] < config.setting("slack_minutes") * 60
     if not config.setting("slack_on") or not due.pop("now", False) and (quiet or soon):
         return None

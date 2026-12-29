@@ -18,6 +18,7 @@ import json
 import re
 
 import config
+import loader
 import system
 
 FILE = config.STATE / "hunt" / "routine.json"
@@ -27,7 +28,7 @@ ONE = datetime.timedelta(days=1)
 
 def off():
     out = set()
-    for x in config.CFG.get("days_off", []):
+    for x in loader.setting("hours.days_off"):
         a, _, b = x.partition("..")
         day, end = datetime.date.fromisoformat(a), datetime.date.fromisoformat(b or a)
         while day <= end and len(out) < 1000:
@@ -37,7 +38,7 @@ def off():
 
 
 def workday(day, free):
-    return day.weekday() < 5 and day not in free
+    return NAMES[day.weekday()] in loader.setting("hours.days") and day not in free
 
 
 def parse(at):
