@@ -15,7 +15,7 @@
   flncli board sent KEY "what"         write down what left this computer after the user said yes
 
 State: <state_dir>/<KEY>.json. The page listens on 127.0.0.1 only and checks Host and a
-per-start token. GitHub is only read.
+key that only your browser gets. GitHub is only read.
 """
 import argparse
 import ast
@@ -70,7 +70,8 @@ SD = config.STATE
 PIDFILE = SD / ".board.pid"
 LISTEN = SD / ".listening"  # fresh only while `wait` runs
 BUSY = SD / ".busy"  # the assistant took something and is working on it
-PAGEKEY = SD / ".page-key"  # opens the page, so other users of this computer can't
+PAGEKEY = SD / ".browser-key"  # opens the page, so other users and other local servers can't. The browser keeps it and sends it as a header
+LINK = 300  # seconds a link to the page works, and only once
 KEY_RE = re.compile(r"^[A-Za-z0-9][\w.-]{0,79}$")
 CHAT = "chat"  # the item for talk that is about no other item
 SEND = history.SEND
@@ -892,19 +893,43 @@ def page_key():
         return PAGEKEY.read_text()
 
 
+class Links:
+    """The codes in the links that open the page. Each one works once and for a short time, and the page changes it for the key, so the key is never in an address."""
+    def __init__(self):
+        self.codes = {}
+
+    def new(self):
+        for old in [c for c, end in list(self.codes.items()) if end < time.time()]:
+            self.codes.pop(old, None)
+        code = secrets.token_urlsafe(16)
+        self.codes[code] = time.time() + LINK
+        return code
+
+    def use(self, code):
+        return self.codes.pop(code, 0) > time.time()
+
+
 def address(port):
-    return f"http://127.0.0.1:{port}/?k={page_key()}"
+    """A link that opens the running page in any browser, once."""
+    try:
+        direct = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        with direct.open(f"http://127.0.0.1:{port}/link?{PIDFILE.read_text().split()[1]}", timeout=5) as r:
+            return f"http://127.0.0.1:{port}/?k={r.read(100).decode()}"
+    except (OSError, ValueError, IndexError, http.client.HTTPException):
+        return f"http://127.0.0.1:{port}/"  # enough for a browser that has the key
 
 
 MENU = ["Nothing is waiting for you", "Your turn", "Urgent", "more", "Assistant is working", "Open the page", "Assistant is off: open it on the page",
         "Hide this icon", "flncli cannot read everything", "new things need you", "waiting for you"]  # the fixed texts of menubar.swift and tray.ps1
 
 
-def menu_loop(port, gh):
-    """Write what the menu bar shows, only when it changed."""
-    path, last = SD / ".menu-state", None
+def menu_loop(port, gh, links):
+    """Write what the menu bar shows, only when it changed. Its link is new every minute, and at once when it was used."""
+    path, last, code, at = SD / ".menu-state", None, "", 0
     while True:
         try:
+            if code not in links.codes or time.time() - at > 60:
+                code, at = links.new(), time.time()
             snap = snapshot(gh)
             words = snap["lang"]
             tr = lambda x: say(x, words)
@@ -915,7 +940,7 @@ def menu_loop(port, gh):
             you += [{"key": f"ask:{p['ref']}", "title": tr("Review PR"), "icon": "eye", "sub": p["ref"].split("/")[-1].replace("#", " #"), "urgent": False, "what": tr(f"Review a PR by {p['author']}"), "name": p["title"], "due": ""} for p in snap["asked"] if not p["later"]]
             if snap["chat"]["turn"] == "you":
                 you.append({"key": CHAT, "title": tr("Your assistant answered"), "icon": "bubble.left", "sub": "", "urgent": False, "what": tr("Read the answer of your assistant"), "name": "", "due": ""})
-            text = json.dumps({"url": address(port), "words": {k: tr(k) for k in MENU}, "trouble": tr(f"Not read: {gh.trouble}") if gh.trouble else "", "quiet": quiet(), "you": you, "working": [row(i) for i in live if i["group"] == "claude"],
+            text = json.dumps({"url": f"http://127.0.0.1:{port}/?k={code}", "words": {k: tr(k) for k in MENU}, "trouble": tr(f"Not read: {gh.trouble}") if gh.trouble else "", "quiet": quiet(), "you": you, "working": [row(i) for i in live if i["group"] == "claude"],
                                "notify": config.setting("notify"), "candidates": sum(i["group"] == "candidate" for i in snap["items"]), "listening": snap["listening"]}, ensure_ascii=False)
             if text != last and gh.ready:  # before the first GitHub read, everything would look new
                 system.save(path, text)
@@ -1151,39 +1176,40 @@ def snapshot(gh):
             "asked": asked, "github_at": gh.at, "github_error": gh.error}
 
 
-def handler(port, token, gh, owner):
-    stamp = version()
+def handler(port, links, gh, owner):
+    stamp, begun = version(), secrets.token_hex(4)
     hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
 
     class H(http.server.BaseHTTPRequestHandler):
         def log_message(self, *a):
             pass
 
-        def send(self, code, body, ctype="application/json"):
+        def send(self, code, body, ctype="application/json", more=()):
             data = body.encode()
             self.send_response(code)
             for k, v in (("Content-Type", f"{ctype}; charset=utf-8"), ("Content-Length", str(len(data))),
                          ("Cache-Control", "no-store"), ("X-Frame-Options", "DENY"),
                          ("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; "
                           "script-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'"),
-                         ("X-Content-Type-Options", "nosniff"), ("Referrer-Policy", "no-referrer")):
+                         ("X-Content-Type-Options", "nosniff"), ("Referrer-Policy", "no-referrer"), *more):
                 self.send_header(k, v)
             self.end_headers()
             self.wfile.write(data)
 
-        def allowed(self, need_token=True):
+        def allowed(self, need_key=True):
+            """The page sends the key as a header. Never a cookie: the browser would give that to every other port of this computer too."""
             if self.headers.get("Host") not in hosts:
                 return False
-            return not need_token or hmac.compare_digest(self.headers.get("X-Board-Token", ""), token)
+            got = self.headers.get("X-Board-Token") or ""
+            return not need_key or bool(got) and hmac.compare_digest(got.encode(), page_key().encode())
 
-        def mine(self):
-            """The browser that opened the page through flncli or the icon keeps the key in a cookie."""
-            got = re.search(rf"(?:^|; )flncli{port}=([\w-]+)", self.headers.get("Cookie") or "")
-            return bool(got) and hmac.compare_digest(got[1], page_key())
+        def from_here(self):
+            """The browser says that the request comes from a page of this address."""
+            return self.headers.get("Origin") in {f"http://{h}" for h in hosts}
 
         def own_page(self):
-            """A click in the page itself: its cookie, and the browser says that the request comes from this address."""
-            return self.mine() and self.headers.get("Origin") in {f"http://{h}" for h in hosts}
+            """A click in the page itself."""
+            return self.allowed() and self.from_here()
 
         def do_GET(self):
             if self.path in (f"/ping?{owner}", f"/stop?{owner}") and self.allowed(False):
@@ -1191,19 +1217,12 @@ def handler(port, token, gh, owner):
                 if self.path.startswith("/stop"):
                     threading.Thread(target=self.server.shutdown).start()
                 return None
-            if self.path == f"/?k={page_key()}" and self.allowed(False):
-                self.send_response(303)
-                self.send_header("Location", "/")
-                self.send_header("Set-Cookie", f"flncli{port}={page_key()}; Path=/; Max-Age=31536000; HttpOnly; SameSite=Strict")
-                self.send_header("Content-Length", "0")
-                self.end_headers()
-                return None
-            if self.path == "/" and self.allowed(False) and not self.mine():
-                return self.send(403, "<!doctype html><meta charset=utf-8><title>flncli</title><body style='background:#0d1117;color:#e6edf3;font:16px system-ui;padding:40px'>"
-                                 "<h1>Open this page from flncli</h1><p>Use the flncli icon, or run <code>flncli web</code>. This is needed once for each browser, so that other people on this computer cannot read your work.</p>", "text/html")
-            if self.path == "/" and self.allowed(False):
-                html = HERE.with_name("board.html").read_text().replace("__TOKEN__", token)
-                return self.send(200, html, "text/html")
+            if self.path == f"/link?{owner}" and self.allowed(False):
+                return self.send(200, links.new(), "text/plain")
+            if self.path.partition("?")[0] == "/" and self.allowed(False):  # everybody gets the empty page. It has no data, and gets some only with the key
+                html = HERE.with_name("board.html").read_text().replace("__START__", begun)
+                old = f"flncli{port}="  # the key was a cookie up to 1.0.0. It opens nothing now, and the browser may forget it
+                return self.send(200, html, "text/html", [("Set-Cookie", f"{old}; Path=/; Max-Age=0")] if old in (self.headers.get("Cookie") or "") else ())
             if (part := PARTS.get(self.path.partition("?")[0])) and self.allowed() and not loader.has(part):
                 return self.send(404, "{}")
             if self.path == "/daily" and self.allowed():
@@ -1227,7 +1246,7 @@ def handler(port, token, gh, owner):
                 for c in snap["items"]:
                     if c.get("services"):  # only the page gets the state and the output
                         c["services"] = services.view(c)
-                return self.send(200, json.dumps(snap, ensure_ascii=False))
+                return self.send(200, json.dumps({**snap, "start": begun}, ensure_ascii=False))
             url = urllib.parse.urlsplit(self.path)
             if url.path == "/diff" and self.allowed():
                 q = urllib.parse.parse_qs(url.query)
@@ -1251,6 +1270,12 @@ def handler(port, token, gh, owner):
 
         def do_POST(self):
             size = int(self.headers.get("Content-Length") or 0)
+            if self.path == "/enter" and self.allowed(False) and self.from_here() and size < 1000:
+                try:
+                    ok = links.use(str(json.loads(self.rfile.read(size))["code"]))
+                except (ValueError, KeyError, TypeError):
+                    ok = False
+                return self.send(200, json.dumps({"key": page_key()})) if ok else self.send(403, "{}")
             if self.path != "/act" or not self.allowed():
                 return self.send(403, "{}")
             if size > 400_000:
@@ -1603,7 +1628,7 @@ def start(port):
         PIDFILE.touch(0o600)
         PIDFILE.write_text(f"{p} {key}")
         with open(SD / ".board.log", "a") as log:
-            system.background([*system.PYTHON, str(HERE), "serve", key, "--port", str(p)], log)
+            system.background([*system.PYTHON, str(HERE), "serve", "--port", str(p)], log)  # it reads the key from the file: everybody can see the arguments of a program
         for _ in range(100):
             if running():
                 return p
@@ -1752,7 +1777,7 @@ def main():
     ap.add_argument("--seconds", type=int, default=0, help="wait: give up after this long and print []")
     ap.add_argument("--port", type=int, default=8770)
     a = ap.parse_args()
-    need = {"serve": 1, "put": 1, "show": 1, "sent": 2, "learn": 1, "pre": 1, "text": 1, "explain": 1, "allowed": 1, "said": 2, "reply": 1, "history": 1}.get(a.cmd, 0)
+    need = {"put": 1, "show": 1, "sent": 2, "learn": 1, "pre": 1, "text": 1, "explain": 1, "allowed": 1, "said": 2, "reply": 1, "history": 1}.get(a.cmd, 0)
     if len(a.args) != need and not (a.cmd == "said" and len(a.args) == 3 or a.cmd == "wait" and len(a.args) == 1):
         ap.error(f"{a.cmd} takes {need} arguments")
     global given
@@ -1775,13 +1800,14 @@ def main():
                 time.sleep(0.1)
             print(address(start(a.port)))
         elif a.cmd == "serve":
-            gh = Github()
+            owner, gh, links = PIDFILE.read_text().split()[1], Github(), Links()
+            (SD / ".page-key").unlink(missing_ok=True)  # up to 1.0.0. Every server on this computer could get it
             (SD / ".menu-state").unlink(missing_ok=True)  # from the last run, so it may be wrong now
             threading.Thread(target=gh.loop, daemon=True).start()
-            threading.Thread(target=menu_loop, args=(a.port, gh), daemon=True).start()
+            threading.Thread(target=menu_loop, args=(a.port, gh, links), daemon=True).start()
             services.begin()
             try:
-                Server(("127.0.0.1", a.port), handler(a.port, secrets.token_urlsafe(24), gh, a.args[0])).serve_forever()
+                Server(("127.0.0.1", a.port), handler(a.port, links, gh, owner)).serve_forever()
             finally:
                 services.end()
         elif a.cmd == "put":

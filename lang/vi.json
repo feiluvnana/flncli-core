@@ -1,5 +1,8 @@
 {
 "Today": "Hôm nay",
+"Open this page from flncli": "Hãy mở trang này từ flncli",
+"Use the flncli icon, or run this in a terminal:": "Dùng biểu tượng flncli, hoặc chạy lệnh này trong terminal:",
+"Each browser needs this once. A link works one time and for five minutes, so that nobody else on this computer can read your work.": "Mỗi trình duyệt chỉ cần làm một lần. Một liên kết chỉ dùng được một lần và trong năm phút, để không ai khác trên máy này đọc được công việc của bạn.",
 "today": "hôm nay",
 "Tomorrow": "Ngày mai",
 "tomorrow": "ngày mai",
