@@ -437,7 +437,7 @@ class Page(unittest.TestCase):
         self.call("/act", {"type": "answer", "key": "T-77", "id": "q1", "pick": "Yes"})
         self.call("/act", {"type": "skip_quiz", "key": "T-77"})
         s = self.item("T-77")
-        self.assertEqual((s["turn"], bool(s["challenge"]["skipped"]), s["challenge"]["items"][1].get("verdict")), ("claude", True, None))
+        self.assertEqual((s["turn"], s["tally"]["open"], s["challenge"]["items"][1].get("verdict")), ("claude", 1, None))
         self.assertEqual([e["type"] for e in board.load(board.SD / "T-77.json")["inbox"]], ["skip_quiz"])
         flncli("board", "wait", "--seconds", "1")
         flncli("board", "put", "T-77", given='{"stage": "done", "turn": "others"}')
@@ -669,6 +669,22 @@ class Page(unittest.TestCase):
         self.assertRaisesRegex(urllib.error.HTTPError, "403", self.click, {"type": "install", "program": "gh"}, origin="http://evil.example")
         self.assertRaisesRegex(urllib.error.HTTPError, "400", self.click, {"type": "install", "program": "made-up", "text": "rm -rf ~", "command": "rm -rf ~"})
         self.assertFalse((board.SD / "install-made-up.json").exists())
+
+    def test_questions_of_an_archived_task_can_still_be_answered(self):
+        q = {"choices": ["Yes", "No"], "right": "Yes", "why": "It is so", "remember": "So it is"}
+        flncli("board", "put", "OLD-7", given=json.dumps({"title": "Fix the cart", "stage": "done", "did": [{"id": "1", "what": "Fixed it", "why": "It broke"}], "challenge": {"items": [{"id": "q1", "question": "One?", **q}, {"id": "q2", "question": "Two?", **q}]}}))
+        (board.SD / "archive").mkdir(exist_ok=True)
+        os.replace(board.SD / "OLD-7.json", board.SD / "archive" / "OLD-7.json")
+        row = lambda: next(i for i in self.call("/data")["quizzes"] if i["key"] == "OLD-7")
+        self.assertEqual((row()["tally"]["open"], "challenge" in row()), (2, False))
+        self.assertNotIn("right", self.call("/quiz?OLD-7")["challenge"]["items"][0])  # no answer before the click
+        self.call("/act", {"type": "answer", "key": "OLD-7", "id": "q1", "pick": "Yes"})
+        self.assertEqual((self.call("/quiz?OLD-7")["challenge"]["items"][0]["why"], row()["tally"]["open"]), ("It is so", 1))
+        self.call("/act", {"type": "next", "key": "OLD-7"})
+        self.assertEqual(self.call("/quiz?OLD-7")["challenge"]["current"], "q2")
+        self.assertFalse((board.SD / "OLD-7.json").exists())  # it does not come back to the list
+        with self.assertRaises(urllib.error.HTTPError):
+            self.call("/act", {"type": "note", "key": "OLD-7", "text": "Hello"})
 
     def test_a_part_that_is_off_is_gone_but_an_approval_stays(self):
         base = ROOT / "modules"  # made-up modules of the user with the names of the parts. They are off until the user turns them on

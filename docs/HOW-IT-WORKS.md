@@ -126,7 +126,7 @@ The core knows no workflow. A **flow** is a set of instructions plus a tab:
 
 ## Challenge
 
-A challenge is a few questions about the task you work on: its rules, its spec, what users see, its data, its code. It is optional. You can answer, skip or ignore it, and the task goes on all the same. Nothing comes back later.
+A challenge is a few questions about the task you work on: its rules, its spec, what users see, its data, its code. Every finished task gets one. No task waits for it, and nobody reminds you: the questions stay under Challenge until you answer them, also when the task has gone to the archive.
 
 Every question has choices. The page mixes them, marks your click at once and shows why, and the one detail to remember. No model is needed for that. The answered questions stay on their task (`challenge.py`). Questions from before 1.0.1 are kept in `state/archive/practice/`.
 

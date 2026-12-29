@@ -102,12 +102,12 @@ def now():
 
 
 @contextlib.contextmanager
-def locked(key, by="flncli", act=""):
+def locked(key, by="flncli", act="", folder=None):
     """Read and write one item under a lock, so the page and the commands never lose each other's changes. What changed goes to its history."""
     if not KEY_RE.match(key):
         raise ValueError(f"KEY may only contain letters, digits and . _ -: {key!r}")
     SD.mkdir(parents=True, exist_ok=True)
-    path = SD / f"{key}.json"
+    path = (folder or SD) / f"{key}.json"
     with system.lock(SD / ".lock"):
         state = json.loads(path.read_text()) if path.exists() else {"key": key}
         before = copy.deepcopy(state)
@@ -182,7 +182,7 @@ def wrong(c):
             out.append(f"stage must be one of {', '.join(STAGES)}")
         if c.get("turn", "you") not in ("you", "claude", "others", "done"):
             out.append("turn must be you, claude or others")
-    out += [f"{k} must be true or false" for k in ("skipped", "fyi", "hold") if not isinstance(c.get(k, True), bool)]
+    out += [f"{k} must be true or false" for k in ("skipped", "fyi", "hold", "no_questions") if not isinstance(c.get(k, True), bool)]
     if len(str(c.get("now", ""))) > 700:
         out.append("now must be short: at most 5 lines, 700 characters")
     return out
@@ -410,7 +410,7 @@ def unread(s):
     return [e for e in s.get("inbox", []) if e["seq"] > s.get("seen", 0)]
 
 
-ARCHIVED = {"at": None, "items": []}
+ARCHIVED = {"at": None, "items": [], "quizzes": []}
 
 
 def put_away():
@@ -418,7 +418,9 @@ def put_away():
     folder = SD / "archive"
     at = folder.stat().st_mtime_ns if folder.exists() else 0
     if at != ARCHIVED["at"]:  # the page asks every few seconds, and the archive changes once a day
-        ARCHIVED.update(at=at, items=[c for c in map(load, folder.glob("*.json")) if c.get("stage") == "done" and c.get("skipped")])
+        done = [c for c in map(load, folder.glob("*.json")) if c.get("stage") == "done"]
+        ARCHIVED.update(at=at, items=[c for c in done if c.get("skipped")], quizzes=[
+            {k: c.get(k) for k in ("key", "title", "from", "url", "stage", "challenge")} for c in done if not c.get("skipped") and (c.get("challenge") or {}).get("items")])
     return ARCHIVED["items"]
 
 
@@ -1013,7 +1015,7 @@ LOST = {True: "flncli was restarted before this was marked as sent. It may have 
         False: "flncli was restarted before your assistant saw your yes, so nothing went out. Allow it again"}
 OFF = "This part is off. Turn it on in Settings, Tools"
 PARTS = {"/daily": "daily", "/chats": "chat", "/chat": "chat", "/memory": "memory", "/memory/entry": "memory",  # what answers only while its module is on
-         "memory_ask": "memory", "memory_undo": "memory", "answer": "challenge", "next": "challenge", "resume_quiz": "challenge"}
+         "memory_ask": "memory", "memory_undo": "memory", "answer": "challenge", "next": "challenge", "/quiz": "challenge"}
 
 
 def give_back(s):
@@ -1211,13 +1213,7 @@ def snapshot(gh):
             c.pop("challenge", None)
             if c.get("stage") == "quiz" and c["turn"] == "you":
                 c["action"] = "Skip the challenge"
-        if (c.get("challenge") or {}).get("items"):
-            c["challenge"]["items"] = [q for q in c["challenge"]["items"] if q.get("question")]
-        for q in (c.get("challenge") or {}).get("items", []):
-            challenge.shuffle(c["key"], q)
-            if challenge.hidden(q):
-                for k in challenge.ANSWER:
-                    q.pop(k, None)
+        challenge.view(c)
         # once in review, the real state on GitHub decides the next action
         if c.get("stage") == "ready" and not c.get("hold"):
             if c["prs"] and not (c["turn"] == "others" and any(p.get("blocked") for p in c["prs"])):  # GitHub cannot say who may merge. The item knows that somebody else must
@@ -1270,6 +1266,7 @@ def snapshot(gh):
             "flows": [{"id": k, "name": f["name"], "steps": f.get("steps"), "modes": f.get("modes") or []} for k, f in config.flows().items()], "listening": listening or busy, "busy": busy and not listening, "trouble": gh.trouble, "languages": config.setting("languages"), "settings": {k: config.setting(k) for k in config.SETTINGS},
             "agents": agents.installed(), "checks": {**{k: {} for k in gh.sources}, **gh.seen, **({"github": {"at": gh.at, "error": gh.error} if gh.error or gh.at else {}} if config.setting("github_on") else {})},
             "modules": loader.listing(), "checklists": config.given("checklists", {}), "coming": routine.coming(), "project": str(config.ROOT), "learned": learned(), "lang": phrases(), "interface": config.setting("interface"), "interfaces": config.interfaces(), "locale": config.setting("interface"), "uses": list(stats.USES) if config.setting("usage_on") else [],
+            "quizzes": [{**{k: v for k, v in c.items() if k != "challenge"}, "group": "done", "archived": True, "tally": stages.tally(c), "recap": recap.get(c["key"])} for c in put_away() is not None and quizzes and ARCHIVED["quizzes"] or []],
             "asked": asked, "github_at": gh.at, "github_error": gh.error}
 
 
@@ -1343,6 +1340,12 @@ def handler(port, links, gh, owner):
             if self.path.startswith("/history?") and self.allowed():
                 c = load(SD / f"{key}.json") if KEY_RE.match(key := self.path[9:]) else {}
                 return self.send(200, json.dumps(history.read(c) if c else [], ensure_ascii=False))
+            if self.path.startswith("/quiz?") and self.allowed():  # the questions of a task in the archive
+                c = load(SD / "archive" / f"{key}.json") if KEY_RE.match(key := self.path[6:]) else {}
+                if not c.get("challenge"):
+                    return self.send(200, "{}")
+                challenge.view(c)
+                return self.send(200, json.dumps({k: c.get(k) for k in ("key", "challenge")}, ensure_ascii=False))
             if self.path.startswith(f"/allowed?{owner}&") and self.allowed(False):  # for `flncli board allowed`
                 c = load(SD / f"{key}.json") if KEY_RE.match(key := self.path.partition("&")[2]) else {}
                 return self.send(200, json.dumps({"mark": mark(c) if c and gh.allows(c) else ""}))
@@ -1507,6 +1510,10 @@ def handler(port, links, gh, owner):
                             system.save(REMINDED, json.dumps({**dict(list(reminded().items())[-200:]), **{r: now() for r in refs}}))
                         return self.send(200, "{}")
                 if not (SD / f"{b['key']}.json").exists():
+                    if b["type"] in ("answer", "next") and load(SD / "archive" / f"{b['key']}.json").get("challenge"):  # its questions can still be taken
+                        with locked(b["key"], "you", b["type"], SD / "archive") as s:
+                            challenge.answer(s, b["id"], b.get("pick"), now()) if b["type"] == "answer" else challenge.go_on(s)
+                        return self.send(200, "{}")
                     raise ValueError("unknown item")
                 if b["type"] == "allow" and not self.own_page():
                     return self.send(403, json.dumps({"error": "only this page can allow it"}))
@@ -1615,14 +1622,9 @@ def handler(port, links, gh, owner):
                             s["asked"] = {"text": note, "draft": s.get("draft", "")}
                         add_event(s, type="code_review", ok=ok, comments=[dict(c) for c in fresh], **({"note": note} if note else {}))
                         s.update(turn="claude", action="Preparing the next step" if ok else "Making your changes")
-                    elif b["type"] in ("skip_quiz", "resume_quiz") and (s.get("challenge") or b["type"] == "skip_quiz" and s.get("stage") == "quiz"):
-                        drop, ch = b["type"] == "skip_quiz", s.get("challenge") or {}
-                        ch.pop("skipped", None)
-                        if drop:
-                            ch["skipped"] = now()
-                            if s.get("stage") == "quiz":  # only then somebody waits for the answers
-                                add_event(s, type="skip_quiz")
-                                s.update(turn="claude", action="Moving on without the challenge")
+                    elif b["type"] == "skip_quiz" and s.get("stage") == "quiz":  # only then somebody waits for the answers. The questions stay open
+                        add_event(s, type="skip_quiz")
+                        s.update(turn="claude", action="Going on. The questions stay for later" if loader.has("challenge") and s.get("challenge") else "Moving on without the challenge")
                     elif b["type"] == "pick" and s.get("stage") == "candidate":
                         add_event(s, type="pick")
                         s.update(stage="code", turn="claude", action="Reading the issue before starting")
@@ -1794,6 +1796,9 @@ def given():
     return "" if sys.stdin.isatty() else sys.stdin.read().lstrip("\ufeff").strip()
 
 
+WANTED = "This work is finished and has no questions yet. Let one helper write 3 to 5 with flows/challenge.md, on this same item, and leave `stage` as it is. The user takes them whenever they like. Nothing to learn from it, such as a meeting: put `\"no_questions\": true`"
+
+
 def wait(keys, seconds):
     """Every event is printed once, by one chat. A chat that starts to listen later takes over."""
     BUSY.unlink(missing_ok=True)
@@ -1832,6 +1837,9 @@ def wait(keys, seconds):
                              "If something still works on it, leave it" + (f". Answer the user's note with `flncli board reply {k}`" if "back" in c else "")} for k, c, h in mine if unfinished(c, h)]
             new += [{"key": k, "seq": c.get("seen", 0), "at": now(), "type": "unanswered", "title": c.get("title"),
                      "text": f"You read a note of the user here and it still says that you work on it. Finish it, then answer with `flncli board reply {k}`, which gives it back"} for k, c, h in mine if unanswered(c, h)]
+            if not keys and loader.has("challenge"):  # once for each task. A new chat gets them again from `resume`
+                new = [e for e in new if e["type"] != "quiz_wanted"] + [
+                    {"key": k, "at": now(), "type": "quiz_wanted", "title": c.get("title"), "text": WANTED} for k, c in asked.items() if not c.get("quiz_told") and challenge.wanted(c)]
         if any(e["type"] != "improve" for e in new):  # that one can wait until the chat is awake anyway
             return sorted(new, key=lambda e: e["at"])
         time.sleep(1)
@@ -1840,6 +1848,10 @@ def wait(keys, seconds):
 
 def taken(events):
     """Mark events as read, only after they were printed. So a chat that dies in between loses nothing."""
+    for key in {e["key"] for e in events if e["type"] == "quiz_wanted"}:
+        with locked(key) as s:
+            s["quiz_told"] = now()
+    events = [e for e in events if e["type"] != "quiz_wanted"]
     for key in {e["key"] for e in events if "key" in e}:
         with locked(key) as s:
             s.setdefault("open_from", min(e["seq"] for e in events if e.get("key") == key))  # unfinished until the item leaves the assistant
@@ -1864,7 +1876,7 @@ def brief(c):
     """An item for the assistant without what it does not need again: read events, marked answers, notes on the change."""
     c, start_ = copy.deepcopy(c), min(c.get("open_from", 9e9), c.get("seen", 0) + 1)
     events, notes = [e for e in c.pop("inbox", []) if e["seq"] >= start_], c.pop("explain", [])
-    for k in ("seq", "seen", "cseq", "was", "since", "open_from", "seen_at", "told"):
+    for k in ("seq", "seen", "cseq", "was", "since", "open_from", "seen_at", "told", "quiz_told"):
         c.pop(k, None)
     ch = c.get("challenge") or {}
     ch["items"] = [{k: q[k] for k in ("id", "aspect", "verdict") if q.get(k)} for q in ch.get("items", [])]  # the page asks and marks them
@@ -1905,6 +1917,8 @@ def resume():
     if left:  # a later chat does not see these again
         with locked("news") as s:
             s.pop("open_from", None)
+    if loader.has("challenge") and (without := [c for c in map(load, sorted(SD.glob("*.json"))) if challenge.wanted(c)]):
+        print("\n".join([f"## Finished, without questions: {len(without)}", *(f"{c['key']} | {c.get('title')}" for c in without), WANTED]))
     print(f"{n} unfinished. Continue each one from its note, never from the start: check what is already done before you repeat anything" if n else "Nothing unfinished")
 
 

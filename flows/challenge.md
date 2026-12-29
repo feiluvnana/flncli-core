@@ -1,6 +1,8 @@
 # Challenge
 
-A few questions about the task the user works on, so that they can explain and decide **without AI**. They are part of that task and optional: the user can answer, skip or leave them, and the task goes on all the same. Never wait for an answer, never remind, never ask a missed question again.
+A few questions about the task the user works on, so that they can explain and decide **without AI**. **Every finished task gets them**, also a small one, an investigation or a review: the user looks at them whenever they like, maybe weeks later. They stay open until they are answered, and the task goes on all the same. Never leave them out to save time, never wait for an answer, never remind, never ask a missed question again.
+
+A `quiz_wanted` event names a finished item that has none yet. Give it to one helper: read what was done (`flncli board show KEY`, its diff, its sources) and put the questions on that same item, without `stage`. When there is really nothing to learn from it, such as a meeting, put `"no_questions": true`. The user may read them long after, so each question must be clear without remembering the task.
 
 You only write the questions. Every question has choices: the page marks a click at once and shows why. There is nothing for you to judge.
 
@@ -28,7 +30,7 @@ Write 3 to 5 questions (size `normal`; `strong` for design, security and concurr
 
 All but `code` and `aspect` are required, or the page refuses the question. `question`, `choices`, `why` and `remember` are markdown: short paragraphs, `code`, **bold** for the one word that decides, bullets, fenced code. HTML is shown as plain text.
 
-When every question is answered you get a `challenge` event with the result, and `skip_quiz` when the user skips them. Say "skipped" or "2 not answered" when you report it, never "passed".
+When every question is answered you get a `challenge` event with the result, and `skip_quiz` when the item waited at the challenge and the user goes on: the questions stay open. Say "2 not answered" when you report it, never "passed".
 
 ## Ask about everything, not only code
 

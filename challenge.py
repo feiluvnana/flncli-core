@@ -1,14 +1,18 @@
 """The questions about one task, so that you know your own work. Always optional: a task goes on with every question open.
 
 Every question has choices. The page marks a click here at once, so no model reads an answer. An answered question stays on
-its task with the explanation. A missed one is not asked again.
+its task with the explanation. A missed one is not asked again. One that is not answered stays open for as long as the user
+likes, also when the task is finished or in the archive.
 """
+import datetime
 import random
 
 import stats
 
 MARKS = ("pass", "partial", "wrong")  # "partial" comes only from written answers, before 1.0.1
 ANSWER = ("points", "right", "why", "remember")  # what the page only gets once a question is settled
+WORK = ("did", "repos", "branch", "pr", "review", "tests", "draft")  # what a task has when there is something to ask about
+DAYS = 7  # how long after its end a task still gets questions
 NEEDED = ("question", "choices", "right", "why", "remember")
 
 
@@ -24,6 +28,25 @@ def hidden(q):
 def left(item):
     """The questions that have no mark yet."""
     return [q for q in _items(item) if hidden(q) and q.get("question")]
+
+
+def wanted(item):
+    """A finished piece of work without any question. The assistant writes some then, for whenever the user looks at it again. `no_questions`: there is nothing to ask."""
+    if item.get("stage") != "done" or item.get("skipped") or item.get("fyi") or item.get("kind") or item.get("from") == "Routine" or item.get("no_questions") or _items(item):
+        return False
+    since = (datetime.datetime.now().astimezone() - datetime.timedelta(days=DAYS)).isoformat(timespec="seconds")
+    return any(item.get(k) for k in WORK) and str(item.get("updated") or "") > since
+
+
+def view(item):
+    """The questions as the page gets them: mixed choices, and no answer before the click."""
+    if _items(item):
+        item["challenge"]["items"] = [q for q in _items(item) if q.get("question")]
+    for q in _items(item):
+        shuffle(item["key"], q)
+        if hidden(q):
+            for k in ANSWER:
+                q.pop(k, None)
 
 
 def answer(item, qid, pick, at):

@@ -64,7 +64,7 @@ When you answer a message of the user with `board reply` and put no other `turn`
   "tests": [{"id": "t1", "do": "Wait 5 minutes", "expect": "Still logged in"}],
   "review": [{"id": "r1", "severity": "HIGH", "text": "…", "why": "Why it matters", "fix": "What you did about it, and why so", "status": "Fixed"}],
   "notes": ["What you decided, and what you rejected"], "summary": "One paragraph at the end",
-  "challenge": {"must_know": ["Shown when the user skips the questions"],
+  "challenge": {
     "items": [{"id": "q1", "aspect": "Why", "question": "What does line 13 return for `[]`?",
       "code": {"path": "app/cart.py", "line": 12, "text": "…"}, "choices": ["`0`", "`None`"], "right": "`0`",
       "why": "Why, and what is wrong with the others", "remember": "The core detail in one sentence"}]}
@@ -79,6 +79,7 @@ When you answer a message of the user with `board reply` and put no other `turn`
 | `short` | the same for the menu bar, at most 24 characters |
 | `kind` | the id of a flow other than `work`. The item then shows in that flow's tab |
 | `steps` | `false` hides the progress steps. The five step names of a flow can change, their ids (`code`, `test`, `review`, `quiz`, `ready`) cannot |
+| `no_questions` | `true` on a finished item with nothing to learn from. Without it, a finished item without questions brings a `quiz_wanted` event |
 | `note` | `true` shows the daily note in this item |
 | `now` | where this is, at most five lines. A new chat continues from it |
 | `after` | PRs or issues this waits for. When all are finished you get an `after` event |
@@ -117,7 +118,7 @@ An offer ("you could also set X") is not the user's turn: leave it out, or write
 
 ### Questions
 
-The challenge of an item is optional and never blocks it: put the questions, and go on with the work. Ask about rules, spec, flows, contracts, data, operations and decisions, not only code (`flows/challenge.md`).
+Every finished item gets questions. They never block it: put them, and go on with the work. What is not answered stays open, also in the archive. Ask about rules, spec, flows, contracts, data, operations and decisions, not only code (`flows/challenge.md`).
 
 Every question has choices. It needs `question`, `choices`, `right` (exactly one of the choices), `why` and `remember`. Send all questions at once.
 The page mixes the choices, marks a click at once and shows `why` and `remember`. This needs no agent. Until then the page does not get the answer. `question`, `choices`, `why` and `remember` are markdown; HTML is shown as plain text.
@@ -159,7 +160,8 @@ Every event has `key`, `seq`, `at` and `type`.
 | `code_review` | the user read the diff or the draft | `ok`, `note` (what to change in a draft), `comments: [{id, file, line, side, code, text}]` | fix, then `put` `{"comments": [{"id": "c1", "status": "done", "reply": "…"}]}` |
 | `tests_done` | the user tried it | `tests: [{id, result, note}]` | go on, or fix and ask again. `result: null` means not tried |
 | `challenge` | all questions of an item are answered | `passed` (80% right), `right` such as `7/8`, `missed: [{id, aspect, question}]` | nothing has to happen. You may hand over what to read |
-| `skip_quiz` | the user skipped the questions | | go on. They are skipped, not passed. The user can still take them later |
+| `skip_quiz` | the user goes on and answers later | | go on. The questions stay open, not passed |
+| `quiz_wanted` | an item is finished and has no questions. Comes once, without `seq`. `resume` lists it until it has some | `title`, `text` | let one helper write them (`flows/challenge.md`), or put `"no_questions": true` |
 | `pick` | the user chose a `candidate` | | start it |
 | `close` | the user ended an item | `how`: `done` (they did it) or `skipped` (they do not want it) | `done`: nothing. `skipped`: do not do it. Stop helpers that work on it, spend no more tokens on it, do not bring it back or suggest it again. It is not done, so never report it as done |
 | `reopen` | the user took back a skip of something you worked on | | go on where it stopped |

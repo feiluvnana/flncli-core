@@ -1,4 +1,4 @@
 {
   "Challenge": "Thử thách",
-  "Questions about your tasks: the code, the business rules and the specification. They are optional, and none is asked again.": "Câu hỏi về công việc của bạn: code, nghiệp vụ và đặc tả. Không bắt buộc, và không câu nào bị hỏi lại."
+  "Questions about your tasks: the code, the business rules and the specification. They come with every finished task and stay until you answer. No task waits for them.": "Câu hỏi về các việc của bạn: code, nghiệp vụ và đặc tả. Việc nào xong cũng có câu hỏi, và câu hỏi nằm đó đến khi bạn trả lời. Không việc nào phải chờ câu hỏi."
 }

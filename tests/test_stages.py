@@ -22,7 +22,7 @@ class Stages(unittest.TestCase):
 
     def test_the_same_question_again_counts_once(self):
         c = {"stage": "ready", "challenge": {"items": [q("q1", "partial"), q("q2", "pass"), q("q1b", "pass"), q("q3", "pass"), q("q3x", "pass", again="q3")]}}
-        self.assertEqual(stages.tally(c), {"total": 3, "open": 0, "skipped": False, "right": 3, "first": 2})
+        self.assertEqual(stages.tally(c), {"total": 3, "open": 0, "right": 3, "first": 2})
         self.assertEqual(self.step(c, "quiz")["text"], "Passed, 2 of 3 right the first time")
         self.assertEqual(self.step(c, "quiz")["state"], "past")
         self.assertEqual(stages.tally({"challenge": {"items": [q("web"), q("we")]}})["total"], 1)
@@ -34,15 +34,18 @@ class Stages(unittest.TestCase):
                 self.assertEqual(s["text"], "")
                 self.assertIn(s["state"], ("past", "now") if s["id"] != "quiz" else ("skipped",))  # nobody asked, so nobody passed
 
-    def test_a_delivered_item_shows_nothing_open(self):
+    def test_a_delivered_item_shows_nothing_open_but_its_questions(self):
         challenges = (None, {"items": []}, {"items": [q("q1")]}, {"items": [q("q1", "wrong")]}, {"skipped": True, "items": [q("q1")]})
         tests = ([], [{"id": "1", "do": "x"}], [{"id": "1", "do": "x", "result": "pass"}])
         for stage, ch, ts in itertools.product(("ready", "done"), challenges, tests):
             c = {"stage": stage, "pr": ["team/web#1"], "challenge": ch, "tests": ts, "turn": "others"}
             for s in stages.steps(c):
+                if s["id"] == "quiz" and ch and ch["items"] and not ch["items"][0].get("verdict"):
+                    self.assertEqual((s["state"], s["text"]), ("next", "1 not answered"))  # also one that was skipped before
+                    continue
                 self.assertNotRegex(s["text"], "[Nn]ot ")
                 self.assertNotEqual(s["state"], "next")
-        self.assertEqual(self.step({"stage": "ready", "challenge": {"items": [q("q1")]}}, "quiz")["text"], "Optional")
+        self.assertEqual(self.step({"stage": "ready", "challenge": {"items": [q("q1")]}}, "quiz")["text"], "1 not answered")
         self.assertEqual(self.step({"stage": "quiz", "challenge": {"items": [q("q1")]}}, "quiz")["text"], "1 not answered")
 
     def test_every_step_is_listed_and_the_open_one_says_how_far_it_is(self):
@@ -90,14 +93,14 @@ class Stages(unittest.TestCase):
             for stage in ("code", "test", "review", "ready", "done"):
                 c = {"stage": stage, "pr": ["team/web#1"], "challenge": asked}
                 self.assertEqual([s["id"] for s in stages.steps(c)], ["code", "test", "review", "ready"])
-                self.assertEqual(stages.tally(c), {"total": 0, "open": 0, "skipped": False, "right": 0, "first": 0})
+                self.assertEqual(stages.tally(c), {"total": 0, "open": 0, "right": 0, "first": 0})
             here = {"stage": "quiz", "turn": "you", "challenge": asked}  # it came here before the module was turned off
             self.assertEqual([(s["id"], s["state"], s["text"]) for s in stages.steps(here)][2:], [("review", "past", ""), ("quiz", "now", ""), ("ready", "next", "")])
             self.assertEqual([(s["id"], s["state"]) for s in stages.steps({**here, "stage": "ready"})][2:], [("review", "past"), ("ready", "now")])
             own = [["read", "Read it"], ["quiz", "Questions"], ["ready", "Finish"]]
             self.assertEqual([s["id"] for s in stages.steps({"stage": "ready"}, own)], ["read", "ready"])
         self.assertEqual(stages.tally(here)["total"], 2)  # nothing was lost
-        self.assertEqual(self.step({**here, "stage": "ready"}, "quiz")["text"], "Optional")
+        self.assertEqual(self.step({**here, "stage": "ready"}, "quiz")["text"], "1 not answered")
 
 
 if __name__ == "__main__":

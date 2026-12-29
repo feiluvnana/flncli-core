@@ -23,18 +23,16 @@ def tally(c):
             first = m[1]
         tries.setdefault(q["again"] if q.get("again") in ids else first, []).append(q)
     done = [t for t in tries.values() if any(q.get("verdict") in challenge.MARKS for q in t)]
-    return {"total": len(tries), "open": len(tries) - len(done), "skipped": bool(ch.get("skipped")),
+    return {"total": len(tries), "open": len(tries) - len(done),
             "right": sum(any(q.get("verdict") == "pass" for q in t) for t in done), "first": sum(t[0].get("verdict") == "pass" for t in done)}
 
 
 def _quiz(c, past):
     t = tally(c)
-    if t["skipped"]:
-        return "skipped", "Skipped"
     if not t["total"]:  # nobody asked anything, so nobody passed either
-        return "skipped", ""
-    if t["open"]:  # optional, so it is never open work once the item moved on
-        return ("skipped", "Optional") if past else ("", f"{t['open']} not answered")
+        return ("next", "Not written yet") if challenge.wanted(c) else ("skipped", "")
+    if t["open"]:  # they stay open, also when the item moved on
+        return "next" if past else "", f"{t['open']} not answered"
     return "", "Passed" if t["first"] == t["total"] else f"Passed, {t['first']} of {t['total']} right the first time"
 
 

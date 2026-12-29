@@ -1,6 +1,6 @@
 {
   "title": "Challenge",
-  "about": "Questions about your tasks: the code, the business rules and the specification. They are optional, and none is asked again.",
+  "about": "Questions about your tasks: the code, the business rules and the specification. They come with every finished task and stay until you answer. No task waits for them.",
   "icon": "book",
   "on": true
 }

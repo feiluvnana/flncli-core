@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""The challenge of a task: multiple choice, marked on this computer, always optional. Run: python3 tests/test_quiz.py"""
+"""The challenge of a task: multiple choice, marked on this computer. It never blocks a task and stays open until it is answered. Run: python3 tests/test_quiz.py"""
+import datetime
 import json
 import sys
 import unittest
@@ -101,6 +102,30 @@ class Challenge(unittest.TestCase):
             challenge.answer(s, "q1", "`0`", AT)
             board.quiz_over(s)
             self.assertEqual((s["stage"], s["turn"]), (stage, turn))
+
+    def test_every_finished_work_wants_questions(self):
+        at = lambda days: (datetime.datetime.now().astimezone() - datetime.timedelta(days=days)).isoformat(timespec="seconds")
+        c = {"key": "me-1", "title": "A PR", "stage": "done", "pr": ["a/b#1"], "updated": at(1)}
+        self.assertTrue(challenge.wanted(c))
+        self.assertTrue(challenge.wanted({**c, "pr": None, "did": [{"what": "Looked for the cause"}]}))
+        for no in ({"stage": "ready"}, {"skipped": True}, {"fyi": True}, {"from": "Routine"}, {"no_questions": True}, {"pr": None}, {"updated": at(9)}, {"challenge": {"items": [question(1)]}}):
+            self.assertFalse(challenge.wanted({**c, **no}), no)
+
+    def test_the_assistant_hears_once_of_a_finished_work_without_questions(self):
+        now = datetime.datetime.now().astimezone().isoformat(timespec="seconds")
+        file = board.SD / "QW-1.json"
+        board.SD.mkdir(parents=True, exist_ok=True)
+        file.write_text(json.dumps({"key": "QW-1", "title": "A PR", "stage": "done", "turn": "done", "did": [{"id": "1", "what": "Fixed it", "why": "It broke"}], "updated": now}))
+        try:
+            mine = lambda: [e for e in board.wait([], 1) if e.get("key") == "QW-1"]
+            got = mine()
+            self.assertEqual([e["type"] for e in got], ["quiz_wanted"])
+            board.taken(got)
+            self.assertEqual(mine(), [])
+            self.assertTrue(challenge.wanted(board.load(file)))  # so `resume` still names it to a new chat
+            self.assertNotIn("open_from", board.load(file))
+        finally:
+            file.unlink()
 
     def test_answered_questions_stay_when_the_open_ones_go(self):
         s = task(3)
