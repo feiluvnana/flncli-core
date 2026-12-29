@@ -217,6 +217,24 @@ class Run(Base):
         self.r.act(key, "count", "again")
         self.go(key, lambda c: c["stage"] == "done")
 
+    @unittest.skipIf(system.WINDOWS, "nobody can tell there")
+    def test_a_program_that_outlived_flncli_is_waited_for(self):
+        self.make({**SAY, "safe": True})
+        self.on()
+        key = self.r.start("report", "you")
+        p = system.background([sys.executable, "-c", "import time;time.sleep(60)"], None)
+        try:
+            with runner.opened(key) as r:
+                r["steps"]["count"] = {"state": "running", "tries": 1, "pid": p.pid, "born": runner.born(p.pid)}
+            self.assertEqual((self.go(key)["turn"], item(key)["run"]["buttons"]), ("claude", ["stop"]))
+            with self.assertRaises(ValueError):
+                self.r.act(key, "count", "again")
+            p.kill()
+            p.wait()
+            self.assertEqual(self.go(key)["turn"], "you")
+        finally:
+            p.kill()
+
     def test_a_safe_step_goes_on_after_a_cut(self):
         self.make({**SAY, "safe": True})
         self.on()
