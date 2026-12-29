@@ -238,8 +238,9 @@ The page can do everything that needs you: start, allow, refuse, answer, review,
 | `chats/` | past chats with the assistant |
 | `memory/` | every change to the memory, and the older versions |
 | `archive/` | items finished or skipped more than a week ago. What you skipped still does not come back |
+| `archive/damaged/` | damaged files that were replaced by an older version |
 | `backup/` | one zip a day, the newest 14. To go back, stop flncli and unpack one in your flncli folder |
-| `.board.log` | errors of the server |
+| `.board.log` | errors of the server. Only its end is kept when it gets larger than 1 MB |
 
 ## Statistics
 
@@ -265,6 +266,18 @@ What you type, titles, texts, values of settings and names of people are never i
 
 `insights.py` counts facts from the last 30 days, such as "Skipped: 9 of 10 team requests (Slack)", only with enough cases and always with the numbers. Statistics shows them under "What you use in flncli", `flncli board usage` prints them, and those that ask for a change are a reason for a run of `flncli improve`.
 
+## What happens when something breaks
+
+One fault never stops the rest:
+
+- **A part of the minute check fails**, such as one bad row, a damaged item or the backup: the other parts still run. The news that failed comes again in the next round
+- **The check ends or hangs for ten minutes**: a guard in the page server starts a new one, at most five times in a row. A computer that slept is no hang
+- **A power cut**: every file is on the disk before it takes the place of the old one, so you have the old or the new one, never half
+- **`watch.json` or `news.json` is damaged**: flncli goes on with the last backup. Some news may come twice
+- **A part of `flncli.json` has the wrong form**: that part does not count, and it is named. When the whole file cannot be read, a running page goes on with the settings from before
+- **GitHub is not reachable**: flncli stays with your login. It tries another account of `gh` only when `github_probe` is set, because only that says which one is right
+- **You start flncli twice**: one page for one flncli folder
+
 ## When something is wrong
 
 | You see | Do |
@@ -273,7 +286,10 @@ What you type, titles, texts, values of settings and names of people are never i
 | "The page server is not running" | `flncli web` |
 | "Open this page from flncli" | run `flncli web` once in this browser |
 | "No sign from your assistant" or "No news" | look in the terminal: your agent may wait for a permission, or its limit is reached |
-| "This item cannot be read" | the file in `state/` is damaged. Ask your assistant to repair it, or take it from `backup/` |
+| A red sign at the top of the page | click it: it lists what is not healthy now, since when, and what helps. `flncli check` prints the same list (`health.py`) |
+| "This item cannot be read" | `flncli board repair KEY` takes the newest readable version from the backups. The damaged file stays in `archive/damaged/` |
+| "Cannot read flncli.json" | correct the line it names, or take the file from the newest zip in `backup/` |
+| "Another page server of this folder runs" | end the process it names, then start flncli again |
 | Old data | Settings shows the last read and the error of each source |
 | The page does not start | read `.board.log` in the state folder |
 | A chat that went wrong | Close it and run `flncli` again |

@@ -303,10 +303,10 @@ def save(name, values, page=True):
         good[k] = ("own" if _yes_no(v) and m["replaces"] else v) if k == "on" else value(m["settings"][k], v)
     config.STATE.mkdir(parents=True, exist_ok=True)
     with system.lock(config.STATE / ".settings.lock"):  # the same lock as config.save
-        cfg = json.loads(FILE.read_text(encoding="utf-8"))
+        cfg = config.to_change(FILE)
         cfg.setdefault("modules", {}).setdefault(name, {}).update(good)
         system.save(FILE, "{\n" + ",\n".join(f"  {json.dumps(k)}: {json.dumps(v, ensure_ascii=False)}" for k, v in cfg.items()) + "\n}\n")
-    config.CFG.update(cfg)
+    config.CFG.update(config.fit(cfg))
     if good.get("on") is False:
         _next.pop(name, None)  # it reads at once when it is on again
         _code.pop(name, None)
@@ -446,9 +446,9 @@ def sources(force=False):
     """{module: function} for the one-minute round, in the form of config.sources(). None = not its time yet. force: check everything now."""
     def source(name, m):
         def read():
-            if not force and time.time() < _next.get(name, 0):
-                return None
             every = setting(f"{name}.every")
+            if not force and 0 < _next.get(name, 0) - time.time() <= every:  # further away: the clock was wrong when it was written
+                return None
             _next[name] = time.time() + min(every, 300)  # after a failure it tries again soon
             rows = call(name, "read")
             _next[name] = time.time() + every - 5  # a round is never exactly on time

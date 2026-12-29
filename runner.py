@@ -156,7 +156,7 @@ class Runner:
         self.gh, self.locked, self.item, self.event = gh, locked, item, event
         self.wake, self.jobs, self.once, self.quiet = threading.Event(), {}, {}, {}
         self.looked, self.mended, self.trouble, self.leaving = 0, 0, "", False
-        self.recent, self.starting = {}, threading.Lock()
+        self.recent, self.starting, self.thread = {}, threading.Lock(), None
 
     # ---- the loop
 

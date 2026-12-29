@@ -250,12 +250,8 @@ def _move(path, to):
 
 
 def _rows():
-    try:
-        lines = (_dir() / "history.jsonl").read_text(encoding="utf-8").splitlines()
-    except OSError:
-        return []
     out = []
-    for line in lines:
+    for line in system.lines(_dir() / "history.jsonl"):
         try:
             out.append(json.loads(line))
         except ValueError:  # a line cut off by a crash must not hide the others
@@ -268,8 +264,7 @@ def _log(change, kind, entry_id, path, before, after, what, why, **more):
         before.splitlines(True), after.splitlines(True), f"before/{path.name}", f"after/{path.name}"))
     row = {"change": change, "at": datetime.datetime.now().astimezone().isoformat(timespec="seconds"), "kind": kind, "id": entry_id,
            "file": str(path), "what": what, "why": why, "diff": diff, "hash": _hash(path) if path.exists() else "", **more}
-    with open(_dir() / "history.jsonl", "a", encoding="utf-8") as f:
-        f.write(json.dumps(row, ensure_ascii=False) + "\n")
+    system.append(_dir() / "history.jsonl", json.dumps(row, ensure_ascii=False) + "\n")
     return row
 
 

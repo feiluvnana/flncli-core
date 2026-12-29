@@ -14,6 +14,7 @@
   flncli board said KEY "their words" ["your answer"]   keep what was said in the terminal in the item's history
   flncli board history KEY             what was said and done, in short
   flncli board sent KEY "what"         write down what left this computer after the user said yes
+  flncli board repair KEY              an item whose file is damaged: take its newest readable version from the backups
 
 State: <state_dir>/<KEY>.json. The page listens on 127.0.0.1 only and checks Host and a
 key that only your browser gets. GitHub is only read.
@@ -48,6 +49,7 @@ import chats  # noqa: E402
 import config  # noqa: E402
 import explain  # noqa: E402
 import groups  # noqa: E402
+import health  # noqa: E402
 import helpers  # noqa: E402
 import history  # noqa: E402
 import improve  # noqa: E402
@@ -57,6 +59,7 @@ import challenge  # noqa: E402
 import pre  # noqa: E402
 import progress  # noqa: E402
 import recap  # noqa: E402
+import repair  # noqa: E402
 import routine  # noqa: E402
 import runner  # noqa: E402
 import same  # noqa: E402
@@ -75,6 +78,8 @@ SD = config.STATE
 PIDFILE = SD / ".board.pid"
 LISTEN = SD / ".listening"  # fresh only while `wait` runs
 BUSY = SD / ".busy"  # the assistant took something and is working on it
+PROCESS = SD / ".board.process"  # the number of the page server, for a message only
+LOG = SD / ".board.log"
 PAGEKEY = SD / ".browser-key"  # opens the page, so other users and other local servers can't. The browser keeps it and sends it as a header
 LINK = 300  # seconds a link to the page works, and only once
 NO_ITEMS = ("news.json", "practice.json", "improve.json", "tidy.json")  # flncli's own notes among the items
@@ -83,6 +88,7 @@ CHAT = "chat"  # the item for talk that is about no other item
 SEND = history.SEND
 ALLOW_HOURS = 12  # an older yes from the page no longer counts
 HOLD = 60  # seconds a restart waits for a yes that is not used yet
+MANY = 50  # unread events after which small ones become one
 MAX_DIFF = 4_000_000  # larger than this freezes the page
 QUERY = """{viewer{open:pullRequests(states:OPEN,first:30,orderBy:{field:UPDATED_AT,direction:DESC}){nodes{
 number title url isDraft updatedAt createdAt lastEditedAt timelineItems(itemTypes:READY_FOR_REVIEW_EVENT,last:1){nodes{... on ReadyForReviewEvent{createdAt}}} reviewRequests{totalCount} reviewDecision mergeable mergeStateStatus repository{nameWithOwner}
@@ -112,7 +118,7 @@ def locked(key, by="flncli", act="", folder=None):
     SD.mkdir(parents=True, exist_ok=True)
     path = (folder or SD) / f"{key}.json"
     with system.lock(SD / ".lock"):
-        state = json.loads(path.read_text()) if path.exists() else {"key": key}
+        state = parse(path) if path.exists() else {"key": key}
         before = copy.deepcopy(state)
         was, turn, later, since = state.get("stage"), state.get("turn"), state.get("later"), state.get("since")
         yield state
@@ -135,7 +141,29 @@ def locked(key, by="flncli", act="", folder=None):
 def read(key):
     if not KEY_RE.match(key) or not (SD / f"{key}.json").exists():
         sys.exit(f"No item called {key}. Check with `flncli list`.")
-    return json.loads((SD / f"{key}.json").read_text())
+    return parse(SD / f"{key}.json")
+
+
+def parse(path):
+    """The content of an item file. A damaged one is named, with what helps."""
+    with contextlib.suppress(ValueError):
+        if isinstance(c := json.loads(path.read_text()), dict):
+            return c
+    raise ValueError(f"{path.name} is damaged. Repair it with: flncli board repair {path.stem}")
+
+
+DAMAGED = "damaged"
+
+
+def flaw(path):
+    """Why `load` gives nothing for an item file: DAMAGED, the fields that are wrong, or "" when there is no reason."""
+    try:
+        c = parse(path)
+    except ValueError:
+        return DAMAGED
+    except OSError as e:
+        return "" if isinstance(e, FileNotFoundError) else e.strerror or type(e).__name__
+    return "" if old_practice(c) else "; ".join(wrong(c)) or ("" if "key" in c else "key is missing")
 
 
 def old_practice(c):
@@ -194,6 +222,9 @@ def wrong(c):
 def unfit(c):
     """{field: what is wrong} for fields the page would trip over. `put` refuses them, and an older item is shown without them."""
     texts, out = lambda x: isinstance(x, list) and all(isinstance(i, str) for i in x), {}
+    for k in ("since", "updated"):
+        if not isinstance(c.get(k, ""), str):
+            out[k] = f"{k} must be a time such as 2030-01-31T09:00:00+00:00"
     objects = lambda x, *keys: isinstance(x, list) and all(isinstance(i, dict) and all(isinstance(i.get(k), str) and i[k].strip() for k in keys) for i in x)
     for k in ("how", "notes"):
         if k in c and not texts(c[k]):
@@ -357,17 +388,11 @@ REMINDED = SD / "hunt" / "reminded.json"  # {PR: when the user reminded its revi
 
 
 def reminded():
-    try:
-        return json.loads(REMINDED.read_text())
-    except (OSError, ValueError):
-        return {}
+    return {k: v for k, v in system.stored(REMINDED).items() if isinstance(v, str)}
 
 
 def snoozed():
-    try:
-        return json.loads(LATER.read_text())
-    except (OSError, ValueError):
-        return {}
+    return {k: v for k, v in system.stored(LATER).items() if isinstance(v, str)}
 
 
 def until(word):
@@ -413,6 +438,22 @@ def workdays(since):
 
 def unread(s):
     return [e for e in s.get("inbox", []) if e["seq"] > s.get("seen", 0)]
+
+
+def trimmed(s, most):
+    """The inbox with at most this many events that were read. What nobody has read stays, however long no assistant was there."""
+    new, old = unread(s), [e for e in s.get("inbox", []) if e["seq"] <= s.get("seen", 0)]
+    return old[max(0, len(old) - most):] + new
+
+
+def add_news(s, items, **more):
+    """News for the assistant, at most 20 in one event. With many unread ones the last grows instead, so weeks without an assistant do not fill the inbox. It gets a new number:
+    a chat that prints the old one right now marks only that as read, and gets its rows twice rather than never."""
+    last = next((e for e in unread(s)[MANY:][-1:] if e["type"] == "news" and len(e["items"]) + len(items) <= 20), None)
+    if last:
+        s["inbox"].remove(last)
+        items, more = [*last["items"], *items], {**({"hold_new": last["hold_new"]} if last.get("hold_new") else {}), **more}
+    add_event(s, type="news", items=items, **more)
 
 
 ARCHIVED = {"at": None, "items": [], "quizzes": []}
@@ -497,24 +538,101 @@ def finish(key, why):
 
 def housekeeping():
     """Once a day: a backup, and items finished or skipped more than a week ago go to state/archive."""
+    shorten_log()
     path, keep = SD / "backup" / f"{datetime.date.today()}.zip", 14
     if path.exists():
         return
     path.parent.mkdir(parents=True, exist_ok=True)
     old = (datetime.datetime.now().astimezone() - datetime.timedelta(days=7)).isoformat()
-    for f in SD.glob("*.json"):
-        c = load(f)
-        if c.get("stage") == "done" and c.get("updated", "9") < old:  # `put_away` still hides what was skipped
-            (SD / "archive").mkdir(exist_ok=True)
-            os.replace(f, SD / "archive" / f.name)
-    part = path.with_suffix(".part")
+    ripe = lambda c: c.get("stage") == "done" and c.get("updated", "9") < old
+    for f in [f for f in SD.glob("*.json") if ripe(load(f))]:  # `put_away` still hides what was skipped
+        with system.lock(SD / ".lock"):
+            if ripe(load(f)):  # again: somebody may have opened it meanwhile
+                to_archive(f)
+    for f in [f for d in (SD, SD / "hunt") for f in d.glob(".*.part") if age(f) > 86400]:  # half a file of a save that a power cut ended. The old file is still there
+        f.unlink(missing_ok=True)
+    part, left = path.with_suffix(".part"), []
     with zipfile.ZipFile(part, "w", zipfile.ZIP_DEFLATED, strict_timestamps=False) as z:
         for f in [*SD.glob("*.json"), *(SD / "archive").glob("*.json"), *history.DIR.glob("*.jsonl"), *(SD / "chats").glob("*.jsonl"), *(SD / "memory").rglob("*.*"), *(SD / "archive" / "practice").glob("*.json"), *(f for f in workflows.DIR.rglob("*") if f.is_file() and "__pycache__" not in f.parts), stats.LOG, watch.FILE, config.LEARNED, config.ROOT / config.NAME]:
-            if f.exists():
-                z.write(f, next((f"{n}{f.relative_to(d).as_posix()}" for n, d in (("", config.ROOT), ("state/", config.STATE)) if f.is_relative_to(d)), f.name))
+            if f.parent == SD and f.name not in NO_ITEMS and flaw(f) == DAMAGED and (was := repair.newest(f, fine)[0]):  # its good version must not grow out of the backups
+                z.writestr(repair.name(f), json.dumps(was, ensure_ascii=False, indent=1))
+                continue
+            try:
+                if f.exists():
+                    z.write(f, repair.name(f))
+            except OSError as e:  # one file that cannot be read must not cost the others their backup
+                left.append(f"{f.name}: {e.strerror or type(e).__name__}")
     os.replace(part, path)
     for f in sorted(path.parent.glob("*.zip"))[:-keep]:
         f.unlink()
+    if left:
+        raise OSError("today's backup is without " + "; ".join(left)[:150])
+
+
+def to_archive(f):
+    """Move a finished item. One that is there with the same key is older work, so it keeps its content under a name of its own."""
+    folder = SD / "archive"
+    folder.mkdir(exist_ok=True)
+    if (there := folder / f.name).exists():
+        (folder / "items").mkdir(exist_ok=True)
+        os.replace(there, folder / "items" / f"{f.stem}-{datetime.datetime.now():%Y%m%d%H%M%S}.json")
+    os.replace(f, there)
+
+
+def shorten_log(most=1_000_000, keep=100_000):
+    """The log of the server keeps its end only. It is cut in place, because the server has it open."""
+    with contextlib.suppress(OSError):
+        if LOG.stat().st_size > most:
+            with open(LOG, "rb+") as f:
+                f.seek(-keep, os.SEEK_END)
+                end = f.read().partition(b"\n")[2]
+                f.seek(0)
+                f.truncate()
+                f.write(end)
+
+
+def fine(c):
+    """Can the page show this content of an item file?"""
+    return isinstance(c, dict) and "key" in c and not wrong(c)
+
+
+def bring_back(key):
+    """Put the newest readable version of a damaged item in its place. The damaged file is kept, and an earlier yes to its text counts no more."""
+    path = SD / f"{key}.json"
+    if not KEY_RE.match(key) or not path.exists():
+        raise ValueError(f"no item called {key}")
+    with system.lock(SD / ".lock"):
+        if (bad := flaw(path)) != DAMAGED:
+            raise ValueError(f"nothing to repair, the file can be read. {f'Correct this with `flncli board put {key}`: {bad}' if bad else ''}".strip())
+        c, day = repair.newest(path, fine)
+        if not c:  # newer than the last backup
+            title = next((x["title"] for x in reversed(list(stats._lines(stats.LOG))) if x.get("key") == key and x.get("title")), key)
+            c = {"key": key, "title": title, "stage": "action", "turn": "you", "action": "Its file was damaged, and no backup has it. Its discussion is still here", "since": now()}
+        if isinstance(c.get("send"), dict):
+            c["send"]["id"] = secrets.token_hex(6)
+        kept = repair.away(path)
+        system.save(path, json.dumps(c, ensure_ascii=False, indent=1))
+    history.add(c, [{"at": now(), "by": "flncli", "kind": "status", "why": f"The file was damaged. This is its version of {day}" if day else "The file was damaged, and no backup had it"}])
+    return "\n".join([f"ok  {key} is again as it was on {day}" if day else f"ok  no backup has {key}, so it was made again with its title only", f"The damaged file is kept: {kept}",
+                      f"LOOK  what happened since is in `flncli board history {key}`. Check it at the source, then correct the item with `put`"])
+
+
+SAID = {}  # {error: when it may be written down again}
+
+
+def crashed(e):
+    """Keep where an error happened, for the improve flow. The same one once an hour, because the check would repeat it every minute and the page every few seconds."""
+    tb = e.__traceback__
+    while tb and tb.tb_next:
+        tb = tb.tb_next
+    sign = (type(e), tb and (tb.tb_frame.f_code.co_filename, tb.tb_lineno))
+    if time.monotonic() >= SAID.get(sign, 0):
+        SAID[sign] = time.monotonic() + 3600
+        improve.crash(e)
+
+
+class Replaced(BaseException):
+    """This check hung, another one has begun, so it stops where it is."""
 
 
 class Github:
@@ -527,38 +645,102 @@ class Github:
         self.improved = 0  # when the last look for something to improve was
         self.allowed = {}  # {item: (mark of the text, when)}: what the user allowed to send, on the page
         self.leaving = False  # a restart was asked for
+        self.stopping = False  # this page ends
+        self.thread, self.beat, self.idle = None, 0, False  # the check: its thread, a number that grows with each of its steps, and whether it waits for the next minute
+        self.since, self.parts, self.left, self.looked = {}, {}, [], ""  # since when a source fails, {part of the round: its error}, news that could not be put on the page, and when the last round ended
+        self.rescue, self.rescued = None, 0  # when the check had to be started again, and how often since it last worked
+        self.shown = {}  # what the menu bar shows cannot be made: the error
         self.data, self.error, self.at = {k: [] for k in ("open", "merged", "merged_on", "asked", "issues", "closed")}, None, None
 
     def token_env(self):
         base = {k: v for k, v in os.environ.items() if k not in ("GH_TOKEN", "GITHUB_TOKEN")}
         run = lambda *a, **k: subprocess.run(["gh", *a], capture_output=True, text=True, timeout=30, **k)
-        ok = run("api", config.given("github_probe", "") or "user", "--jq", "length")
+        probe = config.given("github_probe", "")  # a path only the right account can read
+        try:
+            ok = run("api", probe or "user", "--jq", "length")
+        except subprocess.TimeoutExpired:
+            raise RuntimeError("GitHub is not reachable now") from None
         if ok.returncode == 0 and ok.stdout.strip() not in ("", "0"):
             return dict(os.environ)  # the normal login works, also one that comes from GH_TOKEN
+        said_ = " ".join(ok.stderr.split())[:150]
+        if ok.returncode and not re.search(r"HTTP 4\d\d|auth login|Bad credentials|authentication", said_):  # the network, not the login
+            raise RuntimeError(f"GitHub is not reachable now. {said_}".strip())
+        if not probe:  # every account can read `user`, so nothing says which other one is right, and a wrong one would bring the work of somebody else
+            raise RuntimeError(f"the login of gh does not work. Run `gh auth login`. {said_}".strip())
         st = run("auth", "status", env=base)
         for name in dict.fromkeys(re.findall(r"account (\S+)", st.stdout + st.stderr)):
             t = run("auth", "token", "-u", name, env=base)
             env = {**base, "GH_TOKEN": t.stdout.strip()}
-            probe = config.given("github_probe", "")  # a path only the right account can read
-            ok = run("api", probe or "user", "--jq", "length", env=env)
+            ok = run("api", probe, "--jq", "length", env=env)
             if ok.returncode == 0 and ok.stdout.strip() not in ("", "0"):
                 return env
         raise RuntimeError("no gh account can read this project")
 
     def loop(self):
         while True:
+            self.idle = False
             try:
+                self.step()
                 config.reread()
                 loader.refresh()
                 self.round()
                 self.fails.pop("check", None)
                 self.seen.pop("check", None)
-            except Exception as e:  # whatever happens, the next round still runs, and Settings shows it
+                self.rescued = 0
+            except Replaced:
+                return
+            except (Exception, SystemExit) as e:  # whatever happens, the next round still runs, and Settings shows it
                 self.failed("check", e)
+            self.since = {k: self.since.get(k) or now() for k in list(self.fails)}
             self.trouble = ", ".join(sorted(k for k, n in self.fails.items() if n >= 3))
-            self.ready = True
+            self.ready, self.idle = True, True
             self.wake.wait(config.setting("check_seconds"))  # no model is used, so this costs nothing
             self.wake.clear()
+
+    RESCUES = 5  # how often a check that does not work is started again
+
+    def begin(self):
+        """Start the check in a thread of its own. An older one that still hangs ends at its next step."""
+        self.idle, self.thread = False, threading.Thread(target=self.loop, daemon=True)
+        self.thread.start()
+
+    def step(self, name=""):
+        """One more step of the round, so the page can say what is read now, and `guard` sees that it does not hang."""
+        if self.thread and threading.current_thread() is not self.thread:
+            raise Replaced
+        self.beat += 1
+        if name and self.running:
+            self.running = {**self.running, "step": name}
+
+    def part(self, name, do):
+        """One part of the round. When it fails the others still run, and the page names it. Returns what it gave."""
+        self.step()
+        try:
+            out = do()
+        except (Exception, SystemExit) as e:
+            crashed(e)
+            self.parts[name] = {"since": (self.parts.get(name) or {}).get("since") or now(), "error": f"{type(e).__name__}: {e}"[:200]}
+            return None
+        self.parts.pop(name, None)
+        return out
+
+    def guard(self, look=lambda: None, every=5, patience=600):
+        """Start the check, and start it again when it ended or takes no step for ten minutes. It counts its own rounds and not the clock: while the computer sleeps the clock goes on, and nothing hangs."""
+        self.begin()
+        beat, still = None, 0
+        while True:
+            time.sleep(every)
+            try:
+                still, beat = 0 if self.idle or beat != self.beat else still + every, self.beat
+                ended = not self.thread.is_alive()
+                if (ended or still >= patience) and self.rescued <= self.RESCUES:
+                    self.rescue, self.rescued, still = {"at": now(), "step": (self.running or {}).get("step", "")}, self.rescued + 1, 0
+                    stats.log("fail", source="check", error="Ended" if ended else "Hung")
+                    if self.rescued <= self.RESCUES:
+                        self.begin()
+                look()
+            except Exception as e:  # nothing watches this thread
+                crashed(e)
 
     def about(self, c):
         """The PR of someone else that an item is about, such as one the user reviews. The user's own are in `prs`."""
@@ -609,14 +791,18 @@ class Github:
         self.running = {"name": "Checking for new work", "since": now(), "step": ""}
         try:
             self.look()
+            self.looked = now()
         finally:
-            self.running = None
+            if self.thread in (None, threading.current_thread()):  # else another one runs by now
+                self.running = None
 
     def look(self):
         fresh, read, on = [], {}, config.setting("github_on")
+        if (SD / "news.json").exists() and not load(SD / "news.json"):  # flncli's own mailbox. Nobody else can repair it, and without it no news arrives
+            self.part("news", lambda: self.mailbox())
         if on:
+            self.step("GitHub")
             try:
-                self.running["step"] = "GitHub"
                 self.data = self.read()
                 self.error, self.at = None, now()
                 slack.own = {x["url"] for x in self.data["open"]}
@@ -639,31 +825,41 @@ class Github:
             for old in (self.seen, self.fails, self.rows):  # what a source that is gone or off left behind
                 for name in [n for n in old if n not in keep]:
                     old.pop(name, None)
-        except Exception as e:  # a mistake in the user's own script
+        except (Exception, SystemExit) as e:  # a mistake in the user's own script
             self.failed("your sources", e)
         for name, read_source in self.sources.items():
             fresh += self.changed(name, read_source, read)
         if on and not self.error:
             fresh, self.stuck = watch.tries(fresh, self.data["open"])
-        self.tell(fresh)
-        for name, rows in read.items():  # saved last, so a crash repeats news instead of losing it
-            watch.remember(name, rows)
-        self.settle()
-        self.calendar()
-        loader.each("tick", datetime.datetime.now())
-        housekeeping()
-        try:
-            tidy.run()
-        except Exception as e:  # stale data staying a little longer must not stop the round
-            improve.crash(e)
-        self.improve()
-        try:
+        self.left = fresh  # until they are on the page
+        self.part("news", lambda: self.tell(fresh))
+        row, left = lambda x: (x["kind"], x["ref"], x["url"]), {(x["kind"], x["ref"], x["url"]) for x in self.left}
+
+        def remember():
+            for name, rows in read.items():
+                watch.remember(name, {k: x for k, x in rows.items() if row(x) not in left})
+        self.part("remembering news", remember)  # saved last, so a crash repeats news instead of losing it. So does a row that failed
+        self.part("finished work", self.settle)
+        self.part("routines", self.calendar)
+        self.part("tools", lambda: loader.each("tick", datetime.datetime.now()))
+        self.part("the backup", housekeeping)
+        self.part("tidying", clean)
+        self.part("improving", self.improve)
+
+        def recaps():
             snap = snapshot(self)
             recap.auto(snap["items"] + [{**p, "key": "ask:" + p["ref"]} for p in snap["asked"]], self.env)
-        except Exception as e:
-            improve.crash(e)
-        taken = hidden(map(load, SD.glob("*.json")))
-        system.save(watch.ROWS, json.dumps({"at": now(), "rows": self.rows, "asked": [x for x in self.data["asked"] if not {x["url"], x["ref"]} & taken], "open": self.data["open"]}, ensure_ascii=False))
+
+        def keep():
+            taken = hidden(map(load, SD.glob("*.json")))
+            system.save(watch.ROWS, json.dumps({"at": now(), "rows": self.rows, "asked": [x for x in self.data["asked"] if not {x["url"], x["ref"]} & taken], "open": self.data["open"]}, ensure_ascii=False))
+        self.part("recaps", recaps)
+        self.part("the list of news", keep)
+
+    def mailbox(self):
+        with system.lock(SD / ".lock"):
+            if not load(SD / "news.json"):  # again: a command may have written it meanwhile
+                repair.own(SD / "news.json")
 
     def improve(self):
         """A chat that stays open for days gets the request which `flncli` gives a new one. It wakes nobody: `wait` prints it with the next real event."""
@@ -685,7 +881,9 @@ class Github:
         def work():
             try:
                 box["rows"] = read_source()
-            except Exception as e:
+            except SystemExit as e:  # `sys.exit` in the user's own script
+                box["error"] = RuntimeError(f"it stopped with: {e}")
+            except BaseException as e:
                 box["error"] = e
         t = threading.Thread(target=work, daemon=True)
         t.start()
@@ -698,9 +896,8 @@ class Github:
         return box["rows"]
 
     def changed(self, source, read_source, read):
+        self.step("GitHub" if source == "github" else source)
         try:
-            if self.running:
-                self.running["step"] = "GitHub" if source == "github" else source
             now_ = self.limited(source, read_source, getattr(read_source, "seconds", 120))
             if now_ is None:  # not looked, so an earlier failure still stands
                 return []
@@ -714,7 +911,7 @@ class Github:
             new = watch.changes(source, now_)
             read[source] = now_
             return new
-        except Exception as e:
+        except (Exception, SystemExit) as e:
             self.failed(source, e)
             return []
 
@@ -736,19 +933,38 @@ class Github:
                     s.update(title=x["title"], url=x["url"], **files(x), **{k: x[k] for k in ("by", "why") if x.get(k)}, **{"from": x["from"], "stage": "candidate", "turn": "you", "action": start_of(x["title"]), **({"mine": True} if x["kind"] == "issue" else {})})
 
     def tell(self, new):
-        """Pass only news to `wait`, one batch per check, so the agent is woken once. What the user skipped is no news."""
+        """Pass only news to `wait`, one batch per check, so the agent is woken once. What the user skipped is no news.
+        A row that fails stops no other one. It stays in `left`, so it comes again in the next round."""
+        self.left, failed, errors = new, [], []
+
+        def each(do, rows):
+            """The rows for which this gives True."""
+            out = []
+            for x in rows:
+                try:
+                    if do(x):
+                        out.append(x)
+                except TimeoutError:  # nobody gets the lock now, so the others would only wait too
+                    raise
+                except Exception as e:
+                    crashed(e)
+                    errors.append(f"{x['ref']}: {e if isinstance(e, ValueError) else f'{type(e).__name__}: {e}'}")
+                    if x["kind"] in ("issue", "ask", "choice", "fyi"):
+                        failed.append(x)
+                    else:  # it needs no item, so the assistant gets it now
+                        out.append(x)
+            return out
         gone = skipped()
-        for x in new:
-            x["key"] = key_for(x)
+        new = each(lambda x: x.update(key=key_for(x)) or True, new)
         items = [c for c in map(load, SD.glob("*.json")) if c.get("key")]
-        new = [x for x in new if not unwanted(x, gone) and not answered(x, items)]
+        new = each(lambda x: not unwanted(x, gone) and not answered(x, items), new)
         waits = [i for e in load(SD / "news.json").get("inbox", []) if e["seq"] > load(SD / "news.json").get("seen", 0) for i in e.get("items", [])]
         waiting = sum(i.get("stage") in ("code", "test", "review") and i.get("turn") == "you" for i in map(load, SD.glob("*.json")))
         hold = f"{waiting} things already wait for the user's review" if 0 < config.setting("review_limit") <= waiting else ""
-        for x in [x for x in new if x["kind"] == "fyi"]:
-            self.inform(x)
+        each(self.inform, [x for x in new if x["kind"] == "fyi"])
         new = [x for x in new if x["kind"] != "fyi"]
-        for x in new:  # on the page first, so it shows even with no chat open
+
+        def place(x):  # on the page first, so it shows even with no chat open
             own = same.find(x, [c for c in map(load, SD.glob("*.json")) if c.get("key")])
             old = x["key"]
             key = x["key"] = own["key"] if own and own.get("stage") != "done" else old
@@ -771,13 +987,17 @@ class Github:
                         {"from": x["from"], "stage": "candidate", "turn": "you", "action": start_of(x["title"]), "mine": True, "why": f"New work, on hold: {waiting} things wait for your review"} if hold else
                         {"from": x["from"], "stage": "code", "turn": "claude",
                          "action": "New work for you. Your assistant starts it when flncli is open"}))
+            return True
+        new = each(place, new)
         new = [x for x in new if x not in waits and x["kind"] != "choice"]  # after a crash the same news comes twice. A choice wakes nobody
         for part in [new[i:i + 20] for i in range(0, len(new), 20)]:
             with locked("news") as s:
                 s["kind"] = "news"
-                add_event(s, type="news", items=part,
-                          **({"hold_new": hold} if hold else {}))
-                s["inbox"] = [e for e in s["inbox"] if e["seq"] > s.get("seen", 0) or e["seq"] >= s.get("open_from", 9e9)][-200:]
+                add_news(s, part, **({"hold_new": hold} if hold else {}))
+                s["inbox"] = [e for e in trimmed(s, 200) if e["seq"] > s.get("seen", 0) or e["seq"] >= s.get("open_from", 9e9)]
+        self.left = failed
+        if errors:
+            raise ValueError("; ".join(errors))
 
     def inform(self, x):
         """Something worth knowing is an item of "News". It asks for nothing, so nobody is woken. What the user has seen comes back only when it says something else."""
@@ -982,6 +1202,12 @@ MENU = ["Nothing is waiting for you", "Your turn", "Urgent", "more", "Assistant 
         "Hide this icon", "flncli cannot read everything", "new things need you", "waiting for you"]  # the fixed texts of menubar.swift and tray.ps1
 
 
+def clean():
+    tidy.run()
+    if tidy.WRONG:
+        raise RuntimeError("; ".join(f"{k}: {v}" for k, v in tidy.WRONG.items()))
+
+
 def menu_loop(port, gh, links):
     """Write what the menu bar shows, only when it changed. Its link is new every minute, and at once when it was used."""
     path, last, code, at = SD / ".menu-state", None, "", 0
@@ -999,19 +1225,21 @@ def menu_loop(port, gh, links):
             you += [{"key": f"ask:{p['ref']}", "title": tr("Review PR"), "icon": "eye", "sub": p["ref"].split("/")[-1].replace("#", " #"), "urgent": False, "what": tr(f"Review a PR by {p['author']}"), "name": p["title"], "due": ""} for p in snap["asked"] if not p["later"]]
             if snap["chat"]["turn"] == "you":
                 you.append({"key": CHAT, "title": tr("Your assistant answered"), "icon": "bubble.left", "sub": "", "urgent": False, "what": tr("Read the answer of your assistant"), "name": "", "due": ""})
-            text = json.dumps({"url": f"http://127.0.0.1:{port}/?k={code}", "words": {k: tr(k) for k in MENU}, "trouble": tr(f"Not read: {gh.trouble}") if gh.trouble else "", "quiet": quiet(), "you": you, "working": [row(i) for i in live if i["group"] == "claude"],
+            text = json.dumps({"url": f"http://127.0.0.1:{port}/?k={code}", "words": {k: tr(k) for k in MENU}, "trouble": tr(f"Not read: {gh.trouble}") if gh.trouble else tr(snap["health"][0]["what"]) if snap["health"] else "", "quiet": quiet(), "you": you, "working": [row(i) for i in live if i["group"] == "claude"],
                                "notify": config.setting("notify"), "candidates": sum(i["group"] == "candidate" for i in snap["items"]), "news": [" ".join(x for x in (i["title"], i.get("url")) if x) for i in snap["items"] if i["group"] == "fyi"], "listening": snap["listening"]}, ensure_ascii=False)
             if text != last and gh.ready:  # before the first GitHub read, everything would look new
                 system.save(path, text)
                 last = text
-        except Exception:
-            pass  # a half-written item; the next round fixes it
+            gh.shown = {}
+        except (Exception, SystemExit) as e:  # the next round may do better
+            crashed(e)
+            gh.shown = {"since": gh.shown.get("since") or now(), "error": f"{type(e).__name__}: {e}"[:200]}
         time.sleep(3)
 
 
 def learned():
     try:
-        return config.LEARNED.read_text()
+        return config.LEARNED.read_text(errors="replace")
     except OSError:
         return ""
 
@@ -1225,10 +1453,17 @@ def propose(program):
 
 
 def age(path):
+    """Seconds since a file changed. One from the future counts as old as it is far away: the clock was wrong when it was written."""
     try:
-        return time.time() - path.stat().st_mtime
+        return abs(time.time() - path.stat().st_mtime)
     except OSError:
         return float("inf")
+
+
+def working():
+    """The assistant took something, and its chat is still open. A chat that flncli did not start can only be judged by the time."""
+    chat = next((e["chat"] for e in progress.took(BUSY) if type(e.get("chat")) is int), None)
+    return age(BUSY) < 45 * 60 and (chat is None or system.alive(chat))
 
 
 def daily(items, gh):
@@ -1268,15 +1503,33 @@ def daily(items, gh):
     return "\n\n".join(filter(None, [block(conf.get("done", "Done"), before), block(conf.get("today", "Today"), now_), block(conf.get("waiting", "Waiting for others"), wait_)]))
 
 
-def snapshot(gh):
-    prs, items, broken = {p["ref"]: p for p in gh.data["open"]}, [], []
+def snapshot(gh, leave=None):
+    """Everything the page shows. An item that it cannot show is left out and named, so one odd field never takes the whole page down."""
+    at, leave = [""], leave or {}
+    try:
+        return _snapshot(gh, at, leave)
+    except Exception as e:
+        if not at[0] or at[0] in leave:
+            raise
+        crashed(e)
+        return snapshot(gh, {**leave, at[0]: f"{type(e).__name__}: {e}"[:200]})
+
+
+def _snapshot(gh, at, leave):
+    prs, items, broken, bad = {p["ref"]: p for p in gh.data["open"]}, [], [], []
     linked = {r for c in put_away() for r in (same.ref_of(c.get("url")), *([c["pr"]] if isinstance(c.get("pr"), str) else c.get("pr") or []))}
-    listening, busy = age(LISTEN) < 10, age(BUSY) < 45 * 60
+    listening, busy = age(LISTEN) < 10, working()
     quizzes, talk, team = loader.has("challenge"), loader.has("chat"), helpers.look()
     for path in sorted(SD.glob("*.json")):
         c = load(path)
-        if not c and path.name not in NO_ITEMS and path.exists() and time.time() - path.stat().st_mtime > 5:
-            broken.append({"key": path.stem, "title": f"This item cannot be read: {path.name}", "stage": "action", "turn": "you", "action": "Ask your assistant to repair it", "auto": True, "broken": True})
+        at[0] = c.get("key", "")
+        if lost := leave.get(at[0]):
+            c = {}
+        if not c and path.name not in NO_ITEMS and (why := lost or flaw(path)):
+            if why == DAMAGED:
+                bad.append(health.row(path))
+            broken.append({"key": path.stem, "title": f"This item cannot be read: {path.name}", "stage": "action", "turn": "you", "auto": True, "broken": True,
+                           **({"action": f"Ask your assistant to run: flncli board repair {path.stem}", "why": "The file is damaged. Its newest version in the backups can take its place"} if why == DAMAGED else {"action": "Ask your assistant to correct it", "why": why})})
         if not c or c.get("kind") == "news":
             continue
         refs = c.get("pr") or []
@@ -1307,17 +1560,20 @@ def snapshot(gh):
                 c["turn"], c["action"] = p["turn"], p["action"]
                 c["why"] = c.get("why") or p.get("why", "")
         items.append(c)
+    at[0] = ""
     items += broken
     taken, asks = hidden(items), {p["url"] for p in gh.data["asked"]}
     items += [{"key": p["ref"], "title": p["title"], "url": p["url"], "stage": "ready", "turn": p["turn"],
-               "action": p["action"], "why": p.get("why", ""), "prs": [p], "auto": True, "since": p["since"] if p["action"] == "Waiting for review" else p["at"], "recap": recap.get(p["ref"])} for r, p in prs.items() if r not in linked]
+               "action": p["action"], "why": p.get("why", ""), "prs": [p], "auto": True, "since": p["since"] if p["action"] == "Waiting for review" else p["at"], "recap": recap.get(p["ref"])} for r, p in prs.items() if r not in linked and r not in leave]
     away, today, days = snoozed(), datetime.date.today().isoformat(), config.setting("nudge_days")
     asked = [{**p, "recap": recap.get(f"ask:{p['ref']}"), "later": away.get(f"ask:{p['ref']}", "")} for p in gh.data["asked"] if not {p["url"], p["ref"]} & taken]
     for c in items + asked:
+        at[0] = c.get("key", "")
         c["can_recap"] = recap.readable(c.get("url", ""))
     asked_at = reminded()
     silent, template = config.setting("review_days"), config.CFG.get("reminder", "Could you review this when you have time? {title} {url}")
     for c in items:
+        at[0] = c["key"]
         c["review_asked"] = c.get("url") in asks and not c.get("prs")
         for p in [p for p in c.get("prs") or [] if p["ref"] in gh.stuck]:
             c.update(turn="you", action="Three fixes failed. Look at the cause together with your assistant", why="Your assistant tried three times and the same check still fails, so it stopped")
@@ -1340,15 +1596,18 @@ def snapshot(gh):
     for c in items + asked:
         if c["later"] and c["later"] <= now():
             c["later"] = ""
+    at[0] = ""
     names = {k: f.get("steps") for k, f in config.flows().items()}
     worth.limit(items)
     for c in items:
+        at[0] = c["key"]
         c["lead"] = worth.state(c) if c.get("stage") == "candidate" else ""
         c["group"], c["waits"], c["about"] = groups.group(c), groups.waits(c), gh.about(c)
         c["label"], c["tally"] = stages.label(c), stages.tally(c)
         c["step_list"] = runner.steps(c) if c.get("run") else stages.steps(c, names.get(c.get("kind") or "work"))
         if c.get("run") and c["group"] != "done":
             c["run"] = {**c["run"], "now": runner.now_step(c)}
+    at[0] = ""
     items.sort(key=lambda c: (not c.get("urgent"), bool(c.get("low")), str(c.get("due") or "9"), str(c.get("since") or "9")))
     chat = next((c for c in items if c["key"] == CHAT), {})
     items = [c for c in items if c["key"] != CHAT or not talk and (c.get("send") or c.get("question"))]  # what waits for the user's yes never disappears
@@ -1361,7 +1620,7 @@ def snapshot(gh):
             "agents": agents.installed(), "checks": {**{k: {} for k in gh.sources}, **gh.seen, **({"github": {"at": gh.at, "error": gh.error} if gh.error or gh.at else {}} if config.setting("github_on") else {})},
             "modules": loader.listing(), "checklists": config.given("checklists", {}), "coming": routine.coming(), "project": str(config.ROOT), "learned": learned(), "lang": phrases(), "interface": config.setting("interface"), "interfaces": config.interfaces(), "locale": config.setting("interface"), "uses": list(stats.USES) if config.setting("usage_on") else [],
             "quizzes": [{**{k: v for k, v in c.items() if k != "challenge"}, "group": "done", "archived": True, "tally": stages.tally(c), "recap": recap.get(c["key"])} for c in put_away() is not None and quizzes and ARCHIVED["quizzes"] or []],
-            "workflows": runner.listing(gh.rows), "routines": [{"at": x.get("at", ""), "title": x.get("title", "")} for x in config.CFG.get("routines", []) if isinstance(x, dict)], "asked": asked, "github_at": gh.at, "github_error": gh.error}
+            "workflows": runner.listing(gh.rows), "routines": [{"at": x.get("at", ""), "title": x.get("title", "")} for x in config.CFG.get("routines", []) if isinstance(x, dict)], "asked": asked, "github_at": gh.at, "github_error": gh.error, "health": health.now(gh, bad)}
 
 
 def handler(port, links, gh, owner):
@@ -1406,7 +1665,18 @@ def handler(port, links, gh, owner):
             return self.allowed() and self.from_here()
 
         def do_GET(self):
+            """Always an answer: without one the browser can only say that flncli is not running."""
+            try:
+                return self.get()
+            except ConnectionError:  # the tab was closed
+                raise
+            except (Exception, SystemExit) as e:
+                crashed(e)
+                self.send(500, json.dumps({"error": f"{type(e).__name__}: {e}"[:300]}))
+
+        def get(self):
             if self.path in (f"/ping?{owner}", f"/stop?{owner}") and self.allowed(False):
+                gh.stopping = gh.stopping or self.path.startswith("/stop")
                 self.send(200, f"flncli {stamp}", "text/plain")
                 if self.path.startswith("/stop"):
                     threading.Thread(target=self.server.shutdown).start()
@@ -1451,6 +1721,8 @@ def handler(port, links, gh, owner):
                     return self.send(200, json.dumps(workflows.describe(id_, text=True) if what == "workflow" else runner.view(id_) if KEY_RE.match(id_) else {}, ensure_ascii=False))
                 except (ValueError, OSError) as e:
                     return self.send(400, json.dumps({"error": str(e)[:300]}))
+            if self.path == f"/health?{owner}" and self.allowed(False):  # for `flncli check`
+                return self.send(200, json.dumps(health.now(gh), ensure_ascii=False))
             if self.path == "/data" and self.allowed():
                 snap = snapshot(gh)
                 for c in snap["items"]:
@@ -1546,7 +1818,7 @@ def handler(port, links, gh, owner):
                         end = time.time() + HOLD
                         while gh.held() and time.time() < end:
                             time.sleep(0.5)
-                        with open(SD / ".board.log", "a") as log:
+                        with open(LOG, "a") as log:
                             system.background([*system.PYTHON, str(HERE), "restart", "--now", "--port", str(port)], log)
                         gh.leaving = False
                     if not again:
@@ -1554,6 +1826,7 @@ def handler(port, links, gh, owner):
                     return None
                 if b.get("type") == "stop":
                     system.launcher(config.ROOT)  # so there is something to double-click to start it again
+                    gh.stopping = True
                     self.send(200, json.dumps({"start": str(system.launcher(config.ROOT))}))
                     system.icon(SD, stop=True)
                     threading.Thread(target=self.server.shutdown).start()
@@ -1757,6 +2030,9 @@ def handler(port, links, gh, owner):
                 self.send(200, "{}")
             except (ValueError, KeyError, TypeError, OSError, StopIteration, RecursionError) as e:
                 self.send(400, json.dumps({"error": str(e)}))
+            except (Exception, SystemExit) as e:  # an answer, so the page does not say that flncli is not running
+                crashed(e)
+                self.send(500, json.dumps({"error": f"{type(e).__name__}: {e}"[:300]}))
 
     return H
 
@@ -1871,9 +2147,82 @@ def running(stop=False):
         return None
 
 
+def well():
+    """What is not healthy now: what the running page knows, or without a page only what the files show."""
+    try:
+        port, key = PIDFILE.read_text().split()
+        direct = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        with direct.open(f"http://127.0.0.1:{port}/health?{key}", timeout=10) as r:
+            return json.loads(r.read())
+    except (OSError, ValueError, http.client.HTTPException):
+        return health.now(None)
+
+
 def free(p):
+    """Nobody answers there, and nobody holds it without answering."""
     with socket.socket() as s:
-        return bool(s.connect_ex(("127.0.0.1", p)))
+        s.settimeout(1)  # one that is held without an answer lets the caller wait for long
+        if not s.connect_ex(("127.0.0.1", p)):
+            return False
+    with socket.socket() as s:
+        if Server.allow_reuse_address:  # like the page itself, or a port that was just closed would look taken
+            s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        try:
+            s.bind(("127.0.0.1", p))
+        except OSError:
+            return False
+    return True
+
+
+def serve(port):
+    """The page server, until somebody stops it. One for each flncli folder: a second one would do every check twice, and nobody could stop the first."""
+    mine = given_text(PIDFILE)
+    if len(mine.split()) != 2:
+        sys.exit("Start the page with `flncli web`")
+    try:
+        with system.lock(SD / ".serve.lock", 8):  # the one before may need a moment to end what it started
+            if given_text(PIDFILE) != mine:  # it was there all the time and only slow, so this one is not needed, also not after somebody stopped it
+                return
+            PROCESS.write_text(str(os.getpid()))
+            _serve(port, mine)
+    except TimeoutError:
+        sys.exit(f"Another page server of this folder runs{f' (process {n})' if (n := given_text(PROCESS)) else ''} and does not answer. End it, then start flncli again")
+
+
+def given_text(path):
+    try:
+        return path.read_text().strip()
+    except (OSError, ValueError):
+        return ""
+
+
+def _serve(port, mine):
+    owner, gh, links, icon_ = mine.split()[1], Github(), Links(), [None]
+    gh.runner = runner.Runner(gh, locked, load, add_event)
+    (SD / ".page-key").unlink(missing_ok=True)  # up to 1.0.0. Every server on this computer could get it
+    (SD / ".menu-state").unlink(missing_ok=True)  # from the last run, so it may be wrong now
+
+    def look():
+        """What else must be there while the page runs: the threads of the icon and of the workflows, and the file by which commands find this page."""
+        if not gh.runner.thread or not gh.runner.thread.is_alive():
+            gh.runner.thread = threading.Thread(target=gh.runner.loop, daemon=True)
+            gh.runner.thread.start()
+        if not icon_[0] or not icon_[0].is_alive():
+            icon_[0] = threading.Thread(target=menu_loop, args=(port, gh, links), daemon=True)
+            icon_[0].start()
+        if not gh.stopping and given_text(PIDFILE) != mine:  # damaged, or written by a second start while this page was too slow to answer
+            system.save(PIDFILE, mine)
+    look()
+    services.begin()
+    yes_lost()
+    with Server(("127.0.0.1", port), handler(port, links, gh, owner)) as server:
+        threading.Thread(target=gh.guard, args=(look,), daemon=True).start()
+        try:
+            server.serve_forever()
+        finally:
+            gh.stopping = True
+            gh.runner.restart()
+            services.end()
 
 
 def start(port):
@@ -1898,19 +2247,25 @@ def start(port):
         key = secrets.token_hex(16)
         PIDFILE.touch(0o600)
         PIDFILE.write_text(f"{p} {key}")
-        with open(SD / ".board.log", "a") as log:
+        shorten_log()
+        with open(LOG, "a") as log:
             system.background([*system.PYTHON, str(HERE), "serve", "--port", str(p)], log)  # it reads the key from the file: everybody can see the arguments of a program
         for _ in range(100):
-            if running():
-                return p
+            if r := running():  # another port when the page was there all the time, and only too slow to answer
+                return r[0]
             time.sleep(0.1)
-    last = (SD / ".board.log").read_text(errors="replace").strip().splitlines()[-1:]
-    sys.exit("\n".join([f"Could not start. See {SD / '.board.log'}", *last]))
+    last = LOG.read_text(errors="replace").strip().splitlines()[-1:]
+    sys.exit("\n".join([f"Could not start. See {LOG}", *last]))
 
 
 class Server(http.server.ThreadingHTTPServer):
     allow_reuse_address = not system.WINDOWS  # there it would let a second program share the port
     daemon_threads = True
+
+    def handle_error(self, request, client_address):
+        """A tab that was closed in the middle of an answer is no error of flncli."""
+        if not isinstance(sys.exc_info()[1], (ConnectionError, TimeoutError)):
+            super().handle_error(request, client_address)
 
 
 def given():
@@ -1987,7 +2342,7 @@ def taken(events):
             s["seen"] = max([s.get("seen", 0), *(e["seq"] for e in events if e.get("key") == key)])
             if any(e.get("key") == key and e["type"] in ("unanswered", "unfinished") for e in events):
                 s["told"] = s["seen"]
-            s["inbox"] = s.get("inbox", [])[-50:] if not unread(s) else s["inbox"][-250:]
+            s["inbox"] = trimmed(s, 50 if not unread(s) else 250)
 
 
 def today():
@@ -2076,7 +2431,7 @@ def news():
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("cmd", choices=["start", "stop", "restart", "serve", "put", "wait", "show", "list", "news", "sent", "learn", "today", "resume", "pre", "text", "explain", "allowed", "tokens", "usage", "said", "reply", "history", "offers", "workflow"])
+    ap.add_argument("cmd", choices=["start", "stop", "restart", "serve", "put", "wait", "show", "list", "news", "sent", "learn", "today", "resume", "pre", "text", "explain", "allowed", "tokens", "usage", "said", "reply", "history", "offers", "repair", "workflow"])
     ap.add_argument("--file", help="read the input from this file instead of standard input")
     ap.add_argument("args", nargs="*")
     ap.add_argument("--all", action="store_true", help="show: also what was read, marked and explained before")
@@ -2084,7 +2439,7 @@ def main():
     ap.add_argument("--port", type=int, default=8770)
     ap.add_argument("--now", action="store_true", help="restart: also when a yes of the user is not used yet. That yes is lost")
     a = ap.parse_args()
-    need = {"put": 1, "show": 1, "sent": 2, "learn": 1, "pre": 1, "text": 1, "explain": 1, "allowed": 1, "said": 2, "reply": 1, "history": 1}.get(a.cmd, 0)
+    need = {"put": 1, "show": 1, "sent": 2, "learn": 1, "pre": 1, "text": 1, "explain": 1, "allowed": 1, "said": 2, "reply": 1, "history": 1, "repair": 1}.get(a.cmd, 0)
     if len(a.args) != need and a.cmd != "workflow" and not (a.cmd == "said" and len(a.args) == 3 or a.cmd == "wait" and len(a.args) == 1):
         ap.error(f"{a.cmd} takes {need} arguments")
     talk = ""
@@ -2110,27 +2465,16 @@ def main():
                 time.sleep(1)
             if open_:
                 sys.exit(f"Not restarted. The user allowed something that is not sent yet ({', '.join(open_)}), and a restart ends that yes. Send it first, or let the user take it back. `flncli board restart --now` restarts anyway, and the page asks the user again")
-            running(stop=True)
+            port = (running(stop=True) or (a.port,))[0]  # the same address, or the browser would need a new link
             for _ in range(50):
-                if free(a.port):
+                if free(port):
                     break
                 time.sleep(0.1)
-            print(address(start(a.port)))
+            print(address(start(port)))
         elif a.cmd == "serve":
-            owner, gh, links = PIDFILE.read_text().split()[1], Github(), Links()
-            (SD / ".page-key").unlink(missing_ok=True)  # up to 1.0.0. Every server on this computer could get it
-            (SD / ".menu-state").unlink(missing_ok=True)  # from the last run, so it may be wrong now
-            gh.runner = runner.Runner(gh, locked, load, add_event)
-            threading.Thread(target=gh.loop, daemon=True).start()
-            threading.Thread(target=gh.runner.loop, daemon=True).start()
-            threading.Thread(target=menu_loop, args=(a.port, gh, links), daemon=True).start()
-            services.begin()
-            yes_lost()
-            try:
-                Server(("127.0.0.1", a.port), handler(a.port, links, gh, owner)).serve_forever()
-            finally:
-                gh.runner.restart()
-                services.end()
+            serve(a.port)
+        elif a.cmd == "repair":
+            print(bring_back(a.args[0]))
         elif a.cmd == "workflow":
             print(flow_command(a.args, given))
         elif a.cmd == "put":
@@ -2166,6 +2510,8 @@ def main():
                 raise ValueError(f'nothing saved. The user skipped this as {twin["key"]}, so it stays away. Only when the user asks for it again, put it there with "skipped": null')
             if twin and twin.get("dropped") and patch.get("stage") == "candidate":
                 raise ValueError(f'nothing saved. This was found not worth doing as {twin["key"]}: {(twin.get("worth") or {}).get("why", "")} Only when something new says otherwise, put it on that key again, with "stage": "candidate" and a new worth')
+            soon = merge(load(here), patch)
+            diffs = explain.patches(soon) if soon.get("stage") == "code" and soon.get("turn") == "you" else {}  # before the lock: git can be slow, and every click would wait
             with locked(a.args[0], "agent") as s:
                 if s.get("stage") == "done" and s.get("action") == "Skipped":
                     s["skipped"] = True  # from before 1.0.1, which had no field for it
@@ -2217,7 +2563,7 @@ def main():
                     raise ValueError("nothing saved. " + "; ".join(bad))
                 if merged.get("stage") == "done":
                     merged["turn"] = "done"
-                if merged.get("stage") == "code" and merged.get("turn") == "you" and {"stage", "turn", "repos", "review"} & set(patch) and (bare := explain.unsaid(merged)):
+                if merged.get("stage") == "code" and merged.get("turn") == "you" and {"stage", "turn", "repos", "review"} & set(patch) and (bare := explain.unsaid(merged, diffs)):
                     raise ValueError("nothing saved. The user reads the code with your explanation beside each change. Not explained yet: " + "; ".join(bare)[:1500] + ". Keep turn claude, run `flncli board explain`, then hand it over")
                 s.clear()
                 s.update(merged)
@@ -2257,7 +2603,8 @@ def main():
             print("[" + ",\n".join(json.dumps(e, ensure_ascii=False) for e in new) + "]", flush=True)
             taken(new)
             if any("key" in e for e in new):
-                BUSY.write_text(json.dumps([{k: e[k] for k in ("key", "type", "at", "mode") if k in e} for e in new if "key" in e]))
+                chat = os.environ.get(system.CHAT, "")
+                BUSY.write_text(json.dumps([{k: e[k] for k in ("key", "type", "at", "mode") if k in e} for e in new if "key" in e] + ([{"chat": int(chat)}] if chat.isdecimal() else [])))
         elif a.cmd == "resume":
             today()
             resume()
@@ -2342,11 +2689,11 @@ def main():
             for p in sorted(SD.glob("*.json")):
                 c = load(p)
                 if not c and p.name not in NO_ITEMS:
-                    print(f"{p.stem} | cannot be read: {p}")
+                    print(f"{p.stem} | cannot be read: {p}{f'. Repair it with: flncli board repair {p.stem}' if (why := flaw(p)) == DAMAGED else f'. {why}'}")
                 if not c or c.get("kind") == "news":
                     continue
                 print(f"{c['key']} | {'skipped' if c.get('skipped') else 'not worth doing' if c.get('dropped') else c.get('stage')} | {c.get('turn')} | {c.get('action')} | {c.get('title')}")
-    except ValueError as e:
+    except (ValueError, TimeoutError) as e:
         sys.exit(f"Error: {e}")
 
 
