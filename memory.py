@@ -298,7 +298,7 @@ def learned(text):
         config.LEARNED.touch()
         path, change = config.LEARNED.resolve(), _new_change()
         before = _text(path)
-        system.save(config.LEARNED, text)
+        system.save(config.LEARNED, text.encode())
         if before is not None and before != text:
             _keep(change, "before", before)
             _log(change, "edit", next((e["id"] for e in entries() if e["path"] == path), "learned"), path, before, text, "What your assistant should always remember", "", by="you", page=True)
