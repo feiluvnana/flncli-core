@@ -51,6 +51,11 @@ class Recap(unittest.TestCase):
     def item(self, **more):
         return {"key": f"{self.id()}-{len(more)}", "title": "Check", "url": SLACK, "from": "Slack", "by": "Alex · #app", "stage": "action", "turn": "you", **more}
 
+    def test_a_title_keeps_its_closing_bracket(self):
+        for said, title in (("TITLE: Review #8 (old address)", "Review #8 (old address)"), ("**TITLE: Review #8 (old).**", "Review #8 (old)")):
+            self.model.return_value = ANSWER.replace(ANSWER.split("\n")[0], said)
+            self.assertEqual(recap._recap({"key": "T-1", "why": "Look"}, "Vietnamese", None, {}, str(config.STATE))["title"], title)
+
     def test_slack_thread_gives_recap_and_title_once(self):
         x = self.item()
         got = recap.batch([x])[x["key"]]

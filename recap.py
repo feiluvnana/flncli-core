@@ -210,7 +210,7 @@ def _recap(item, lang, env, threads, cwd, why="recap"):
                                      *parts, f"One linked page could not be read: {failed}" if failed else "") if x)
     out = agents.text(agents.pick(), prompt, ASK["recap"].format(lang=lang) + DATA, why, cwd)
     head, _, rest = out.partition("\n")
-    m = re.match(r"\W*TITLE\s*:\s*(.+?)\W*$", head)
+    m = re.match(r"\W*TITLE\s*:\s*(.+?)[\s*_.\"'`]*$", head)
     return {"recap": rest.strip(), "title": m[1][:90]} if m and rest.strip() else {"recap": out, "title": ""}
 
 

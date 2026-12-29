@@ -302,6 +302,8 @@ const nothing=t=>{if(t.closest("a"))return used("link");if(t.closest("summary,in
 document.addEventListener("input",e=>{const k=e.target.dataset?.d,on=k&&spotOf(k,e.target);if(on)typed.set(k,{on,key:itemKey()})});
 document.addEventListener("change",e=>{const d=e.target.dataset||{};acted=d.set||d.mset?"set":d.period!=null?"period":d.v?"v":e.target.id==="laterday"?"later":acted},true);
 document.addEventListener("visibilitychange",()=>{endLook();look()});setInterval(sendRows,20000);
+// an address of the page typed by hand, or the back button
+addEventListener("hashchange",()=>{const to=decodeURIComponent(location.hash.slice(1));if(D&&to&&to!==sel)show(to)});
 addEventListener("pagehide",()=>{endLook();leave();if(useRows.length)try{localStorage.setItem("uses",JSON.stringify([...jget("uses",[]),...useRows].slice(-300)))}catch(e){}useRows=[]});
 let toastEnd=0;const say=(t,bad)=>{if(bad)note("error",{on:acted||undefined,how:/^Not saved/.test(t)?"save":t===CHANGED?"changed":/^Write /.test(t)?"empty":t.includes("copying")?"copy":"other"});const b=$("toast");b.textContent=t;b.className=bad?"bad":"";b.style.display="block";localise(b);clearTimeout(toastEnd);toastEnd=setTimeout(()=>b.style.display="none",bad?8000:4000)};
 // A flow in flncli.json gets a tab by itself. For a special page, add one entry here. home: what opens first, list: the left side, count: the number on the tab
@@ -452,7 +454,7 @@ const itemRow=(i,g=group(i))=>row1(i.key,g,g==="claude"&&live(i.running)?SPIN:ic
 const list=(flow="")=>{const q=$("find").value;let h=flow?"":navRow(`data-k="today"`,"eye","Today",sel==="today");for(const [g,name] of GROUPS){const xs=D.items.filter(i=>group(i)===g&&(flow?i.kind===flow:!i.kind)&&hit(i.key,i.title,nameOf(i),i.action)).sort((a,b)=>g==="fyi"?newer(a,b):(b.urgent?1:0)-(a.urgent?1:0)||(a.auto?1:0)-(b.auto?1:0));
   const extra=(g==="you"||g==="later")&&!flow?D.asked.filter(p=>!!p.later===(g==="later")&&hit(p.ref,p.title,nameOf(p),p.author)):[];if(!xs.length&&!extra.length&&g!=="you")continue;
   const f="grp:"+g,rows=xs.map(i=>itemRow(i,g)).join("")+extra.map(p=>askRow(p,g)).join("")||`<p class="empty">${q?"Nothing matches.":"Nothing is waiting for you."}</p>`;
-  h+=`<details class="grp" data-f="${f}" ${q||(folds[f]??!["later","done","skipped","candidate"].includes(g))?"open":""}><summary class="${g}"><span>${groupName(g,name)}</span><span class="count">${xs.length+extra.length}</span>${g==="candidate"&&xs.length>1?`<button class="sm" data-skipall>Skip all</button>`:""}</summary>${HINTS[g]?`<p class="empty">${HINTS[g]}</p>`:""}${rows}</details>`}
+  h+=`<details class="grp" data-f="${f}" ${q||(folds[f]??!["later","done","skipped","candidate"].includes(g))?"open":""}><summary class="${g}"><span>${groupName(g,name)}</span><span class="count">${xs.length+extra.length}</span>${g==="candidate"&&xs.length>1?`<button class="sm" data-skipall>Skip all</button>`:""}</summary>${HINTS[g]&&xs.length+extra.length?`<p class="empty">${HINTS[g]}</p>`:""}${rows}</details>`}
  return h};
 // code and Markdown, as on GitHub
 const paint=s=>esc(s).replace(/(&quot;.*?&quot;|&#39;.*?&#39;)|(\/\/.*$|(?:^|\s)#.*$)|\b(const|let|var|final|if|else|for|while|return|class|def|import|from|new|await|async|function|switch|case|try|catch|except|raise|throw|in|not|and|or|true|false|null|None|True|False|void)\b/gm,(m,a,b)=>`<i class="${a?"s":b?"c":"k"}">${m}</i>`);
