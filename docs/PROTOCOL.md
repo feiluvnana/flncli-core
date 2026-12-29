@@ -14,6 +14,7 @@ An agent needs one skill: running shell commands. All text is UTF-8, all data is
 | `flncli board news` | everything the sources have now, also what was there before flncli |
 | `flncli board pre KEY` | checks before others see it: tests, size, base, CI, open comments, old description. Prints the lessons that fit the change and writes the result in `checks` |
 | `flncli board allowed KEY` | is `send` allowed on the page? Prints exactly what, or no (exit code 1). Changes nothing |
+| `flncli board offers` | what became of earlier offers: taken, skipped with the reason, found not worth doing |
 | `flncli board reply KEY < answer.txt` | answer the user in the discussion of the item |
 | `flncli board said KEY "their words" ["your answer"]` | keep what was said in the terminal in that discussion |
 | `flncli board history KEY` | print the discussion |
@@ -79,6 +80,8 @@ When you answer a message of the user with `board reply` and put no other `turn`
 | `short` | the same for the menu bar, at most 24 characters |
 | `kind` | the id of a flow other than `work`. The item then shows in that flow's tab |
 | `steps` | `false` hides the progress steps. The five step names of a flow can change, their ids (`code`, `test`, `review`, `quiz`, `ready`) cannot |
+| `worth` | is this optional work worth doing? `verdict`, the reasons and `proof` (`flows/worth.md`). Quoted lines are looked up in their file |
+| `mine` | `true`: optional work which the user put there themselves |
 | `no_questions` | `true` on a finished item with nothing to learn from. Without it, a finished item without questions brings a `quiz_wanted` event |
 | `note` | `true` shows the daily note in this item |
 | `now` | where this is, at most five lines. A new chat continues from it |
@@ -112,7 +115,9 @@ When you answer a message of the user with `board reply` and put no other `turn`
 | Waiting for others | nothing can move before a named person or event answers | `turn: "others"` with `waits_for`, `after` or `pr` |
 | Later | it was decided to do it another time, also when it is held until somebody is back | `later` with the date |
 | News | worth knowing, nothing to do and nothing to answer. Never offered as work, never in the daily note | `fyi: true` with a `title` of one line and a `url`, or `stage: "done"` when it need not be kept |
-| Work you could pick up | the user may take it. It is suggested only when nothing else is left | `stage: "candidate"` |
+| Work you could pick up | it is worth doing and free, and the user may take it. At most five at once | `stage: "candidate"` with `worth` that says yes, at most 7 days old. Without a verdict only when people wait for an answer or it is the user's anyway (`mine: true`) |
+| Being checked | a find nobody has looked at, or that is not sure | `stage: "candidate"` without it. A `judge` event asks for it |
+| Not worth doing | a helper looked, and the answer is no | `worth` with verdict `no` puts it there |
 
 An offer ("you could also set X") is not the user's turn: leave it out, or write it as a `todo` with `"optional": true`.
 
@@ -161,6 +166,7 @@ Every event has `key`, `seq`, `at` and `type`.
 | `tests_done` | the user tried it | `tests: [{id, result, note}]` | go on, or fix and ask again. `result: null` means not tried |
 | `challenge` | all questions of an item are answered | `passed` (80% right), `right` such as `7/8`, `missed: [{id, aspect, question}]` | nothing has to happen. You may hand over what to read |
 | `skip_quiz` | the user goes on and answers later | | go on. The questions stay open, not passed |
+| `judge` | a find is not offered yet, because nobody has said whether it is worth doing. Comes once, without `seq` | `title`, `text` | one helper for all of them, with `flows/worth.md` |
 | `quiz_wanted` | an item is finished and has no questions. Comes once, without `seq`. `resume` lists it until it has some | `title`, `text` | let one helper write them (`flows/challenge.md`), or put `"no_questions": true` |
 | `pick` | the user chose a `candidate` | | start it |
 | `close` | the user ended an item | `how`: `done` (they did it) or `skipped` (they do not want it) | `done`: nothing. `skipped`: do not do it. Stop helpers that work on it, spend no more tokens on it, do not bring it back or suggest it again. It is not done, so never report it as done |

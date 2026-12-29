@@ -326,7 +326,7 @@ class Page(unittest.TestCase):
             put("SN-2")
         self.assertFalse((ROOT / "state" / "SN-2.json").exists())
         put("SN-2", skipped=None)  # the user asked for it
-        self.assertEqual(self.item("SN-2")["group"], "candidate")
+        self.assertEqual(self.item("SN-2")["group"], "lead")
 
     def test_skipped_work_in_the_archive_does_not_come_back_unless_the_user_asks(self):
         put = lambda key, **c: flncli("board", "put", key, given=json.dumps({"title": "Look at it", "url": "https://github.com/example/shop/pull/73", "stage": "candidate", "turn": "you", "action": "Take it", **c}))
@@ -340,7 +340,7 @@ class Page(unittest.TestCase):
                 put(key)
         self.assertTrue(board.unwanted({"ref": "x", "url": "https://github.com/example/shop/pull/73"}, board.skipped()))
         put("SV-1", skipped=None)
-        self.assertEqual((self.item("SV-1")["group"], away.exists()), ("candidate", False))
+        self.assertEqual((self.item("SV-1")["group"], away.exists()), ("lead", False))
         self.assertFalse(board.unwanted({"ref": "x", "url": "https://github.com/example/shop/pull/73"}, board.skipped()))
 
     def test_a_skipped_request_about_the_users_own_pr_does_not_block_the_pr(self):

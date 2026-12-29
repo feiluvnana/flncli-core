@@ -5,6 +5,7 @@ import re
 
 import challenge
 import loader
+import worth
 
 STEPS = (("code", "You check the work"), ("test", "You try it"), ("review", "Your assistant checks it"),
          ("quiz", "Questions, so you know it well"), ("ready", "Deliver"))
@@ -78,6 +79,8 @@ def label(c):
     group, prs, about = c.get("group"), c.get("prs") or [], c.get("about") or {}
     if group == "skipped":
         return ["draft", "skip", "Skipped"]
+    if group == "dropped":
+        return ["draft", "skip", "Not worth doing"]
     if group == "done":
         return ["done", "check", "Done"]
     if prs:
@@ -86,6 +89,8 @@ def label(c):
         return list(STATES[about["state"]])
     if group == "candidate":
         return ["draft", "ring", "Not started"]
+    if group == "lead":
+        return ["draft", "clock", worth.state(c)]
     if c.get("send"):
         return ["wait", "send", "On its way" if c["send"].get("allowed") else "Not sent yet"]
     if c.get("sent") and (c.get("stage") != "code" or group == "others"):  # what went out before says nothing about the work that goes on

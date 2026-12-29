@@ -32,7 +32,7 @@ def left(item):
 
 def wanted(item):
     """A finished piece of work without any question. The assistant writes some then, for whenever the user looks at it again. `no_questions`: there is nothing to ask."""
-    if item.get("stage") != "done" or item.get("skipped") or item.get("fyi") or item.get("kind") or item.get("from") == "Routine" or item.get("no_questions") or _items(item):
+    if item.get("stage") != "done" or item.get("skipped") or item.get("dropped") or item.get("fyi") or item.get("kind") or item.get("from") == "Routine" or item.get("no_questions") or _items(item):
         return False
     since = (datetime.datetime.now().astimezone() - datetime.timedelta(days=DAYS)).isoformat(timespec="seconds")
     return any(item.get(k) for k in WORK) and str(item.get("updated") or "") > since

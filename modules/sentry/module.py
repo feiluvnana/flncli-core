@@ -83,7 +83,7 @@ def read():
             rows[str(x["id"])] = _row(x, "issue", org, shown)
         for x in _errors(target, f"is:unresolved substatus:[{','.join(FRESH)}]", "14d", "user"):
             id_, users, who = str(x["id"]), _users(x), x.get("assignedTo")
-            if id_ in rows or x.get("substatus") not in FRESH or users < least and x["substatus"] != "escalating" or isinstance(who, dict) and who.get("type") == "user":  # somebody else has it
+            if id_ in rows or x.get("substatus") not in FRESH or users < least and (users or x["substatus"] != "escalating") or isinstance(who, dict) and who.get("type") == "user":  # somebody else has it
                 continue
             known = id_ in shown and not shown[id_].get("over")
             if not known and sum(s.get("day") == today for s in shown.values()) >= A_DAY:

@@ -261,7 +261,7 @@ class OverHttp(Case):
         self.assertEqual(self.act(type="allow", key="US-5", mark="wrong"), 400)
         self.assertEqual(self.rows(), [])
         self.assertEqual(self.act(type="close", key="US-5", how="skipped"), 200)
-        self.assertEqual([(x["on"], x["how"], x["key"], x["src"], x["group"]) for x in self.rows()], [("item", "skipped", "US-5", "Tracker", "candidate")])
+        self.assertEqual([(x["on"], x["how"], x["key"], x["src"], x["group"]) for x in self.rows()], [("item", "skipped", "US-5", "Tracker", "lead")])
         self.assertEqual(self.act(type="clear_usage"), 200)
         self.assertFalse(stats.USED.exists())
 

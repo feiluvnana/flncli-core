@@ -66,6 +66,7 @@ import stats  # noqa: E402
 import system  # noqa: E402
 import tidy  # noqa: E402
 import watch  # noqa: E402
+import worth  # noqa: E402
 
 HERE = Path(__file__).resolve()
 SD = config.STATE
@@ -182,7 +183,7 @@ def wrong(c):
             out.append(f"stage must be one of {', '.join(STAGES)}")
         if c.get("turn", "you") not in ("you", "claude", "others", "done"):
             out.append("turn must be you, claude or others")
-    out += [f"{k} must be true or false" for k in ("skipped", "fyi", "hold", "no_questions") if not isinstance(c.get(k, True), bool)]
+    out += [f"{k} must be true or false" for k in ("skipped", "fyi", "hold", "no_questions", "mine") if not isinstance(c.get(k, True), bool)]
     if len(str(c.get("now", ""))) > 700:
         out.append("now must be short: at most 5 lines, 700 characters")
     return out
@@ -274,11 +275,13 @@ def again(c, x):
     if x.get("named"):
         c["named"] = True
     if c.get("stage") == "done":
-        for k in ("skipped", "was", "closed_by", "later"):
+        for k in ("skipped", "was", "closed_by", "later", "dropped", "worth", "judge_told"):
             c.pop(k, None)
         c.update(files({**x, "refs": new}), stage="candidate" if x["kind"] == "choice" else "action", turn="you")
         open_ = True
     else:
+        if (c.get("worth") or {}).get("verdict") == "unknown":  # something changed, so it can be looked at again
+            c.pop("judge_told", None)
         taken = {r.get("thread") or r.get("url") for r in new}
         c["refs"] = [*(r for r in c.get("refs", []) if (r.get("thread") or r.get("url")) not in taken), *new]
     for k in ("by", "note", "why"):
@@ -419,7 +422,7 @@ def put_away():
     at = folder.stat().st_mtime_ns if folder.exists() else 0
     if at != ARCHIVED["at"]:  # the page asks every few seconds, and the archive changes once a day
         done = [c for c in map(load, folder.glob("*.json")) if c.get("stage") == "done"]
-        ARCHIVED.update(at=at, items=[c for c in done if c.get("skipped")], quizzes=[
+        ARCHIVED.update(at=at, items=[c for c in done if c.get("skipped") or c.get("dropped")], quizzes=[
             {k: c.get(k) for k in ("key", "title", "from", "url", "stage", "challenge")} for c in done if not c.get("skipped") and (c.get("challenge") or {}).get("items")])
     return ARCHIVED["items"]
 
@@ -478,6 +481,8 @@ def put_back(s):
     if s.pop("closed_by", "") == "flncli":  # the user overrules it, so it is not closed again
         s["kept"] = True
     s.update({"stage": "action", "turn": "you", "action": start_of(s["title"]), **{k: v for k, v in s.pop("was", {}).items() if v}})
+    s.pop("dropped", None)
+    s.pop("skip_why", None)
     return bool(s.pop("skipped", None))
 
 
@@ -726,7 +731,7 @@ class Github:
             key = key_for(x)
             if not (SD / f"{key}.json").exists() and not same.find(x, map(load, SD.glob("*.json"))):
                 with locked(key) as s:
-                    s.update(title=x["title"], url=x["url"], **files(x), **{k: x[k] for k in ("by", "why") if x.get(k)}, **{"from": x["from"], "stage": "candidate", "turn": "you", "action": start_of(x["title"])})
+                    s.update(title=x["title"], url=x["url"], **files(x), **{k: x[k] for k in ("by", "why") if x.get(k)}, **{"from": x["from"], "stage": "candidate", "turn": "you", "action": start_of(x["title"]), **({"mine": True} if x["kind"] == "issue" else {})})
 
     def tell(self, new):
         """Pass only news to `wait`, one batch per check, so the agent is woken once. What the user skipped is no news."""
@@ -761,7 +766,7 @@ class Github:
                         {"from": x["from"], "stage": "candidate", "turn": "you", "action": start_of(x["title"]), "low": True, "why": "Your group was asked, and nobody by name"} if x["kind"] == "ask" and x.get("team") else
                         {"from": x["from"], "stage": "action", "turn": "you", "action": start_of(x["title"])} if x["kind"] == "ask" else
                         {"from": x["from"], "stage": "candidate", "turn": "you", "action": start_of(x["title"])} if x["kind"] == "choice" else
-                        {"from": x["from"], "stage": "candidate", "turn": "you", "action": start_of(x["title"]), "why": f"New work, on hold: {waiting} things wait for your review"} if hold else
+                        {"from": x["from"], "stage": "candidate", "turn": "you", "action": start_of(x["title"]), "mine": True, "why": f"New work, on hold: {waiting} things wait for your review"} if hold else
                         {"from": x["from"], "stage": "code", "turn": "claude",
                          "action": "New work for you. Your assistant starts it when flncli is open"}))
         new = [x for x in new if x not in waits and x["kind"] != "choice"]  # after a crash the same news comes twice. A choice wakes nobody
@@ -1261,7 +1266,9 @@ def snapshot(gh):
         if c["later"] and c["later"] <= now():
             c["later"] = ""
     names = {k: f.get("steps") for k, f in config.flows().items()}
+    worth.limit(items)
     for c in items:
+        c["lead"] = worth.state(c) if c.get("stage") == "candidate" else ""
         c["group"], c["waits"], c["about"] = groups.group(c), groups.waits(c), gh.about(c)
         c["label"], c["tally"] = stages.label(c), stages.tally(c)
         c["step_list"] = stages.steps(c, names.get(c.get("kind") or "work"))
@@ -1591,6 +1598,10 @@ def handler(port, links, gh, owner):
                             add_event(s, type="close", how=b["how"])
                         s["was"] = {k: s.get(k) for k in ("stage", "turn", "action")}
                         s.update(stage="done", turn="done", action="Skipped" if b["how"] == "skipped" else "You did this")
+                    elif b["type"] == "skip_why" and s.get("skipped"):
+                        if b.get("why") not in worth.SKIPS:
+                            raise ValueError("bad value")
+                        s["skip_why"] = b["why"]
                     elif b["type"] == "todo":
                         step = next((t for t in s.get("todo") or [] if t.get("id") == b.get("id") and not t.get("done") and not t.get("skipped")), None)
                         if not step:
@@ -1642,7 +1653,8 @@ def handler(port, links, gh, owner):
                         add_event(s, type="skip_quiz")
                         s.update(turn="claude", action="Going on. The questions stay for later" if loader.has("challenge") and s.get("challenge") else "Moving on without the challenge")
                     elif b["type"] == "pick" and s.get("stage") == "candidate":
-                        add_event(s, type="pick")
+                        s["picked"] = now()
+                        add_event(s, type="pick", check="First look for one minute whether it is still there and still free. If not, say so on the item and do not start")
                         s.update(stage="code", turn="claude", action="Reading the issue before starting")
                     else:
                         raise ValueError("unknown action")
@@ -1815,6 +1827,9 @@ def given():
 WANTED = "This work is finished and has no questions yet. Let one helper write 3 to 5 with flows/challenge.md, on this same item, and leave `stage` as it is. The user takes them whenever they like. Nothing to learn from it, such as a meeting: put `\"no_questions\": true`"
 
 
+JUDGE = "Found, but not offered to the user yet. Give all `judge` events together to one helper: it decides with flows/worth.md whether each is worth doing, and writes `worth` on the item. Only read, start nothing"
+
+
 def wait(keys, seconds):
     """Every event is printed once, by one chat. A chat that starts to listen later takes over."""
     BUSY.unlink(missing_ok=True)
@@ -1853,6 +1868,8 @@ def wait(keys, seconds):
                              "If something still works on it, leave it" + (f". Answer the user's note with `flncli board reply {k}`" if "back" in c else "")} for k, c, h in mine if unfinished(c, h)]
             new += [{"key": k, "seq": c.get("seen", 0), "at": now(), "type": "unanswered", "title": c.get("title"),
                      "text": f"You read a note of the user here and it still says that you work on it. Finish it, then answer with `flncli board reply {k}`, which gives it back"} for k, c, h in mine if unanswered(c, h)]
+            if not keys:
+                new = [e for e in new if e["type"] != "judge"] + [{"key": k, "at": now(), "type": "judge", "title": c.get("title"), "text": JUDGE} for k, c in sorted(asked.items(), key=lambda e: str(e[1].get("since"))) if worth.due(c)][:worth.AT_ONCE]
             if not keys and loader.has("challenge"):  # once for each task. A new chat gets them again from `resume`
                 new = [e for e in new if e["type"] != "quiz_wanted"] + [
                     {"key": k, "at": now(), "type": "quiz_wanted", "title": c.get("title"), "text": WANTED} for k, c in asked.items() if not c.get("quiz_told") and challenge.wanted(c)]
@@ -1864,10 +1881,11 @@ def wait(keys, seconds):
 
 def taken(events):
     """Mark events as read, only after they were printed. So a chat that dies in between loses nothing."""
-    for key in {e["key"] for e in events if e["type"] == "quiz_wanted"}:
-        with locked(key) as s:
-            s["quiz_told"] = now()
-    events = [e for e in events if e["type"] != "quiz_wanted"]
+    for kind, field in (("quiz_wanted", "quiz_told"), ("judge", "judge_told")):
+        for key in {e["key"] for e in events if e["type"] == kind}:
+            with locked(key) as s:
+                s[field] = now()
+        events = [e for e in events if e["type"] != kind]
     for key in {e["key"] for e in events if "key" in e}:
         with locked(key) as s:
             s.setdefault("open_from", min(e["seq"] for e in events if e.get("key") == key))  # unfinished until the item leaves the assistant
@@ -1892,7 +1910,7 @@ def brief(c):
     """An item for the assistant without what it does not need again: read events, marked answers, notes on the change."""
     c, start_ = copy.deepcopy(c), min(c.get("open_from", 9e9), c.get("seen", 0) + 1)
     events, notes = [e for e in c.pop("inbox", []) if e["seq"] >= start_], c.pop("explain", [])
-    for k in ("seq", "seen", "cseq", "was", "since", "open_from", "seen_at", "told", "quiz_told"):
+    for k in ("seq", "seen", "cseq", "was", "since", "open_from", "seen_at", "told", "quiz_told", "judge_told"):
         c.pop(k, None)
     ch = c.get("challenge") or {}
     ch["items"] = [{k: q[k] for k in ("id", "aspect", "verdict") if q.get(k)} for q in ch.get("items", [])]  # the page asks and marks them
@@ -1935,6 +1953,8 @@ def resume():
             s.pop("open_from", None)
     if loader.has("challenge") and (without := [c for c in map(load, sorted(SD.glob("*.json"))) if challenge.wanted(c)]):
         print("\n".join([f"## Finished, without questions: {len(without)}", *(f"{c['key']} | {c.get('title')}" for c in without), WANTED]))
+    if leads := [c for c in map(load, sorted(SD.glob("*.json"))) if c.get("stage") == "candidate" and not worth.offered(c) and (c.get("worth") or {}).get("verdict") != "unknown"]:
+        print("\n".join([f"## Found, not judged yet: {len(leads)}", *(f"{c['key']} | {c.get('title')}" for c in leads), JUDGE]))
     print(f"{n} unfinished. Continue each one from its note, never from the start: check what is already done before you repeat anything" if n else "Nothing unfinished")
 
 
@@ -1962,7 +1982,7 @@ def news():
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("cmd", choices=["start", "stop", "restart", "serve", "put", "wait", "show", "list", "news", "sent", "learn", "today", "resume", "pre", "text", "explain", "allowed", "tokens", "usage", "said", "reply", "history"])
+    ap.add_argument("cmd", choices=["start", "stop", "restart", "serve", "put", "wait", "show", "list", "news", "sent", "learn", "today", "resume", "pre", "text", "explain", "allowed", "tokens", "usage", "said", "reply", "history", "offers"])
     ap.add_argument("--file", help="read the input from this file instead of standard input")
     ap.add_argument("args", nargs="*")
     ap.add_argument("--all", action="store_true", help="show: also what was read, marked and explained before")
@@ -2043,6 +2063,8 @@ def main():
             twin = None if here.exists() else same.find({**patch, "key": a.args[0]}, [*(load(p) for p in SD.glob("*.json")), *put_away()])
             if twin and groups.group(twin) == "skipped" and "skipped" not in patch and not (twin.get("from") == "Slack" and patch.get("pr")):  # who skips a request about their own PR does not skip the PR
                 raise ValueError(f'nothing saved. The user skipped this as {twin["key"]}, so it stays away. Only when the user asks for it again, put it there with "skipped": null')
+            if twin and twin.get("dropped") and patch.get("stage") == "candidate":
+                raise ValueError(f'nothing saved. This was found not worth doing as {twin["key"]}: {(twin.get("worth") or {}).get("why", "")} Only when something new says otherwise, put it on that key again, with "stage": "candidate" and a new worth')
             with locked(a.args[0], "agent") as s:
                 if s.get("stage") == "done" and s.get("action") == "Skipped":
                     s["skipped"] = True  # from before 1.0.1, which had no field for it
@@ -2060,6 +2082,16 @@ def main():
                     if not str(new.get("do") or "").strip():
                         raise ValueError('nothing saved. send needs do: the action the user allows, such as "Reply on GitHub", "Push the branch and open a PR" or "Set the status to Done"')
                     new["id"] = secrets.token_hex(6)  # another text, so an earlier yes no longer fits
+                if patch.get("worth"):
+                    if bad := worth.wrong(patch["worth"]):
+                        raise ValueError(f"nothing saved. {bad}")
+                    if merged.get("stage") != "candidate":
+                        raise ValueError("nothing saved. worth is for optional work that has not started (stage candidate)")
+                    merged["worth"] = {**patch["worth"], "at": now()}  # as a whole: an old reason under a new verdict would mislead
+                    if patch["worth"]["verdict"] == "no" and s.get("kept"):
+                        raise ValueError("nothing saved. The user put this back after it was found not worth doing, so it stays")
+                    if patch["worth"]["verdict"] == "no":
+                        merged.update(was={k: s.get(k, merged.get(k)) for k in ("stage", "turn", "action")}, stage="done", turn="done", action="Not worth doing", dropped=True, closed_by="flncli")
                 if patch.get("skipped"):
                     if (last := merged.pop("back", None) or s).get("stage", "done") != "done":  # the user may have said it in a note
                         merged["was"] = {k: last.get(k) for k in ("stage", "turn", "action")}
@@ -2067,7 +2099,11 @@ def main():
                 elif merged.get("stage") != "done":
                     if gone:
                         raise ValueError('nothing saved. The user skipped this, so it stays away. Only when the user asks for it again, send "skipped": null as well')
-                    merged.pop("skipped", None)
+                    if s.get("dropped"):  # something new: it needs a new verdict
+                        for k in ("was", "closed_by", "judge_told", *(() if patch.get("worth") else ("worth",))):
+                            merged.pop(k, None)
+                    for k in ("skipped", "dropped"):
+                        merged.pop(k, None)
                 if patch.get("turn"):
                     if patch["turn"] != "claude":  # "I work on it" is no answer to the note yet: `board reply` still gives the item back
                         merged.pop("back", None)
@@ -2126,6 +2162,8 @@ def main():
             resume()
         elif a.cmd == "today":
             today()
+        elif a.cmd == "offers":
+            print(worth.offers([c for c in (*map(load, SD.glob("*.json")), *map(load, (SD / "archive").glob("*.json"))) if c.get("key")]))
         elif a.cmd == "tokens":
             print(stats.table())
         elif a.cmd == "usage":
@@ -2206,7 +2244,7 @@ def main():
                     print(f"{p.stem} | cannot be read: {p}")
                 if not c or c.get("kind") == "news":
                     continue
-                print(f"{c['key']} | {'skipped' if c.get('skipped') else c.get('stage')} | {c.get('turn')} | {c.get('action')} | {c.get('title')}")
+                print(f"{c['key']} | {'skipped' if c.get('skipped') else 'not worth doing' if c.get('dropped') else c.get('stage')} | {c.get('turn')} | {c.get('action')} | {c.get('title')}")
     except ValueError as e:
         sys.exit(f"Error: {e}")
 

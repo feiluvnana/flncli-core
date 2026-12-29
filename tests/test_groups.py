@@ -9,6 +9,8 @@ import groups  # noqa: E402
 
 DAY = (datetime.datetime.now().astimezone() + datetime.timedelta(days=5)).isoformat()
 
+NOW = datetime.datetime.now().astimezone().isoformat()
+
 
 class Groups(unittest.TestCase):
     def test_group(self):
@@ -27,7 +29,12 @@ class Groups(unittest.TestCase):
             ("later", {"stage": "code", "turn": "others", "hold": True}),
             ("you", {"stage": "code", "turn": "you", "later": "2020-01-01T08:00:00+00:00"}),
             ("fyi", {"stage": "action", "turn": "others", "fyi": True}),
-            ("candidate", {"stage": "candidate", "turn": "you"}),
+            ("lead", {"stage": "candidate", "turn": "you"}),
+            ("candidate", {"stage": "candidate", "turn": "you", "mine": True}),
+            ("candidate", {"stage": "candidate", "turn": "you", "worth": {"verdict": "yes", "at": NOW}}),
+            ("lead", {"stage": "candidate", "turn": "you", "worth": {"verdict": "yes", "at": "2020-01-01T08:00:00+00:00"}}),
+            ("lead", {"stage": "candidate", "turn": "you", "worth": {"verdict": "unknown", "at": NOW}}),
+            ("dropped", {"stage": "done", "turn": "done", "dropped": True}),
             ("done", {"stage": "done", "turn": "done", "later": DAY}),
             ("skipped", {"stage": "done", "turn": "done", "skipped": True}),
         ]:

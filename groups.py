@@ -5,12 +5,15 @@ claude     the assistant works on it
 others     nothing can move before a named person or event answers. `waits` says who or what
 later      put off by a decision, also held work. It comes back by itself
 fyi        news: worth knowing, no answer needed. Never offered, never in the daily note. Put away by itself after some days (tidy.py)
-candidate  work the user could pick up
-done, skipped
+candidate  work the user could pick up. It was found worth doing (worth.py), or people wait for an answer
+lead       found, but not offered: nobody has looked yet whether it is worth doing, or it is not sure
+done, dropped (not worth doing), skipped
 """
 import datetime
 
-ORDER = ("you", "fyi", "claude", "others", "candidate", "later", "done", "skipped")
+import worth
+
+ORDER = ("you", "fyi", "claude", "others", "candidate", "lead", "later", "done", "dropped", "skipped")
 
 
 def now():
@@ -58,13 +61,13 @@ def returned(c, held):
 
 def group(c):
     if c.get("stage") == "done":
-        return "skipped" if c.get("skipped") else "done"
+        return "skipped" if c.get("skipped") else "dropped" if c.get("dropped") else "done"
     if put_off(c):
         return "later"
     if c.get("fyi"):
         return "fyi"
     if c.get("stage") == "candidate":
-        return "candidate"
+        return "candidate" if worth.offered(c) else "lead"
     if todo(c):
         return "you"
     t = turn(c)
