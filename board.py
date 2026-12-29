@@ -1896,7 +1896,7 @@ def handler(port, links, gh, owner):
         def get(self):
             if self.path in (f"/ping?{owner}", f"/stop?{owner}") and self.allowed(False):
                 gh.stopping = gh.stopping or self.path.startswith("/stop")
-                self.send(200, f"flncli {stamp}", "text/plain")
+                self.send(200, f"flncli {stamp}", "text/plain", [(FOLDER, folder_mark())])
                 if self.path.startswith("/stop"):
                     threading.Thread(target=self.server.shutdown).start()
                 return None
@@ -2384,14 +2384,24 @@ def held():
         return []
 
 
+FOLDER = "X-Flncli-Folder"
+
+
+def folder_mark():
+    return hashlib.sha256(str(SD.resolve()).encode()).hexdigest()[:16]
+
+
 def running(stop=False):
-    """(port, version) of the page, if the one this tool started answers. With stop, ask it to end."""
+    """(port, version) of the page, if the one this tool started answers. With stop, ask it to end.
+    A copy of a flncli folder has the port and key of the first one in it: that page is not its own, so it is left alone."""
+    if stop and not running():
+        return None
     try:
         port, key = PIDFILE.read_text().split()
         direct = urllib.request.build_opener(urllib.request.ProxyHandler({}))  # never through a company proxy
         with direct.open(f"http://127.0.0.1:{port}/{'stop' if stop else 'ping'}?{key}", timeout=3) as r:
             name, _, ver = r.read(200).decode(errors="replace").partition(" ")
-            return (int(port), ver) if name == "flncli" else None
+            return (int(port), ver) if name == "flncli" and r.headers.get(FOLDER, folder_mark()) == folder_mark() else None  # up to 1.0.1 a page did not say its folder
     except (OSError, ValueError, http.client.HTTPException):
         return None
 

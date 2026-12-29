@@ -421,6 +421,18 @@ class Page(unittest.TestCase):
         flncli("board", "wait", "--seconds", "1")
         self.assertIn("replaced", old.communicate(timeout=20)[0])
 
+    def test_a_copy_of_the_folder_leaves_this_page_alone(self):
+        """It has the port and the key of this page in its state."""
+        copy = Path(tempfile.mkdtemp()).resolve() / "home"
+        shutil.copytree(ROOT, copy)
+        run = lambda *a: subprocess.run([sys.executable, str(CORE / "flncli.py"), *a], env={**os.environ, "FLNCLI_HOME": str(copy)}, capture_output=True, text=True, encoding="utf-8")
+        run("stop")
+        port = board.running()[0]  # `stop` in the copy did not end it
+        other = run("board", "start", "--port", str(port))
+        self.addCleanup(run, "stop")
+        self.assertIsNotNone(board.running(), other)
+        self.assertNotIn(f":{port}/", other.stdout, other)
+
     def test_two_starts_give_one_page(self):
         ps = [subprocess.Popen([*system.PYTHON, str(CORE / "board.py"), "start"], stdout=subprocess.PIPE, text=True) for _ in range(3)]
         self.assertEqual(len({p.communicate(timeout=60)[0].partition("?")[0] for p in ps}), 1)  # each link has its own code
