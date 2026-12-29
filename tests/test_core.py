@@ -323,6 +323,12 @@ class Page(unittest.TestCase):
         put("SO-2", pr=["example/shop#72"])
         self.assertEqual(self.item("SO-2")["group"], "you")
 
+    def test_an_action_never_ends_inside_a_word(self):
+        self.assertEqual(board.start_of("Short one"), "Short one")
+        long = board.start_of("word " * 40)
+        self.assertTrue(len(long) <= 90 and long.endswith("word…"), long)
+        self.assertEqual(len(board.start_of("あ" * 200)), 90)
+
     def test_working_on_a_note_does_not_keep_the_item(self):
         put = lambda **c: flncli("board", "put", "BK-1", given=json.dumps(c))
         put(title="Texts", stage="action", turn="you", action="Read them")

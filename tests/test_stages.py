@@ -51,10 +51,22 @@ class Stages(unittest.TestCase):
         self.assertEqual(self.step(c, "test")["text"], "1 of 3 tried")
         self.assertEqual(self.step({**c, "tests": [{"id": "1", "result": "pass"}, {"id": "2", "result": "fail"}]}, "test")["text"], "1 of 2 work")
 
+    def test_nobody_checks_what_the_assistant_still_makes(self):
+        c = {"stage": "code", "turn": "claude"}
+        self.assertEqual([(s["id"], s["state"]) for s in stages.steps(c)][:3], [("make", "now"), ("code", "next"), ("test", "next")])
+        self.assertEqual([(s["id"], s["state"]) for s in stages.steps({**c, "turn": "you"})][:2], [("code", "now"), ("test", "next")])
+        self.assertEqual([s["state"] for s in stages.steps({**c, "stage": "review"})].count("now"), 1)
+
+    def test_a_routine_has_steps_only_with_work_on_it(self):
+        c = {"stage": "ready", "turn": "you", "from": "Routine"}
+        self.assertIsNone(stages.steps(c))
+        self.assertEqual(len(stages.steps({**c, "pr": ["team/web#1"]})), 5)
+
     def test_not_sent_yet_only_when_something_waits_to_be_sent(self):
         look = lambda **c: (stages.label({**c, "group": groups.group(c)}) or ["", "", ""])[2]
         self.assertEqual(look(stage="action", turn="others", sent="2030-01-01"), "Waiting for reply")
         self.assertEqual(look(stage="action", turn="you", sent="2030-01-01"), "Sent")
+        self.assertEqual(look(stage="code", turn="claude", sent="2030-01-01"), "")  # the work goes on
         self.assertEqual(look(stage="action", turn="you", send={"text": "Hi"}), "Not sent yet")
         self.assertEqual(look(stage="action", turn="claude", send={"text": "Hi", "allowed": True}), "On its way")
         self.assertEqual(look(stage="code", turn="you", draft="Hi"), "Not sent yet")

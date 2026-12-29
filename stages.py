@@ -58,13 +58,18 @@ def steps(c, names=None):
     if not loader.on("challenge") and c.get("stage") != "quiz":  # an item that stands there keeps its place until it moves on
         names = [s for s in names if s[0] != "quiz"]
     at, done = next((n for n, s in enumerate(names) if s[0] == c.get("stage")), -1), c.get("stage") == "done"
+    if c.get("from") == "Routine" and not any(c.get(k) for k in ("pr", "repos", "branch", "tests", "review", "challenge")):
+        return None  # a routine is a thing to do. Without work of this kind on it, "You try it" would be a wrong story
     if c.get("steps") is False or c.get("auto") or at < 0 and not (done and c.get("pr")) or c.get("skipped"):
         return None
     out = []
     for n, (id_, name) in enumerate(names):
         past = done or n < at
         kind, text = {"test": _tests, "review": _review, "quiz": _quiz}.get(id_, lambda *_: ("", ""))(c, past)
-        out.append({"id": id_, "name": name, "text": text, "state": (kind or "past") if past else "now" if n == at else "next"})
+        making = id_ == "code" and n == at and c.get("turn") == "claude"  # there is nothing to check yet
+        if making:
+            out.append({"id": "make", "name": "Your assistant works on it", "text": "", "state": "now"})
+        out.append({"id": id_, "name": name, "text": text, "state": (kind or "past") if past else "now" if n == at and not making else "next"})
     return out
 
 
@@ -83,6 +88,6 @@ def label(c):
         return ["draft", "ring", "Not started"]
     if c.get("send"):
         return ["wait", "send", "On its way" if c["send"].get("allowed") else "Not sent yet"]
-    if c.get("sent"):
+    if c.get("sent") and (c.get("stage") != "code" or group == "others"):  # what went out before says nothing about the work that goes on
         return ["wait", "clock", "Waiting for reply"] if group == "others" else ["", "check", "Sent"]
     return ["wait", "send", "Not sent yet"] if c.get("draft") and c.get("turn") == "you" and c.get("stage") in ("code", "ready") else None

@@ -124,6 +124,12 @@ class Enter(unittest.TestCase):
             links.new()
             self.assertEqual(len(links.codes), 1)
 
+    def test_a_refusal_always_arrives(self):
+        """Also for a long request and a wrong length."""
+        for _ in range(20):
+            self.assertEqual(self.ask("act", {"text": "x" * 300_000})[0], 403)
+        self.assertEqual(self.ask("act", {}, Content_Length="-1")[0], 403)
+
     def test_an_open_tab_survives_a_restart(self):
         restart = json.dumps([*system.PYTHON, str(home.CORE / "board.py"), "restart", "--port", str(self.port)])
         t = self.tab(self.enter()["href"], storage=self.enter()["storage"], then=f"run(...{restart});await load();steps.push({{...now(),reloads:seen.reloads}});")

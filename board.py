@@ -240,6 +240,11 @@ def files(x):
     return {**({"refs": refs} if refs else {}), **({"digest": max((r["ts"] for r in x["refs"]), key=float)} if same.quiet(x) and x.get("refs") else {})}
 
 
+def start_of(text):
+    """The start of a title as the action of an item. It never ends inside a word without saying so."""
+    return text if len(text) <= 90 else re.sub(r"(?<=.{60})\s\S*$", "", text[:89]).rstrip() + "…"
+
+
 def signal(c, x):
     """News from another place about an item that is there: it is written on that item, and no second item is made."""
     row = {k: x[k] for k in ("from", "by", "title", "url") if x.get(k)}
@@ -248,7 +253,7 @@ def signal(c, x):
     c["signals"] = [*c.get("signals", []), {"at": now(), **row}][-20:]
     history.add(c, [{"at": now(), "by": "flncli", "kind": "signal", "text": x["title"], "from": x["from"], "url": x["url"]}])
     if x["kind"] == "ask" and (c.get("stage") == "candidate" or c.get("turn") == "others"):
-        c.update(stage="action" if c.get("stage") == "candidate" else c.get("stage"), turn="you", since=now(), action=x["title"][:90])
+        c.update(stage="action" if c.get("stage") == "candidate" else c.get("stage"), turn="you", since=now(), action=start_of(x["title"]))
 
 
 def again(c, x):
@@ -280,7 +285,7 @@ def again(c, x):
     if quiet:
         c["digest"] = max([seen, *(r["ts"] for r in new)], key=float)
     if open_:
-        c.update(title=x["title"], url=x["url"], action=x["title"][:90])
+        c.update(title=x["title"], url=x["url"], action=start_of(x["title"]))
 
 
 def merge(old, new):
@@ -452,7 +457,7 @@ def put_back(s):
     """An item that was closed or skipped is again where it was. True when it was skipped."""
     if s.pop("closed_by", "") == "flncli":  # the user overrules it, so it is not closed again
         s["kept"] = True
-    s.update({"stage": "action", "turn": "you", "action": s["title"][:90], **{k: v for k, v in s.pop("was", {}).items() if v}})
+    s.update({"stage": "action", "turn": "you", "action": start_of(s["title"]), **{k: v for k, v in s.pop("was", {}).items() if v}})
     return bool(s.pop("skipped", None))
 
 
@@ -700,7 +705,7 @@ class Github:
             key = key_for(x)
             if not (SD / f"{key}.json").exists() and not same.find(x, map(load, SD.glob("*.json"))):
                 with locked(key) as s:
-                    s.update(title=x["title"], url=x["url"], **files(x), **{k: x[k] for k in ("by", "why") if x.get(k)}, **{"from": x["from"], "stage": "candidate", "turn": "you", "action": x["title"][:90]})
+                    s.update(title=x["title"], url=x["url"], **files(x), **{k: x[k] for k in ("by", "why") if x.get(k)}, **{"from": x["from"], "stage": "candidate", "turn": "you", "action": start_of(x["title"])})
 
     def tell(self, new):
         """Pass only news to `wait`, one batch per check, so the agent is woken once. What the user skipped is no news."""
@@ -727,10 +732,10 @@ class Github:
             elif x["kind"] in ("issue", "ask", "choice") and not (SD / f"{key}.json").exists():
                 with locked(key) as s:
                     s.update(title=x["title"], url=x["url"], **files(x), **{k: x[k] for k in ("by", "note", "why", "named") if x.get(k)}, **(
-                        {"from": x["from"], "stage": "action", "turn": "you", "action": x["title"][:90],
+                        {"from": x["from"], "stage": "action", "turn": "you", "action": start_of(x["title"]),
                          **({"low": True, "why": "Your group was asked, and nobody by name"} if x.get("team") else {})} if x["kind"] == "ask" else
-                        {"from": x["from"], "stage": "candidate", "turn": "you", "action": x["title"][:90]} if x["kind"] == "choice" else
-                        {"from": x["from"], "stage": "candidate", "turn": "you", "action": x["title"][:90], "why": f"New work, on hold: {waiting} things wait for your review"} if hold else
+                        {"from": x["from"], "stage": "candidate", "turn": "you", "action": start_of(x["title"])} if x["kind"] == "choice" else
+                        {"from": x["from"], "stage": "candidate", "turn": "you", "action": start_of(x["title"]), "why": f"New work, on hold: {waiting} things wait for your review"} if hold else
                         {"from": x["from"], "stage": "code", "turn": "claude",
                          "action": "New work for you. Your assistant starts it when flncli is open"}))
         new = [x for x in new if x not in waits and x["kind"] != "choice"]  # after a crash the same news comes twice. A choice wakes nobody
@@ -1269,10 +1274,12 @@ def handler(port, links, gh, owner):
                                           "/memory", "/memory/entry") else 404, "{}")
 
         def do_POST(self):
-            size = int(self.headers.get("Content-Length") or 0)
-            if self.path == "/enter" and self.allowed(False) and self.from_here() and size < 1000:
+            size = self.headers.get("Content-Length") or "0"
+            size = int(size) if size.isascii() and size.isdigit() else 0
+            body = self.rfile.read(size) if size <= 400_000 else b""  # all of it before any answer, because closing a connection with unread data can lose the answer
+            if self.path == "/enter" and self.allowed(False) and self.from_here():
                 try:
-                    ok = links.use(str(json.loads(self.rfile.read(size))["code"]))
+                    ok = links.use(str(json.loads(body)["code"]))
                 except (ValueError, KeyError, TypeError):
                     ok = False
                 return self.send(200, json.dumps({"key": page_key()})) if ok else self.send(403, "{}")
@@ -1281,7 +1288,7 @@ def handler(port, links, gh, owner):
             if size > 400_000:
                 return self.send(400, json.dumps({"error": "too long"}))
             try:
-                b = json.loads(self.rfile.read(size))
+                b = json.loads(body)
                 if b.get("type") in ("restart", "stop", "assistant", "module", "service_run", "service_stop") and not self.own_page():
                     return self.send(403, json.dumps({"error": "only this page can do it"}))
                 if (part := PARTS.get(b.get("type"))) and not loader.has(part):

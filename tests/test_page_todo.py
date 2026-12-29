@@ -75,6 +75,21 @@ class Todo(unittest.TestCase):
         self.assertIn("2 tried", page.folded)
         page = Folded(draw(stage="test", tests=[r for r in rows if r["result"]]))
         self.assertEqual((re.findall(r"Try \d\.", page.seen), re.findall(r"Try \d\.", page.folded)), (["Try 0.", "Try 1.", "Try 3."], []))
+        works = [r for r in rows if r["result"] == "pass"]
+        self.assertEqual(re.findall(r"Try \d\.", Folded(draw(stage="review", turn="others", tests=works)).seen), [])  # nobody has to try it again
+        self.assertEqual(re.findall(r"Try \d\.", Folded(draw(stage="review", turn="others", tests=rows)).seen), ["Try 1.", "Try 2."])
+        self.assertEqual(re.findall(r"Try \d\.", Folded(draw(stage="test", tests=works)).seen), ["Try 0.", "Try 3."])
+
+    def test_a_title_is_not_said_twice(self):
+        title, hint = "Mai asks for a review of the export when there is time", "Read the message, then do what it asks"
+        for action, again in ((title, True), (title[:30], True), (title[:30] + "…", True), ("Answer Mai", False)):
+            page = draw(title=title, action=action)
+            self.assertEqual((hint in page, Folded(page).seen.count(action) > 1), (again, False), action)
+        self.assertNotIn(hint, draw(title=title, action=title, stage="code"))
+
+    def test_how_to_do_it_is_for_the_one_who_does_it(self):
+        self.assertIn("Open the app", draw(how=["Open the app"]))
+        self.assertNotIn("Open the app", draw(how=["Open the app"], stage="review", turn="others"))
 
     def test_only_an_own_action_can_be_given(self):
         there = lambda **more: 'data-give="W-1"' in draw(**more)
