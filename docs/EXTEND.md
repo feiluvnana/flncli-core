@@ -87,6 +87,7 @@ It runs every minute, so keep it fast and read only. After two minutes without a
 ## Add a language
 
 Recap and Translate: add the name in Settings. The page itself: copy the English phrases into `lang/<code>.json`, such as `{"Your turn": "…", "{0} of {1} passed.": "…"}`, and set `"interface": "<code>"` in `flncli.json`.
+To translate the names of your own steps and modes, or to change a text, put the same kind of file in `lang/<code>.json` in your flncli folder. Your texts win.
 
 ## Add a flow
 

@@ -61,7 +61,7 @@ flncli-core/
     module.py       hooks (optional)
     prompt.md       lines for the assistant (optional, at most 10)
     *.md            flow files (optional)
-    vi.json         translations of its texts (first-class: required)
+    vi.json         translations of its texts, for your own modules too (first-class: required). A missing text stays English
     test_github.py  its tests
 your folder/
   flncli.json       "modules": {"github": {"on": true, …}}
@@ -231,6 +231,8 @@ Shown in Module:
 | `work` | The Work tab: part of `board.py`, `flows/work.md`, `pre.py` | Review limit, checklists, text rules, lessons; steps, modes, work folder (`file_only`) |
 | `practice` | `practice.py`, `flows/practice.md` | Subjects |
 | `challenge` | `practice.py` (same questions, own progress and history) | None. A missed question comes back in `practice` when that is on |
+| `chat` | `chats.py`, part of `board.py` | None. The chat with the assistant and its past sessions, about anything, not only work |
+| `memory` | `memory.py` | Folders of lessons, flows, memory files and skills (`file_only`) |
 | `daily` | part of `board.py` | Form of the daily note |
 | `recap` | `recap.py` | None. Off = no Recap and Translate buttons |
 | `tidy` | `tidy.py` | None |
@@ -238,6 +240,8 @@ Shown in Module:
 
 Why some are where they are:
 
+- **Core rules, not modules**: one task only once (`same.py`), Skip for good, closing what is no longer true, and no code handed over without an explanation. Every module gets them, and none can switch them off
+- **Progress** is core too (`progress.py`). A module reports what it is doing, and the page shows it in the same way for all
 - **Working hours**: a module by the rule, but in Overview, because slack, daily, reminders and tasks at a set time all use it. Today slack has its own hours and one count ignores the days off. After this there is one answer for all
 - **Language and assistant**: they differ per person, so they are modules. The part that must be the same stays core: running an agent and the list of what it may do without a question
 - **Hunt** is not a module. It is the scan modes of `work` plus the sources of the enabled modules
@@ -299,8 +303,8 @@ Each owns only these files. `board.py`, `config.py`, `loader.py`, `flncli.py` an
 |---|---|---|
 | A | github | `watch.py` (its GitHub part) |
 | B | slack, feeds, hours | `slack.py`, `ready.py`, `routine.py` |
-| C | practice | `practice.py`, `flows/practice.md` |
-| D | work, daily, recap | `pre.py`, `recap.py`, `flows/work.md` |
+| C | practice, challenge | `practice.py`, `flows/practice.md` |
+| D | work, daily, recap, chat, memory | `pre.py`, `recap.py`, `chats.py`, `memory.py`, `flows/work.md` |
 | E | tidy, improve, usage | `tidy.py`, `improve.py`, `flows/improve.md`, `stats.py` (only its page parts) |
 | F | language, assistant, notify | `board.html` and `lang/` (Overview, Module page, forms), `agents.json` |
 

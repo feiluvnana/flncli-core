@@ -140,7 +140,7 @@ Each item says what the assistant did and why (`did`), why it is your turn (`why
 
 ## Language
 
-The page, the icon and the notifications are in Vietnamese or English (Settings). The program is written in English; `lang/vi.json` holds the translation. A text that is missing there stays English, and a test fails.
+The page, the icon and the notifications are in Vietnamese or English (Settings). The program is written in English; `lang/vi.json` holds the translation. A text that is missing there stays English, and a test fails. A `lang/<code>.json` in your flncli folder wins over it.
 
 ## Slack
 
@@ -200,6 +200,8 @@ The page can do everything that needs you: start, allow, refuse, answer, review,
 | `pre.py` | checks and lessons before others see your work |
 | `routine.py` | what comes back by the calendar |
 | `slack.py` | the Slack check |
+| `same.py` | finds two items about the same task and merges them |
+| `chats.py`, `memory.py` | past chats, and what shapes the assistant's behaviour |
 | `explain.py`, `history.py` | what each change does, and the discussion of an item |
 | `tidy.py`, `improve.py` | clean up old data, and what flncli could do better |
 | `lang/` | the page in other languages |
@@ -214,6 +216,7 @@ The page can do everything that needs you: start, allow, refuse, answer, review,
 | `flncli.json` | your setup |
 | `flows/` | your ways of working |
 | `sources.py`, `scripts/` | your own connections |
+| `lang/` | your own translations (optional) |
 | `lessons.md`, `learned.md` | what you learned from mistakes, and what your assistant must remember |
 | `state/` | the data below |
 
@@ -225,6 +228,8 @@ The page can do everything that needs you: start, allow, refuse, answer, review,
 | `practice/cards.json` | questions and when they return |
 | `stats/log.jsonl` | one line for each thing that happened |
 | `recaps/` | saved recaps |
+| `chats/` | past chats with the assistant |
+| `memory/` | every change to the memory, and the older versions |
 | `archive/` | items finished more than 30 days ago |
 | `backup/` | one zip a day, the newest 14. To go back, stop flncli and unpack one in your flncli folder |
 | `.board.log` | errors of the server |
