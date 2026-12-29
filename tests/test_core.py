@@ -491,6 +491,25 @@ class Page(unittest.TestCase):
         with self.assertRaises(AssertionError):
             put(turn="you")
 
+    def test_a_long_new_file_and_a_big_removal_can_be_explained(self):
+        repo = ROOT / "long"
+        repo.mkdir()
+        run = lambda *a: subprocess.run(["git", "-C", str(repo), "-c", "user.name=a", "-c", "user.email=a@example.com", *a], check=True, capture_output=True)
+        run("init", "-b", "main")
+        (repo / "old.py").write_text("".join(f"old_{n}\n" for n in range(25)))
+        run("add", ".")
+        run("commit", "-m", "a")
+        (repo / "old.py").write_text("short\n")
+        (repo / "new.py").write_text("".join(f"line_{n % 50}\n" for n in range(1000)))  # the same code comes again and again
+        flncli("board", "put", "X-2", given=json.dumps({"title": "Long", "stage": "code", "turn": "claude", "repos": [{"name": "r", "dir": str(repo), "base": "main"}]}))
+        tell = lambda rows: flncli("board", "explain", "X-2", given=json.dumps([{"what": f"Part {i}", "why": "Needed", **x} for i, x in enumerate(rows)]))
+        with self.assertRaisesRegex(AssertionError, "at most 10 lines"):
+            tell([{"file": "new.py", "lines": "1-11"}])
+        self.assertIn("removed 1-25", tell([{"file": "old.py", "lines": "1"}]))  # the new line does not have to carry all that it replaces
+        out = tell([*({"file": "new.py", "lines": f"{n}-{n + 9}"} for n in range(1, 1000, 10)), *({"file": "old.py", "side": "old", "lines": f"{n}-{n + 9}"} for n in (1, 11, 21))])
+        self.assertIn("ok", out)
+        flncli("board", "put", "X-2", given='{"turn": "you"}')
+
     def test_draft_without_code(self):
         flncli("board", "put", "T-5", given=json.dumps({"title": "Essay", "stage": "code", "turn": "you", "draft": "Dear all"}))
         self.call("/act", {"type": "code_review", "key": "T-5", "ok": True, "note": "Shorter"})

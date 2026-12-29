@@ -80,7 +80,7 @@ It runs every minute, so keep it fast and read only. After two minutes without a
 
 `"lessons": "lessons.md"` names a file with one section for each lesson. A line `when: **/login/**, showDialog` says when it fits: a changed file, or a word in the added lines. `pre` and the page show only those.
 `"checklists": {"repo name": ["…"]}` shows beside the changes of that repository.
-`"limits": {"code_lines": 500, "open_days": 5, "need_tests_from": 20}` are the limits of `pre`.
+`"limits": {"code_lines": 500, "open_days": 5, "need_tests_from": 20}` are the limits of `pre`. `"explain_lines": 10` is how many changed lines one explanation may cover.
 `"text_rules": {"reply": {"start": "Hi", "lines": 5, "chars": 600, "must": [], "never": ["maybe"]}}` are for `board text`.
 `"reminder": "Could you review {title}? {url}"` is the text offered when nobody reviews, `"follow_up"` the one when nobody answers.
 
