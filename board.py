@@ -332,6 +332,25 @@ def unread(s):
     return [e for e in s.get("inbox", []) if e["seq"] > s.get("seen", 0)]
 
 
+def skipped():
+    """Keys, links and PRs of everything the user skipped."""
+    out = set()
+    for c in map(load, SD.glob("*.json")):
+        if c.get("stage") == "done" and c.get("skipped"):
+            out |= {c["key"], c.get("url"), *([c["pr"]] if isinstance(c.get("pr"), str) else c.get("pr") or [])}
+    return out - {None, ""}
+
+
+def drop_news():
+    """News about a skipped item that no chat has read yet is not worth a token."""
+    gone = skipped()
+    with locked("news") as s:
+        for e in unread(s):
+            if e["type"] == "news":
+                e["items"] = [x for x in e["items"] if not {x.get("key"), x.get("ref"), x.get("url")} & gone]
+        s["inbox"] = [e for e in s.get("inbox", []) if e["type"] != "news" or e["items"]]
+
+
 def hidden(items):
     """URLs whose row must not be shown again: an item of the page has it, or the user skipped it."""
     return {c.get("url") for c in items if c and (c.get("stage") != "done" or c.get("skipped"))} - {None, ""}
@@ -537,7 +556,9 @@ class Github:
                     s.update(title=x["title"], url=x["url"], **files(x), **{"from": x["from"], "stage": "candidate", "turn": "you", "action": x["title"][:90]})
 
     def tell(self, new):
-        """Pass only news to `wait`, one batch per check, so the agent is woken once."""
+        """Pass only news to `wait`, one batch per check, so the agent is woken once. What the user skipped is no news."""
+        gone = skipped()
+        new = [x for x in new if not {x["ref"], x.get("url"), key_for(x)} & gone]
         waits = [i for e in load(SD / "news.json").get("inbox", []) if e["seq"] > load(SD / "news.json").get("seen", 0) for i in e.get("items", [])]
         waiting = sum(i.get("stage") in ("code", "test", "review") and i.get("turn") == "you" for i in map(load, SD.glob("*.json")))
         hold = f"{waiting} things already wait for the user's review" if waiting >= config.setting("review_limit") else ""
@@ -576,7 +597,8 @@ class Github:
                 routine.given(x)
                 continue
             with locked(routine.key(x)) as s:
-                s.pop("later", None)
+                for k in ("later", "skipped", "was"):  # yesterday's skip was for yesterday
+                    s.pop(k, None)
                 s.update({k: x[k] for k in ("title", "url", "how", "why", "short", "refs", "urgent", "note") if k in x},
                          **{"from": "Routine", "stage": "action", "turn": "you", "action": x["title"], "due": x["day"], "since": now()})
                 if isinstance(s.get("how"), str):
@@ -801,7 +823,8 @@ def skip(gh, key):
     snooze(key, None)
     with locked(key_for(row), "you", "skip") as s:
         s.update(title=row["title"], url=row["url"], stage="done", turn="done", action="Skipped", skipped=True, **{"from": "GitHub"})
-        return s["key"]
+    drop_news()
+    return key_for(row)
 
 
 def mark(c):
@@ -1187,10 +1210,12 @@ def handler(port, token, gh, owner):
                         s.update(due=date(b["due"])) if b["due"] else s.pop("due", None)
                     elif b["type"] == "reopen" and s.get("stage") == "done":
                         stats.log("reopen", key=b["key"])
+                        was_skipped = s.pop("skipped", None)
                         if s.pop("closed_by", "") == "flncli":  # the user overrules it, so it is not closed again
                             s["kept"] = True
-                        s.pop("skipped", None)
                         s.update({"stage": "action", "turn": "you", "action": s["title"][:90], **{k: v for k, v in s.pop("was", {}).items() if v}})
+                        if was_skipped and s["turn"] == "claude":  # it was told to stop
+                            add_event(s, type="reopen")
                     elif b["type"] == "comment":
                         text = said(b["text"])
                         if not text:
@@ -1233,6 +1258,8 @@ def handler(port, token, gh, owner):
                         s.update(stage="code", turn="claude", action="Reading the issue before starting")
                     else:
                         raise ValueError("unknown action")
+                if b.get("how") == "skipped":
+                    drop_news()
                 self.send(200, "{}")
             except (ValueError, KeyError, TypeError, OSError, StopIteration) as e:
                 self.send(400, json.dumps({"error": str(e)}))
@@ -1659,7 +1686,7 @@ def main():
                     print(f"{p.stem} | cannot be read: {p}")
                 if not c or c.get("kind") == "news":
                     continue
-                print(f"{c['key']} | {c.get('stage')} | {c.get('turn')} | {c.get('action')} | {c.get('title')}")
+                print(f"{c['key']} | {'skipped' if c.get('skipped') else c.get('stage')} | {c.get('turn')} | {c.get('action')} | {c.get('title')}")
     except ValueError as e:
         sys.exit(f"Error: {e}")
 

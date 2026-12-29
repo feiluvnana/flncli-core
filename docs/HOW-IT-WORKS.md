@@ -79,13 +79,15 @@ GitHub can be turned off in Settings. It is one query a minute. It costs about 1
 | What | When |
 |---|---|
 | Something you put off until a day | on that day, or when something new happens to it |
-| Work that waits for others | after the days in Settings, with a text to copy. "I reminded them" lets it wait again, "They answered" gives it to your assistant, "Not needed" closes it. Both are in the menu of the item |
+| Work that waits for others | after the days in Settings, with a text to copy. "I reminded them" lets it wait again, "They answered" gives it to your assistant, "Skip this task" ends it. The last two are in the menu of the item |
 | Your PR that nobody reviews | after the days in Settings, with a reminder to copy |
 | Work that waits for another PR (`after`) | when that one is merged or closed |
 | Routines | on their day and time |
 | Questions you missed | see Practice |
 
-Closing works the same way: a merged PR and a closed issue leave the list by themselves. "Put back" undoes it, and then it stays until you close it. A review you skipped stays away for good, also when the PR changes, until you put it back.
+Closing works the same way: a merged PR and a closed issue leave the list by themselves. "Put back" undoes it, and then it stays until you close it.
+
+"Skip" is for what you will not do. It is next to "I did this" and "Start this", and in the menu of work that has begun. What you skip goes to its own list, Skipped, and never counts as done. Your assistant stops work on it, and news about it wakes nobody. A review you skipped stays away for good, also when the PR changes. A skipped routine comes back at its next time. "Put back" undoes a skip.
 
 ## Before others see your work
 

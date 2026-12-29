@@ -87,7 +87,7 @@ After each event give the turn back: set `turn` to `you` or `others` and `action
 | `why` | why it is the user's turn |
 | `question` | `{"text", "options": []}`: something only the user can decide. Comes back as `reply` |
 | `daily`, `daily_group` | the item's line in the daily note, and its heading |
-| `skipped` | `true`: the user does not want this item, for example a review. It stays hidden, also when GitHub shows it again, and is never in the daily note. Set it only when the user says so; `null` brings it back |
+| `skipped` | `true`: the user does not want this item, for example a review. It is under Skipped, apart from Done, and does not count as done. News about it is dropped before you see it, and it is never in the daily note. Set it only when the user says so; `null` brings it back |
 | `due` | a date, such as `2030-01-31`. After that day the item is urgent |
 | `turn: "others"` | comes back to the user by itself after the days in Settings |
 | `draft` | shown in the `code` stage when there is no `repos`. The user approves it or writes what to change |
@@ -112,7 +112,8 @@ Every event has `key`, `seq`, `at` and `type`.
 | `challenge` | all questions of a PR are answered. A practice sends nothing | `passed` (80% right the first time, and every missed one right in the end), `first_try` such as `7/8`, `missed: [{id, aspect, question, right_in_the_end}]` | go on, or hand over what to read |
 | `skip_quiz` | in a hurry | | go on without arguing. The user can still take the questions later; that sends nothing until `challenge` |
 | `pick` | the user chose a `candidate` | | start it |
-| `close` | the user closed an `action` | `how`: `done` or `skipped` | nothing |
+| `close` | the user ended an item | `how`: `done` (they did it) or `skipped` (they do not want it) | `done`: nothing. `skipped`: do not do it. Stop helpers that work on it, spend no more tokens on it, do not bring it back or suggest it again. It is not done, so never report it as done |
+| `reopen` | the user took back a skip of something you worked on | | go on where it stopped |
 | `allow` | the user allowed `send` | `do`, `to` | `flncli board allowed KEY` right before acting, do exactly what it prints, then `flncli board sent KEY "what, to whom"` |
 | `deny` | don't send it | `do`, `to`, `text` (why, or what to change) | change it, or drop it |
 | `reply` | the answer to `question` | `question`, `text` | go on. It is never a yes to send something |

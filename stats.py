@@ -23,7 +23,7 @@ USES = {
     "view:today": "Today", "view:item": "A task", "view:code": "Code changes", "view:asked": "A review request", "view:practice": "Practice",
     "view:past": "Past practice", "view:stats": "Statistics", "view:settings": "Settings", "view:about": "About flncli",
     "allow": "Allow a text to be sent", "deny": "Don't send a text", "reply": "Answer your assistant's question", "asknote": "Tell your assistant what to do",
-    "skip": "Skip a review", "give": "Give a review to the agent", "pick": "Start a suggested task", "close": "Close a task", "reopen": "Put a task back",
+    "skip": "Skip a review", "give": "Give a review to the agent", "pick": "Start a suggested task", "close": "Close or skip a task", "reopen": "Put a task back",
     "later": "Put a task off", "dueday": "Set a due day", "nudge": "Answer a reminder", "addtask": "Add a task", "rev": "Accept or refuse a code change",
     "draft": "Accept or change a draft", "guess": "Guess before looking", "c": "Comment on a line", "ex": "Hide or show explanations", "split": "Side by side view",
     "v": "Mark a file as viewed", "t": "Mark a test result", "tdone": "Send test results", "recap": "Recap or translate", "reveal": "Show a file in its folder",
@@ -140,8 +140,8 @@ def summary():
                 chats.add(x["id"])
         elif k == "stage":
             c["started"] += x["to"] == "code"
-            if x["to"] == "done" and x.get("was") != "candidate" and x.get("how") != "Skipped":
-                how = "handled" if x.get("was") == "action" else "finished"
+            if x["to"] == "done" and (x.get("was") != "candidate" or x.get("how") == "Skipped"):
+                how = "skipped" if x.get("how") == "Skipped" else "handled" if x.get("was") == "action" else "finished"
                 c[how] += 1
                 record.append({"day": x["at"][:10], "key": x["key"], "title": x.get("title", ""), "as": how})
         elif k == "reopen":  # put back, so its last end does not count
@@ -170,7 +170,7 @@ def summary():
         jobs[t["day"], t["job"], t["model"]].update({"runs": 1, "usd": t.get("usd", 0), **n, **{k: t[k] for k in ("chats", "start", "full") if k in t}})
     return {"days": days, "tokens": [{"day": d, "model": m, **c} for (d, m), c in sorted(total.items())],
             "jobs": [{"day": d, "job": j, "model": m, **c} for (d, j, m), c in sorted(jobs.items())], "usage": used_summary(),
-            "record": record[-300:], "sent": sent[-100:]}
+            "record": [x for x in record if x["as"] != "skipped"][-300:], "sent": sent[-100:]}
 
 
 def table(days=7):

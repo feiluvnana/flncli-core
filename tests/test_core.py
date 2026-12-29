@@ -61,6 +61,39 @@ class Page(unittest.TestCase):
             r.add_header("Host", host)
         return json.loads(urllib.request.urlopen(r, timeout=20).read())
 
+    def test_skipped_is_not_done(self):
+        """A skip leaves the list, tells the assistant to stop, is counted apart from done and can be undone."""
+        see = lambda key: next(i for i in self.call("/data")["items"] if i["key"] == key)
+        count = lambda k: self.call("/stats")["days"].get(datetime.date.today().isoformat(), {}).get(k, 0)
+        for key, more in (("SK-1", {"stage": "code", "turn": "claude"}), ("SK-2", {"stage": "action", "turn": "you"}), ("SK-3", {"stage": "candidate", "turn": "you"})):
+            with board.locked(key) as s:
+                s.update(title=f"Try {key}", url=f"https://example.com/{key}", action="Something", **more)
+        done, skips = count("finished") + count("handled"), count("skipped")
+        with board.locked("news") as s:
+            s["kind"] = "news"
+            board.add_event(s, type="news", items=[{**ROW, "key": "SK-1", "ref": "SK-1"}])
+        for key in ("SK-1", "SK-2", "SK-3"):
+            self.call("/act", {"type": "close", "key": key, "how": "skipped"})
+            self.assertEqual((see(key)["stage"], see(key)["skipped"]), ("done", True))
+        self.assertEqual((count("skipped") - skips, count("finished") + count("handled")), (3, done))
+        self.assertFalse({"SK-1", "SK-2", "SK-3"} & {r["key"] for r in self.call("/stats")["record"]})
+        self.assertFalse([e for e in board.unread(board.load(board.SD / "news.json")) if any(i["ref"] == "SK-1" for i in e.get("items", []))])
+        board.Github().tell([{**ROW, "ref": "SK-1b", "title": "New comment", "url": "https://example.com/SK-1"}])  # news about it wakes nobody
+        self.assertFalse([e for e in board.unread(board.load(board.SD / "news.json")) if any(i["ref"] == "SK-1b" for i in e.get("items", []))])
+        self.assertTrue(see("SK-1")["skipped"])
+        self.assertEqual([(e["type"], e["how"]) for e in json.loads(flncli("board", "wait", "SK-1", "--seconds", "5"))], [("close", "skipped")])
+        self.assertIn("SK-1 | skipped", flncli("board", "list"))
+        self.assertEqual([(x["kind"], x["how"]) for x in self.call("/history?SK-1") if x["kind"] == "close"], [("close", "skipped")])
+        for key in ("SK-1", "SK-2", "SK-3"):
+            self.call("/act", {"type": "reopen", "key": key})
+        self.assertEqual([(see(k)["stage"], see(k)["turn"], see(k).get("skipped")) for k in ("SK-1", "SK-2", "SK-3")], [("code", "claude", None), ("action", "you", None), ("candidate", "you", None)])
+        self.assertEqual([e["type"] for e in json.loads(flncli("board", "wait", "SK-1", "--seconds", "5"))], ["reopen"])  # it was told to stop, so it is told to go on
+        self.assertEqual(count("skipped"), skips)
+        self.call("/act", {"type": "close", "key": "SK-2", "how": "done"})
+        self.assertEqual((see("SK-2").get("skipped"), count("finished") + count("handled")), (None, done + 1))
+        for key in ("SK-1", "SK-2", "SK-3"):
+            (board.SD / f"{key}.json").unlink()
+
     def test_strangers_are_refused(self):
         for more in ({"token": "wrong"}, {"host": "evil.example"}):
             with self.assertRaises(urllib.error.HTTPError) as e:
@@ -442,6 +475,17 @@ class Parts(unittest.TestCase):
         path.write_text(json.dumps({"key": "OLD-1", "title": "x", "due": "2030-01-01T17:00", "after": ["api#7"], "repos": [{"dir": "/x"}], "seq": 1, "inbox": [{"seq": 1, "at": "2030", "type": "note", "text": "hi"}]}))
         self.assertEqual(board.load(path)["title"], "x")
         self.assertEqual([e["text"] for e in board.wait(["OLD-1"], 3)], ["hi"])
+
+    def test_a_skipped_routine_comes_back_clean(self):
+        row = {"title": "Write the note", "day": "2030-01-08", "at": "daily 08:00"}
+        key = routine.key(row)
+        with board.locked(key) as s:
+            s.update(title="Write the note", stage="done", turn="done", action="Skipped", skipped=True, was={"stage": "action"})
+        with mock.patch.object(routine, "due", lambda: ([row], [])), mock.patch.object(routine, "given"):
+            board.Github().calendar()
+        c = board.load(board.SD / f"{key}.json")
+        self.assertEqual((c["stage"], c.get("skipped"), c.get("was")), ("action", None, None))
+        (board.SD / f"{key}.json").unlink()
 
     def test_a_routine_keeps_its_history_and_put_back_does_not(self):
         def end(key):
