@@ -192,6 +192,8 @@ def unfit(c):
         out["pr"] = "pr must be owner/repo#1, or a list of them"
     if isinstance(c.get("send"), dict) and not all(isinstance(c["send"].get(k), str) and c["send"][k].strip() for k in ("to", "text")):
         out["send"] = "send needs to and text"
+    elif isinstance(c.get("send"), dict) and (odd := [f"{k} has {x}" for k in (*SEND, "why") if (x := services.unseen(str(c["send"].get(k) or "")))]):
+        out["send"] = f"the user must see all of send, and nobody can see this character: {', '.join(odd)}"
     if "question" in c and not (isinstance(c["question"], dict) and isinstance(c["question"].get("text"), str) and texts(c["question"].get("options", []))):
         out["question"] = "question needs a text, and options must be a list of texts"
     if "did" in c and not objects(c["did"], "id", "what", "why"):

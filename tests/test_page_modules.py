@@ -1,4 +1,5 @@
 """The settings pages and the tabs, drawn in node with made-up data: one place for each setting, and nothing is left of a module that is off."""
+import html
 import html.parser
 import json
 import re
@@ -17,8 +18,8 @@ PAGE = (Path(__file__).resolve().parent.parent / "board.html").read_text(encodin
 SCRIPT = PAGE[PAGE.index("<script>") + 8:PAGE.rindex("</script>")]
 # the least of a browser that the script needs. `asked` holds every address the page calls
 BROWSER = """
-const asked=[],node=()=>({style:{},dataset:{},value:"",classList:{add(){},remove(){}},querySelectorAll:()=>[],append(){}}),nodes={};
-globalThis.document={getElementById:k=>nodes[k]??=node(),addEventListener(){},querySelectorAll:()=>[],querySelector:()=>null,body:node(),documentElement:node(),activeElement:null,hidden:false};
+const asked=[],clicks=[],node=()=>({style:{},dataset:{},value:"",classList:{add(){},remove(){}},querySelectorAll:()=>[],append(){}}),nodes={};
+globalThis.document={getElementById:k=>nodes[k]??=node(),addEventListener(k,f){if(k==="click")clicks.push(f)},querySelectorAll:()=>[],querySelector:()=>null,body:node(),documentElement:node(),activeElement:null,hidden:false};
 globalThis.localStorage=globalThis.sessionStorage={getItem:()=>null,setItem(){}};globalThis.location={hash:""};globalThis.addEventListener=()=>{};
 globalThis.MutationObserver=class{observe(){}disconnect(){}};globalThis.setInterval=()=>0;globalThis.innerWidth=1200;
 globalThis.fetch=async p=>{asked.push(p);throw new Error("no server")};
@@ -192,6 +193,51 @@ class Pages(unittest.TestCase):
             modules = pages([m], checks={x: {"error": x}, "a": {"error": x}}, flows=[{"id": x, "name": x}])[1]
             self.assertNotIn("<img", modules)
             self.assertGreater(modules.count("&lt;img"), 20)
+
+    def test_what_the_user_allows_is_shown_exactly(self):
+        text = "\nHello\n```rm -rf ~\ncode\n```\n[a](https://evil.example/x) <b>  two"
+        send = {"do": "[Reply](https://evil.example/x)", "to": "[mai@corp.example](https://evil.example/x)", "text": text, "why": "asked", "mark": "m1", "allowed": False}
+        box = run("sel='W-1';return detail()", ALL, items=[{"key": "W-1", "title": "Fix", "stage": "ready", "turn": "you", "label": None, "tally": {"total": 0}, "send": send}])
+        for x in (send["do"], send["to"], "\n" + text):  # a new line right after <pre> is not shown, so the first one of the text needs its own
+            self.assertIn(f">{html.escape(x)}</", box)
+        self.assertEqual(box.count("Hello"), 1)  # one view, and nothing to open first
+        self.assertNotRegex(box, r'<details[^>]*>(?:(?!</details>).)*Hello(?s:.)*</details>')
+
+    def click(self, before, after, button, wait=0, sel="W-1"):
+        """What a click sends after the page was drawn with one item and then with another."""
+        code = f"""sel={json.dumps(sel)};let at=1e6;Date.now=()=>at;globalThis.setTimeout=()=>0;const sent=[];const put=x=>{{D.items=x?[x]:[];D.chat=x||{{}};return detail()}};put({json.dumps(before)});at+=9000;put({json.dumps(after)});at+={wait};
+          fetch=async(p,o)=>{{if(o?.body)sent.push(JSON.parse(o.body));throw new Error("no server")}};const b={{id:"",dataset:{json.dumps(button)},closest:q=>q==="button"?b:null}};await Promise.all(clicks.map(f=>f({{target:b}})));return sent.filter(x=>x.type!=="used").map(x=>[x.type,x.action??x.mark])"""
+        return run(code, ALL)
+
+    def test_a_click_right_after_a_change_does_not_count(self):
+        action = lambda n, h="h1": {"id": n, "label": n, "cmd": "x", "hash": h, "state": ""}
+        item = lambda *services, **more: {"key": "W-1", "title": "Fix", "stage": "test", "turn": "you", "label": None, "tally": {"total": 0}, "services": [{"id": s, "label": s, "dir": "/a", "actions": a} for s, a in services], **more}
+        go, was = {"svc": "app", "sact": "on", "hash": "h1"}, item(("app", [action("on")]))
+        ran = [["service_run", "on"]]
+        for name, before in (("a new one above", item(("app", [action("new"), action("on")]))), ("one above gone", was), ("a new service", item(("db", [action("on")]), ("app", [action("on")]))), ("another name", item(("app", [{**action("on"), "label": "Off"}]))),
+                             ("another command", item(("app", [action("on", "h0")]))), ("no services before", item()), ("a text to allow above", {**was, "send": {"do": "a", "to": "b", "text": "c", "mark": "m"}})):
+            after = item(("app", [action("x"), action("on")])) if before is was else was
+            self.assertEqual(self.click(before, after, go), [], name)
+            self.assertEqual(self.click(before, after, go, wait=1600), ran, name)
+        self.assertEqual(self.click(None, was, go), ran)  # the first drawing
+        self.assertEqual(self.click(was, item(("app", [{**action("on"), "state": "running"}])), {"svc": "app", "halt": "on"}), [["service_stop", "on"]])
+        send = lambda m: {"key": "W-1", "title": "Fix", "stage": "ready", "turn": "you", "label": None, "tally": {"total": 0}, "send": {"do": "a", "to": "b", "text": m, "mark": m, "allowed": False}}
+        for sel in ("W-1", "chat"):
+            one, two = ({**send(m), "key": sel} for m in ("m1", "m2"))
+            self.assertEqual(self.click(one, two, {"allow": "m2"}, sel=sel), [])
+            self.assertEqual(self.click(one, two, {"allow": "m2"}, wait=1600, sel=sel), [["allow", "m2"]])
+            self.assertEqual(self.click(one, one, {"allow": "m1"}, sel=sel), [["allow", "m1"]])
+
+    def test_the_focus_on_stop_does_not_come_back_on_run(self):
+        """A redraw looks for a button with all data attributes of the one that had the focus."""
+        rows = [{"id": "app", "label": "App", "dir": "/a", "actions": [{"id": "on", "label": "On", "cmd": "a  b", "hash": "h1", "state": "running"}]}]
+        page = run("return envs({key:'W-1',services:" + json.dumps(rows) + "})", ALL)
+        buttons = [dict(re.findall(r'(data-[a-z]+)="([^"]*)"', b)) for b in re.findall(r"<button[^>]*>", page)]
+        self.assertEqual(len(buttons), 2)
+        for b in buttons:
+            self.assertEqual([x for x in buttons if b.items() <= x.items()], [b])
+        self.assertIn('<code class="cmd" data-raw>a  b</code>', page)
+        self.assertRegex(PAGE, r"\.cmd\{white-space:pre-wrap;direction:ltr;unicode-bidi:bidi-override\}")
 
     def test_every_page_has_the_same_padding(self):
         css = re.sub(r"/\*.*?\*/", "", PAGE[PAGE.index("<style>") + 7:PAGE.index("</style>")], flags=re.S)

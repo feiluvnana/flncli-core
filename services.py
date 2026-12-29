@@ -15,6 +15,7 @@ import subprocess
 import sys
 import threading
 import time
+import unicodedata
 
 import config
 import system
@@ -29,15 +30,40 @@ TURN, LOCK = threading.Lock(), threading.RLock()  # one start or stop at a time;
 RUNS, LOST = {}, set()  # {(item, service, action): run}, and those that a crash left behind
 closed = False
 ESC = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]|\x9b[0-?]*[ -/]*[@-~]|\x1b[\]PX^_][^\x07\x1b\n]*(?:\x07|\x1b\\)?|\x1b.?")
-HIDE = [(re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(?:-----END [A-Z ]*-----|\Z)", re.S), "***"),
-        (re.compile(r"""((?:token|secret|passw(?:or)?d|pwd|api[_-]?key|private[_-]?key|authorization|cookie|credentials?)[\w-]*["']?\s*[:=]\s*)(?:(?:bearer|basic)\s+)?[^\s,;]+""", re.I), r"\1***"),
+NAME = r"(?:token|secret|passw(?:or)?d|passphrase|pwd|api[_-]?key|private[_-]?key|credentials?)"
+QUOTED = r"""\\".*?(?:\\"|$)|"(?:\\.|[^"\\\n])*"?|'(?:\\.|[^'\\\n])*'?"""  # up to its closing quote, or to the end of the line
+HIDE = [(re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----.*?(?:-----END [A-Z ]*-----|\Z)", re.S), "***"),
+        (re.compile(r"\A.*-----END [A-Z ]*PRIVATE KEY(?: BLOCK)?-----", re.S), "***"),  # its first lines were cut off
+        (re.compile(rf"""((?:authorization|cookie)[\w-]*\\?["']?\s*[:=]\s*)(?:{QUOTED}|[^\n]+)""", re.I | re.M), r"\1***"),  # the whole line: the word before the secret can be any
+        (re.compile(rf"""({NAME}[\w-]*\\?["']?\s*[:=]\s*)(?:(?:bearer|basic)\s+)?(?:{QUOTED}|[^\s,;]+)""", re.I | re.M), r"\1***"),
+        (re.compile(rf"""((?<![\w-])--?[\w-]{{0,40}}?{NAME}[\w-]*[ \t]+)(?:{QUOTED}|\S+)""", re.I | re.M), r"\1***"),
         (re.compile(r"\b(bearer|basic)\s+[\w.~+/=-]{8,}", re.I), r"\1 ***"), (re.compile(r"://[^/\s@]+@"), "://***@"),
         (re.compile(r"\b(?:gh[pousr]_|github_pat_|glpat-|xox[a-z]-|sk-|AKIA|eyJ)[\w.-]{8,}"), "***")]
 
 
+# characters that show nothing although Python calls them printable, and those that only change the sign before them
+BLANK = re.compile("[\u034f\u115f\u1160\u17b4\u17b5\u180b-\u180f\u2800\u3164\ufe00-\ufe0f\uffa0\ufffc\U0001d159\U000e0100-\U000e01ef]")
+_EMOJI = "\u00a9\u00ae\u203c\u2049\u2122\u2139\u2190-\u21ff\u2300-\u27bf\u2900-\u297f\u2b00-\u2bff\u3030\u303d\u3297\u3299\U0001f000-\U0001faff"
+_HAN = "\u3400-\u9fff\uf900-\ufaff\U00020000-\U0003ffff"
+# what they are for: joined and coloured emoji, keycaps, flags of regions, and the written form of a Japanese name
+GOOD = re.compile(f"\r\n|(?<=[{_EMOJI}\ufe0f])\u200d(?=[{_EMOJI}])|(?<=[{_EMOJI}])[\ufe0e\ufe0f]|(?<=[0-9#*])\ufe0f(?=\u20e3)|(?<=[{_HAN}])[\ufe00-\ufe0f\U000e0100-\U000e01ef]"
+                  "|(?<=\U0001f3f4)[\U000e0030-\U000e0039\U000e0061-\U000e007a]{1,6}\U000e007f")
+
+
+def unseen(text):
+    """The first character that nobody can see or that turns the text around, such as "U+202E", or "". New lines, tabs and wide spaces are fine."""
+    new = re.compile(f"[{_EMOJI}]")  # an emoji may be newer than this Python
+    return next((f"U+{ord(x):04X}" for x in GOOD.sub("", text) if BLANK.match(x) or not (x.isprintable() or x in "\n\t" or unicodedata.category(x) == "Zs" or new.match(x))), "")
+
+
+def _shown(text):
+    """A link can lead to a folder with any name."""
+    return "".join(x if x.isprintable() and not BLANK.match(x) else f"\\u{ord(x):04x}" for x in text)
+
+
 def wrong(x):
     """What is wrong with the field `services`, or "". Everything the user reads before a click must be one line of visible text."""
-    line = lambda t, n: isinstance(t, str) and bool(t.strip()) and len(t) <= n and t.isprintable()
+    line = lambda t, n: isinstance(t, str) and bool(t.strip()) and len(t) <= n and t.isprintable() and not unseen(t)
     listed = lambda xs, n: isinstance(xs, list) and 0 < len(xs) <= n and all(isinstance(i, dict) and isinstance(i.get("id"), str) and ID.fullmatch(i["id"]) for i in xs) and len({i["id"] for i in xs}) == len(xs)
     if x == []:
         return ""
@@ -61,7 +87,7 @@ def wrong(x):
                 return name + "it needs exactly id, label and run"
             if not line(a["label"], 60):
                 return name + "label must be one line of at most 60 characters"
-            if not isinstance(run, list) or not 0 < len(run) <= ARGS or not all(isinstance(i, str) and len(i) <= LONG and i.isprintable() for i in run) or not run[0].strip() or NET.match(run[0]):
+            if not isinstance(run, list) or not 0 < len(run) <= ARGS or not all(isinstance(i, str) and len(i) <= LONG and i.isprintable() and not BLANK.search(i) for i in run) or not run[0].strip() or NET.match(run[0]):
                 return name + f'run must be a list such as ["npm", "run", "mock"], never one text: at most {ARGS} parts, each one line of at most {LONG} characters'
     return ""
 
@@ -100,14 +126,14 @@ def view(c):
     """`services` of one item as the page shows them: the exact command, its hash and the real state."""
     out = []
     for s in (c.get("services") or []) if c.get("stage") != "done" else []:
-        row = {"id": s["id"], "label": s["label"], "dir": os.path.realpath(s["dir"]), "actions": []}
+        row = {"id": s["id"], "label": s["label"], "dir": _shown(os.path.realpath(s["dir"])), "actions": []}
         if s.get("port"):
             row.update(port=s["port"], answers=_answers(s["port"]))
         for a in s["actions"]:
             id_, (_, args, mark) = (c["key"], s["id"], a["id"]), _command(c["key"], s, a)
             r = RUNS.get(id_)
             state = _state(r) if r else "unknown" if id_ in LOST else ""
-            row["actions"].append({"id": a["id"], "label": a["label"], "cmd": subprocess.list2cmdline(args) if system.WINDOWS else shlex.join(args), "hash": mark, "state": state,
+            row["actions"].append({"id": a["id"], "label": a["label"], "cmd": _shown(subprocess.list2cmdline(args) if system.WINDOWS else shlex.join(args)), "hash": mark, "state": state,
                                    **({"at": r["at"]} if r else {}), **({"code": r["code"], "out": clean(r["out"])} if state == "failed" else {})})
         out.append(row)
     return out

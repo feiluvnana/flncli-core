@@ -67,6 +67,39 @@ class Field(unittest.TestCase):
         self.assertEqual(services.clean(b"x" * services.KEEP + b"\nlast").strip(), "last")
         self.assertLessEqual(len(services.clean(b"line\n" * 500).split("\n")), services.LINES)
 
+    def test_whole_secrets_are_hidden(self):
+        for line, left in (('password="correct horse battery"', 'password=***'), ("SECRET='a b' ok", "SECRET=*** ok"), (r'{"token": "a\"b c", "n": 1}', '{"token": ***, "n": 1}'), (r'"{\"password\": \"a b\"}"', r'"{\"password\": ***}"'),
+                           ('password="never closed at all', "password=***"), ("run --token abc --port 3", "run --token *** --port 3"), ("run --db-password 'a b' x", "run --db-password *** x"), ("x -api-key abc", "x -api-key ***"),
+                           ("Authorization: Token abc def", "Authorization: ***"), ('{"Authorization": "Token abc def", "a": 1}', '{"Authorization": ***, "a": 1}'), ("Cookie: a=b; session=abc", "Cookie: ***"),
+                           ("first\nAbCd\nEfGh\n-----END RSA PRIVATE KEY-----\nlast", "***\nlast"), ("one\n-----BEGIN PRIVATE KEY-----\nAb\n-----END PRIVATE KEY-----\nlast", "one\n***\nlast"),
+                           ("Listening on http://localhost:3000", "Listening on http://localhost:3000")):
+            self.assertEqual(services.clean(line.encode()), left)
+        slow = time.monotonic()
+        for x in (b"-", b"token", b'"', b"a-", b"\\"):
+            services.clean((x * services.KEEP)[:services.KEEP - 1])
+        self.assertLess(time.monotonic() - slow, 5)
+
+    def test_a_blank_that_python_calls_printable_is_refused(self):
+        for x in "\u3164\u115f\u2800\uffa0\u034f\ufe0f":
+            for bad in (env("a", f"b{x}c"), env("a" + x), [{**env()[0], "label": f"The{x}app"}], [{**env()[0], "dir": f"{CORE}{x}"}]):
+                self.assertTrue(services.wrong(bad), hex(ord(x)))
+        self.assertEqual(services.wrong([{**env("cp", "Báo cáo.txt", "資料")[0], "label": "Chạy ⚙️ モック"}]), "")
+
+    @unittest.skipIf(system.WINDOWS, "links need a right there")
+    def test_the_name_behind_a_link_is_shown_in_full(self):
+        folder = Path(tempfile.mkdtemp()).resolve()
+        (folder / "a\u202eb\nc").mkdir()
+        (folder / "now").symlink_to(folder / "a\u202eb\nc")
+        self.assertEqual(services.view({"key": "E-1", "services": env(folder=folder / "now")})[0]["dir"], str(folder) + r"/a\u202eb\u000ac")
+
+    def test_the_user_sees_all_of_what_is_sent(self):
+        good = "Chào Mai, tiếng Vie\u0323\u0302t.\r\n\tとても　葛\U000e0100城\u00a0x 👩‍👩‍👧 ❤️ ❤️‍🔥 1️⃣ 👍🏽 🏳️‍🌈 👁️‍🗨️ 🧑🏽‍💻 🏴\U000e0067\U000e0062\U000e0065\U000e006e\U000e0067\U000e007f \U0001fae9"
+        self.assertNotIn("send", board.unfit({"send": {"do": good, "to": good, "text": good, "why": good}}))
+        for x in ("a\u202eb", "a\u2066b", "a\u200bb", "a\u200db", "\ufeffa", "a\u00adb", "a\u3164b", "a\ufe0fb", "1\ufe0f", "❤️\ufe0f", "a\U000e0061\U000e0062", "a\rb", "a\x1b[2Jb", "a\u2028b", "a\x00", "葛\U000e0100\U000e0101"):
+            self.assertTrue(services.unseen(x), ascii(x))
+            for k in ("do", "to", "text", "why"):
+                self.assertIn(f"{k} has U+", board.unfit({"send": {"do": "a", "to": "b", "text": "c", "why": "d", k: x}}).get("send", ""), ascii(x))
+
     def test_a_click_is_the_only_way_to_start(self):
         """A new caller of services.run must be looked at here first."""
         found = [f.name for f in CORE.rglob("*.py") if "tests" not in f.parts and re.search(r"services\.run\(|from services|services\._", f.read_text(encoding="utf-8"))]
@@ -142,7 +175,6 @@ class Processes(unittest.TestCase):
         until(lambda: self.see()["state"] == "ended")
         self.assertNotIn("out", self.see())
 
-    @unittest.skipIf(system.WINDOWS, "there are no process groups there")
     def test_a_service_runs_one_action_at_a_time(self):
         two = [{"id": x, "label": x, "run": SLEEP} for x in ("on", "off")]
         self.c["services"] = [*env(actions=two), {**env(actions=two)[0], "id": "db"}]
@@ -151,6 +183,7 @@ class Processes(unittest.TestCase):
             services.run("E-1", lambda: self.c, sid, aid, next(a for a in row["actions"] if a["id"] == aid)["hash"])
         self.assertEqual([[a["state"] for a in s["actions"]] for s in services.view(self.c)], [["stopped", "running"], ["running", ""]])
 
+    @unittest.skipIf(system.WINDOWS, "there are no process groups there")
     def test_only_own_processes_are_stopped_and_with_their_children(self):
         other = subprocess.Popen([PY, "-m", "http.server", "0", "--bind", "127.0.0.1"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, env={**os.environ, "PYTHONUNBUFFERED": "1"}, start_new_session=True)
         try:
