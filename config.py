@@ -53,15 +53,16 @@ FORMS = {**dict.fromkeys(("settings", "modules", "agents", "flows", "commands", 
 WRONG = {"file": "", "parts": []}  # what is wrong with flncli.json now, for the page and `flncli check`
 
 
-def fit(cfg):
-    """flncli.json without the parts that nothing can use. The file itself is not changed."""
+def fit(cfg, say=True):
+    """flncli.json without the parts that nothing can use. The file itself is not changed. say: this is the setup of now, so the page tells what is wrong."""
     bad = [f"{k} must be {word}" for k, (form, word) in FORMS.items() if k in cfg and not isinstance(cfg[k], form)]
     out = {k: v for k, v in cfg.items() if k not in FORMS or isinstance(v, FORMS[k][0])}
     if "flows" in out:
         good = {k: v for k, v in out["flows"].items() if isinstance(v, dict) and all(isinstance(v.get(x, ""), str) for x in ("name", "file", "skill"))}
         bad += [f"flow {k} must be an object with file or skill" for k in out["flows"] if k not in good]
         out["flows"] = good
-    WRONG.update(file="", parts=bad)
+    if say:
+        WRONG.update(file="", parts=bad)
     return out
 
 
@@ -206,6 +207,12 @@ def adopt(cfg):
         _mod = None
 
 
+def take(cfg):
+    """Go on with this content of flncli.json. A part that cannot be used stays as it was."""
+    good = fit(cfg)
+    adopt({**{k: CFG[k] for k in cfg if k not in good and k in CFG}, **good})
+
+
 def renew(cfg):
     """Load your sources again, after the user agreed to them on the page. Also what they import from your folder, or its old text would go on working."""
     global _mod
@@ -244,8 +251,7 @@ def reread():
         except (OSError, ValueError) as e:
             WRONG["file"] = str(e)
             return
-        good = fit(cfg)
-        adopt({**{k: CFG[k] for k in cfg if k not in good and k in CFG}, **good})  # a part that cannot be used stays as it was
+        take(cfg)
 
 
 def save(new):
@@ -267,9 +273,7 @@ def save(new):
         cfg = to_change(path)
         cfg.setdefault("settings", {}).update(good)
         system.save(path, "{\n" + ",\n".join(f"  {json.dumps(k)}: {json.dumps(v, ensure_ascii=False)}" for k, v in cfg.items()) + "\n}\n")
-    cfg = fit(cfg)
-    CFG.clear()
-    CFG.update(cfg)
+    take(cfg)  # and not the whole file: new code in it runs after a click or a restart only
 
 
 def to_change(path):

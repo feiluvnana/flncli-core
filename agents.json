@@ -1,18 +1,20 @@
 {
   "claude": {
-    "chat": ["claude", "--model", "{model}", "--autocompact", "150000", "{session}", "--allowedTools", "{allow}", "--agents", "{helpers}", "--agent", "{main}", "--append-system-prompt", "{role}", "{prompt}"],
+    "chat": ["claude", "--model", "{model}", "--autocompact", "150000", "{session}", "--allowedTools", "{allow}", "--settings", "{settings}", "--agents", "{helpers}", "--agent", "{main}", "--append-system-prompt", "{role}", "{prompt}"],
     "new": ["--session-id", "{id}"],
-    "job": ["claude", "-p", "--output-format", "json", "--model", "{model}", "--disallowedTools", "Edit,Write,NotebookEdit,Agent", "--append-system-prompt", "{role}", "{prompt}"],
+    "job": ["claude", "-p", "--output-format", "json", "--model", "{model}", "--disallowedTools", "Edit,Write,NotebookEdit,Agent", "--settings", "{settings}", "--append-system-prompt", "{role}", "{prompt}"],
     "text": ["claude", "-p", "--output-format", "json", "--model", "{model}", "--max-budget-usd", "0.10", "--no-session-persistence", "--tools", "", "--strict-mcp-config", "--setting-sources", "", "--system-prompt", "{role}", "{prompt}"],
     "stdin": true,
     "skill": "/{skill} {words}",
+    "env": {"BASH_MAX_OUTPUT_LENGTH": "12000", "CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS": "{max_helpers}"},
+    "fresh": true,
     "models": {"small": "haiku", "normal": "sonnet", "strong": "opus"},
     "main": {"tools": ["Agent", "Bash", "SendMessage", "TaskStop", "AskUserQuestion"], "description": "Hands out the user's work and keeps their page moving.",
              "prompt": "You hand out work to helpers and do none of it yourself. Bash is only for the `flncli` commands."},
     "helpers": {
-      "flncli-read": {"model": "small", "tools": ["Read", "Grep", "Glob", "Bash"], "description": "Light helper that finds and reads files, logs and command output, and returns only what was asked. Changes nothing."},
-      "flncli-work": {"model": "normal", "tools": ["Read", "Grep", "Glob", "Bash", "Edit", "Write"], "description": "Light helper that makes one change or draft on this computer and tests it. Name a stronger model for hard work."},
-      "flncli-check": {"model": "strong", "tools": ["Read", "Grep", "Glob", "Bash"], "description": "Light helper that reviews a change or checks facts strictly, without knowing your reasons. Changes nothing."}
+      "flncli-read": {"model": "small", "tools": ["Read", "Grep", "Glob", "Bash"], "omitClaudeMd": true, "maxTurns": 100, "description": "Light helper that finds and reads files, logs and command output, and returns only what was asked. Changes nothing."},
+      "flncli-work": {"model": "normal", "tools": ["Read", "Grep", "Glob", "Bash", "Edit", "Write"], "maxTurns": 200, "description": "Light helper that makes one change or draft on this computer and tests it. Name a stronger model for hard work."},
+      "flncli-check": {"model": "strong", "tools": ["Read", "Grep", "Glob", "Bash"], "maxTurns": 150, "description": "Light helper that reviews a change or checks facts strictly, without knowing your reasons. Changes nothing."}
     }
   },
   "cursor": {

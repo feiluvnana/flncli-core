@@ -26,6 +26,7 @@ import re
 import shutil
 import sys
 import tempfile
+import time
 import unicodedata
 import warnings
 from pathlib import Path
@@ -34,6 +35,7 @@ import config
 import loader
 import memory
 import system
+import workflows
 
 class NONE:
     """There is no value. A class, because a copy of it is still the same."""
@@ -47,7 +49,14 @@ FINDS = re.compile(r"glob|listdir|scandir|iterdir|\bwalk\b|import_module|__impor
 READS = re.compile(r"\bexec\b|\beval\b|\bsource\b|^\s*\. ", re.M)  # a script with this can run a file of any kind
 HIDING = re.compile("[\x00-\x08\x0b-\x1f\x7f\x85\u200b\u200e\u200f\u2028-\u202e\u2060-\u2069\ufeff]")  # what would make a text look different from what it is
 PRIVATE = re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY|\bgh[opsu]_\w{30}|\bgithub_pat_\w{30}|\bxox[abprs]-[\w-]{20}|\bAKIA[A-Z0-9]{16}\b|\bsk-[\w-]{30}")
-YES = ("Allow", "Don't allow", "Needs your yes", "Apply", "No", "This runs on your computer from now on", "What changes in your setup", "The exact text that goes out", "Undo")  # nobody may give these another meaning without a click
+YES = ("Allow", "Don't allow", "Needs your yes", "Apply", "No", "This runs on your computer from now on", "What changes in your setup", "The exact text that goes out", "Undo",
+       # the same for workflows: every button, and the words that say what a click means
+       "Turn on", "Turn off", "Try it", "Run now", "Read it and turn it on", "Run again", "Ask me again", "Done", "It finished, go on", "I did it myself", "It is done already", "Leave this step out", "Go on", "Go on with this run",
+       "Stop this run", "Yes, stop it", "Always allow this step", "Yes, always allow it", "Ask me each time again", "What it runs", "Leaves this computer", "Nothing, as far as it says", "You are asked each time", "Always allowed",
+       "Not turned on yet", "Changed, needs your yes again", "Runs everything, but what would be sent is only shown. A script that sends without saying so still sends.",
+       "From now on flncli does this step without asking you, this time too, whatever is in its files then. This ends when anything in the workflow changes, or when you end it under Workflows.",
+       "Stop this run? What is done stays done, and the steps after it do not happen.")  # nobody may give these another meaning without a click
+ONLY_WORDS = ("daily.form", "work.checklists", "work.text_rules")  # richer than a line, but nothing in them is run or opened, so they need no click
 STARTERS = ("start flncli.command", "start flncli.cmd", "start-flncli.sh")
 WORDS = re.compile(r"^lang/[^/]+\.json$|^modules/[^/]+/[a-z]{2,3}\.json$")  # the texts of the page in another language
 PART = re.compile(r"\w[\w .-]*(?<![ .])")
@@ -460,11 +469,15 @@ def _scripts(cfg, files):
     asks = [str(a) for v in (cfg.get("commands") or {}).values() if isinstance(v, list) for a in v]
     asks += [str(a) for x in (cfg.get("agents") or {}).values() if isinstance(x, dict) for v in x.values() if isinstance(v, list) for a in v]
     asks += [str(cfg["sources"])] if cfg.get("sources") else []
-    if not asks:
+    on = {id_ for id_, g in workflows.grants().items() if g.get("on") and not g.get("off")}
+    if not asks and not on:
         return set()
     names, many = _walk(files)
     text = lambda f: files[f] if f in files else _read(f)
     names = {f for f in names if files.get(f, b"") is not None}
+    flows = {f for f in names if f.startswith("workflows/")}  # these need no click here: each workflow has its own yes. What one that is on uses elsewhere has not
+    names -= flows
+    flows = {f for f in flows if f.split("/")[1] in on}
     code = {f for f in names if Path(f).suffix.lower() in CODE or Path(f).name.lower() in UNSAID or not system.WINDOWS and f not in files and os.access(config.ROOT / f, os.X_OK)}
     if many:
         return code
@@ -472,7 +485,7 @@ def _scripts(cfg, files):
     for f in names:  # its name, the words by which Python imports it, and its folders
         p = Path(f)
         about[f] = p.name, set(re.findall(r"\w+", p.parent.name if p.stem == "__init__" else p.stem)) if p.suffix == ".py" else None, p.parts[:-1]
-    todo = [("", "\n".join(asks))]
+    todo = [("", "\n".join(asks)), *((f, _plain(_read(f))) for f in flows if Path(f).suffix.lower() in CODE or Path(f).name == "workflow.json")]
     while todo:
         at, said = todo.pop()
         words, takes, finds = set(re.findall(r"\w+", said)), not at or READS.search(said), FINDS.search(said)
@@ -500,10 +513,12 @@ def _runs(cfg, files):
     """{what: its exact text} of everything that makes this computer run or read something. `files`: {name: new bytes, or None when it goes}."""
     say = lambda v: v if isinstance(v, str) else json.dumps(v, ensure_ascii=False, indent=1)
     data = lambda f: files[f] if f in files else _read(f)
+    cfg = config.fit(cfg, say=False)
     out = {f"{k}.{n}": say(v) for k in ("commands", "agents") if isinstance(cfg.get(k), dict) for n, v in cfg[k].items()}
     out |= {k: say(cfg[k]) for k in ("sources", "work_dir", "state_dir") if cfg.get(k)}
     for n, m in loader.modules().items():
-        out |= {f"{n}.{k}": say(v) for k, r in m["settings"].items() if r["file_only"] and (v := _raw(cfg, ["modules", n, k])) is not NONE}
+        out |= {f"{n}.{k}": say(v) for k, r in m["settings"].items() if r["file_only"] and f"{n}.{k}" not in ONLY_WORDS and (v := _raw(cfg, ["modules", n, k])) is not NONE}
+    out |= {"assistant.guard": "no: nothing asks you any more before your assistant sends something"} if _raw(cfg, ["modules", "assistant", "guard"]) is False else {}  # never by the one it watches
     outside = lambda f: config.ROOT not in (config.ROOT / Path(str(f)).expanduser()).resolve().parents
     out |= {f"flows.{k}": say(v["file"]) for k, v in (cfg.get("flows") or {}).items() if isinstance(v, dict) and v.get("file") and outside(v["file"])}
     out |= {"lessons": say(cfg["lessons"])} if cfg.get("lessons") and outside(cfg["lessons"]) else {}
@@ -659,7 +674,7 @@ def _put(name, data):
 
 
 def _use(cfg):
-    config.adopt(cfg)
+    config.take(cfg)
     loader.refresh()
 
 
@@ -739,7 +754,12 @@ def _waiting():
 
 def _wait(ops, what, why, of, values, files, new):
     _need(sum(map(len, new.values())) + sum(len(p["diff"]) for p in _show(values, files)) <= MAX_SHOWN, "this is too much to read before a yes. Make it smaller, or do it in parts")
-    about = sorted([*map(_name, values), *files])
+    about = [*files]
+    for u, (a, b) in values.items():  # of commands, agents and the like only the entry: two new commands are two proposals
+        a, b = (x if isinstance(x, dict) else None if x is NONE else x for x in (a, b))
+        parts = [k for k in {**(a or {}), **(b or {})} if (a or {}).get(k) != (b or {}).get(k)] if all(isinstance(x, (dict, type(None))) for x in (a, b)) else []
+        about += [".".join(map(str, [*u, k])) for k in parts] or [".".join(map(str, u))]
+    about.sort()
     for f in _waiting().glob("*.json"):
         if json.loads(f.read_text(encoding="utf-8")).get("about") == about:  # a better version of the same change
             f.unlink()
@@ -765,17 +785,34 @@ def _view(x):
     return {**shown, "id": x["id"], "at": x["at"], "mark": hashlib.sha256(json.dumps([x["id"], shown]).encode()).hexdigest()}, (raw, cfg0, values, files, cfg)
 
 
+SEEN = {}  # what `waiting` said last: every look compares the files, and the page asks every few seconds
+
+
 def waiting():
     """Every change that waits, as the page shows it. The oldest first."""
+    files = sorted(_waiting().glob("*.json"))
+    if not files:
+        return []
+    def mark(rows):
+        shown = {config.ROOT / x["name"] for r in rows for x in r["runs"] + r["parts"]}  # a file among them may be edited by hand meanwhile
+        return [(str(f), f.stat().st_mtime_ns, f.stat().st_size) if f.exists() else str(f) for f in [*files, _file(), config.STATE / ".changed", *sorted(shown)]]
+    if not SEEN or SEEN["mark"] != mark(SEEN["rows"]) or time.monotonic() - SEEN["at"] > 15:
+        rows = _all_waiting(files)
+        SEEN.update(mark=mark(rows), at=time.monotonic(), rows=rows)
+    return copy.deepcopy(SEEN["rows"])
+
+
+def _all_waiting(files):
     out = []
-    for f in sorted(_waiting().glob("*.json")):
+    for f in files:
         try:
             x = json.loads(f.read_text(encoding="utf-8"))
-        except (OSError, ValueError):  # answered in this moment
+            x = {"at": "", "what": "", "why": "", **x, "id": f.stem}
+        except (OSError, ValueError, TypeError):  # answered in this moment, or damaged
             continue
         try:
             out.append(_view(x)[0])
-        except (ValueError, OSError) as e:
+        except Exception as e:  # said beside this one, and the page goes on
             out.append({k: x[k] for k in ("id", "at", "what", "why")} | {"parts": [], "runs": [], "mark": "", "error": str(e)[:300]})
     return out
 

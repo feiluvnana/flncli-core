@@ -1,7 +1,7 @@
 {
   "title": "Work hours",
   "about": "Knows your working days and hours, so nothing is checked or offered in your free time.",
-  "icon": "cal",
+  "icon": "hours",
   "page": "overview",
   "on": true,
   "settings": {

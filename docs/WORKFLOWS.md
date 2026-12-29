@@ -59,7 +59,7 @@ Each step has `id` (small letters, digits, `_`), `name` (what the page shows) an
 |---|---|---|
 | `run` | A program or script | `run`: a list, one entry for each word. A file beside `workflow.json` is found by its name. No shell reads it: put `\|` and `>` in a script |
 | `write` | A model, without any tools | `ask`: what to write. `reads`: files it gets. `to`: the file for the answer. `size`: `small` (default), `normal`, `strong` |
-| `assistant` | Your assistant, with one helper | `job`: what to do and when it is done. `file`: instructions, such as `flows/essays.md`. `size`. It needs an open chat, else the step waits |
+| `assistant` | Your assistant, with one helper | `job`: what to do and when it is done. `file`: instructions, such as `flows/essays.md`. `size`. It needs an open chat, else the step waits. What `{title}` and the like stand for is given beside the job as data, so words of others are never part of it |
 | `you` | You | `how`: short lines. `shows`: files of this run that you read right there. `choices`: buttons. `text`: a question with a field |
 
 These fit every step:

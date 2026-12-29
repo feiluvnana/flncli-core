@@ -65,6 +65,25 @@ class Forgotten(Case):
         watch.remember("s", rows, **more)
         return [x["ref"] for x in new]
 
+    def test_opened_again_is_not_late(self):
+        old = {"a": {**ISSUE, "at": UTC(20)}}
+        self.look({"a": {**ISSUE, "at": UTC()}})
+        self.look({}, over=["a"])
+        watch.ROWS.write_text(json.dumps({"at": board.now(), "rows": {}}))
+        new = watch.changes("s", old)
+        self.assertEqual([(x.get("new"), x.get("late")) for x in new], [(True, None)])
+        watch.remember("s", old)
+        self.assertEqual(json.loads(watch.FILE.read_text())["_ended"], {"s": []})
+        self.assertTrue(watch.changes("s", {**old, "b": {**ISSUE, "at": UTC(20)}})[0]["late"])  # one that nobody ever saw
+
+    def test_the_count_of_failed_fixes_waits_for_the_news(self):
+        pr, row = {"ref": "me/a#1", "ci": "FAILURE", "conflict": False}, {"kind": "ci", "ref": "me/a#1"}
+        for _ in range(5):
+            out, stuck, count = watch.tries([dict(row)], [pr], save=False)
+        self.assertEqual((len(out), stuck), (1, set()))
+        watch.counted(count)
+        self.assertEqual(json.loads(watch.FILE.read_text())["_tries"], {"ci me/a#1": 1})
+
     def test_closed_is_forgotten_at_once_and_a_short_gap_is_not(self):
         self.look({"a": ISSUE})
         self.look({})

@@ -1,0 +1,12 @@
+{
+  "Calendar": "Lịch",
+  "Invitations you have not answered, and the meetings of today and your next workday. Read only: it never answers for you. Needs the Google Calendar connection of your claude.ai account.": "Lời mời bạn chưa trả lời, và các cuộc họp hôm nay cùng ngày làm việc kế tiếp. Chỉ đọc: không bao giờ trả lời thay bạn. Cần kết nối Google Calendar của tài khoản claude.ai.",
+  "through your claude.ai connection. It can only list events": "qua kết nối claude.ai của bạn. Chỉ có thể liệt kê sự kiện",
+  "a small model makes the one call": "một mô hình nhỏ gọi đúng một lần",
+  "Look for invitations this many days ahead": "Tìm lời mời trong bao nhiêu ngày tới",
+  "One that is further away comes when it is near.": "Lời mời xa hơn sẽ hiện khi đến gần.",
+  "You have not answered this invitation": "Bạn chưa trả lời lời mời này",
+  "Answered, moved away or over": "Đã trả lời, đã dời hoặc đã qua",
+  "Answer the invitation: {0}": "Trả lời lời mời: {0}",
+  "Meetings on {0}: {1}": "Họp ngày {0}: {1}"
+}

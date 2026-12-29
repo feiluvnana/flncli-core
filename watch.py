@@ -189,8 +189,9 @@ def usable(rows):
     return good, bad
 
 
-def tries(new, prs):
-    """Count failed fixes for each PR. After three, stop waking the agent: the user must look at the cause."""
+def tries(new, prs, save=True):
+    """Count failed fixes for each PR. After three, stop waking the agent: the user must look at the cause.
+    (what to tell, the PRs that are stuck, the counts). `save`: False when the news is not told yet. Then `counted` keeps them afterwards."""
     state = _state()
     count = state.get("_tries", {})
     good = {f"ci {p['ref']}" for p in prs if p["ci"] == "SUCCESS"} | {f"conflict {p['ref']}" for p in prs if p.get("mergeable", "MERGEABLE") == "MERGEABLE" and not p["conflict"]}
@@ -204,9 +205,15 @@ def tries(new, prs):
             if x["try"] > 3:
                 continue
         out.append(x)
-    if now != count:
+    if save:
+        counted(now)
+    return out, {k.split(" ")[1] for k, n in now.items() if n > 3}, now
+
+
+def counted(now):
+    state = _state()
+    if now != state.get("_tries", {}):
         system.save(FILE, json.dumps({**state, "_tries": now}, ensure_ascii=False))
-    return out, {k.split(" ")[1] for k, n in now.items() if n > 3}
 
 
 def last_read(source):
@@ -221,13 +228,14 @@ def last_read(source):
 def changes(source, now):
     """What is new or changed since last time. `remember` saves it, only after the news is safely on the page.
     `new` marks a row that was not there before, `late` one that is older than the last check and was not seen then."""
-    old = _state().get(source)
+    state = _state()
+    old, ended = state.get(source), (state.get("_ended") or {}).get(source) or []
     if old is None:
         return []
     out, read = [], last_read(source)
     for k, x in now.items():
         if old.get(k) != x["sig"]:
-            late = k not in old and x.get("at") and read and when(x["at"]) < read - LAG
+            late = k not in old and k not in ended and x.get("at") and read and when(x["at"]) < read - LAG
             out.append({**{f: v for f, v in x.items() if f != "sig"}, "size": RULES.get(x["kind"], "small"), **({"new": True} if k not in old else {}), **({"late": "It is older than the last check, and was not seen then"} if late else {})})
     return out
 
@@ -254,7 +262,10 @@ def remember(source, now, over=(), whole=True):
             open_[k] = [since, n]
     gone = {k: v for k, v in (old or {}).items() if k not in now and k not in over}
     merged = {**dict(list(gone.items())[-1000:]), **{k: x["sig"] for k, x in now.items()}}
-    if merged != old or open_ != (state.get("_open") or {}).get(source):
+    ended = (state.get("_ended") or {}).get(source) or []  # known once and over since then. Its time is old when it is opened again, and it is not late
+    now_ended = [k for k in dict.fromkeys([*ended, *(k for k in old or {} if k in over)]) if k not in now][-300:]
+    if merged != old or open_ != (state.get("_open") or {}).get(source) or now_ended != ended:
         state[source] = merged
+        state["_ended"] = {**(state.get("_ended") or {}), source: now_ended}
         state["_open"] = {**(state.get("_open") or {}), source: open_}
         system.save(FILE, json.dumps(state, ensure_ascii=False))

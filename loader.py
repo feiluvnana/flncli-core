@@ -306,7 +306,7 @@ def save(name, values, page=True):
         cfg = config.to_change(FILE)
         cfg.setdefault("modules", {}).setdefault(name, {}).update(good)
         system.save(FILE, "{\n" + ",\n".join(f"  {json.dumps(k)}: {json.dumps(v, ensure_ascii=False)}" for k, v in cfg.items()) + "\n}\n")
-    config.CFG.update(config.fit(cfg))
+    config.take(cfg)
     if good.get("on") is False:
         _next.pop(name, None)  # it reads at once when it is on again
         _code.pop(name, None)

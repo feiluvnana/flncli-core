@@ -85,6 +85,7 @@ Your agent writes it, with `flncli board change`. `{}` is enough to start. To ch
 | `commands` | your own commands: `{"collect": ["python3", "scripts/collect.py"]}`. They run in your flncli folder |
 | `github_probe` | an API path only the right `gh` account can read, if you have several accounts |
 | `agents` | more agents |
+| `helpers` | your own light helpers for the assistant, such as one with a single connection |
 | `models` | model size for each kind of news |
 | `interface` | language of the page |
 | `state_dir` | where the page's data goes (default `state`) |

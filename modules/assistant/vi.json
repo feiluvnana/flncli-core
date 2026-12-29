@@ -1,0 +1,13 @@
+{
+  "Assistant": "Trợ lý",
+  "How your assistant's chat works: what it asks before something leaves your computer, how many helpers it starts, and when it begins a fresh chat.": "Cách phiên chat của trợ lý làm việc: hỏi gì trước khi có thứ rời khỏi máy, mở bao nhiêu trợ lý phụ, và khi nào tự mở phiên chat mới.",
+  "Ask before something leaves this computer": "Hỏi trước khi có thứ rời khỏi máy này",
+  "When a command or a connection may send something and you allowed nothing on this page, you are asked in the terminal. It is a seat belt: a script can get past it. Counts from the next chat.": "Khi một lệnh hoặc kết nối có thể gửi gì đó mà bạn chưa cho phép trên trang này, terminal sẽ hỏi bạn. Đây chỉ là dây an toàn: một script vẫn có thể lọt qua. Áp dụng từ phiên chat sau.",
+  "Helpers at the same time, at most": "Số trợ lý phụ chạy cùng lúc, nhiều nhất",
+  "The rest waits its turn. Counts from the next chat.": "Phần còn lại chờ đến lượt. Áp dụng từ phiên chat sau.",
+  "Begin a fresh chat by itself": "Tự mở phiên chat mới",
+  "When the chat is long and nothing runs or waits, a new one goes on from this page. Claude on Mac and Linux only.": "Khi phiên chat đã dài và không có gì đang chạy hay đang chờ, một phiên mới làm tiếp từ trang này. Chỉ có với Claude trên Mac và Linux.",
+  "A chat is long from (tokens)": "Phiên chat tính là dài từ (token)",
+  "Your own helpers": "Trợ lý phụ của riêng bạn",
+  "More kinds of light helpers, for example one with a single connection, or other tools and models for the ones that are there.": "Thêm loại trợ lý phụ gọn nhẹ, ví dụ loại chỉ có một kết nối, hoặc đổi công cụ và model của các loại đang có."
+}

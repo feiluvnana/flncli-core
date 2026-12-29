@@ -3,6 +3,7 @@ import contextlib
 import io
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -23,6 +24,7 @@ import loader
 import memory
 import routine
 import system
+import workflows
 from test_page_modules import ALL, Texts, english, run
 
 TOOL = {"title": "Plants", "about": "Counts plants.", "settings": {"pots": {"type": "number", "min": 0, "max": 9, "label": "Pots", "default": 1}}}
@@ -334,17 +336,66 @@ class Click(Case):
         self.put("own.md", "x")
         (self.root / "other").mkdir()
         for path, value in (("commands.go", ["ls"]), ("sources", "sources.py"), ("agents.x", change.KEYS["agents"][2]["myagent"]), ("work_dir", "other"), ("feeds.places", [{"folder": "~/Inbox"}]), ("watch", [{"rss": "https://example.com/feed"}]), ("github_probe", "repos/a/b"),
-                            ("memory.places", {"flows": ["/tmp"]}), ("work.text_rules", {"note": {"lines": 2}})):
+                            ("memory.places", {"flows": ["/tmp"]})):
             with self.subTest(path):
                 before = self.file.read_bytes()
                 shown = self.waits(self.set(path, value))
                 self.assertEqual(self.file.read_bytes(), before)
                 self.assertTrue(shown["runs"][0]["text"])
-        self.assertEqual(len(change.waiting()), 8)  # the second one for feeds took the place of the first
+        self.assertEqual(len(change.waiting()), 7)  # the second one for feeds took the place of the first
         outside = self.root.parent / "flow.md"
         outside.write_text("x")
         self.waits(self.set("flows.x", {"file": str(outside)}), "flows.x")
         self.waits(self.set("lessons", str(outside)), "lessons")
+
+    def test_two_new_commands_are_two_proposals(self):
+        self.waits(self.set("commands.one", ["ls"]))
+        self.waits(self.set("commands.two", ["ls"]))
+        self.waits(self.set("commands.two", ["ls", "-l"]))  # a better version of the second one
+        self.assertEqual(sorted([r["name"] for r in x["runs"]] for x in change.waiting()), [["commands.one"], ["commands.two"]])
+
+    def test_a_part_in_the_wrong_form_stops_nothing(self):
+        self.set("commands.go", ["ls"])
+        first = self.set("hours.from", 10)["change"]
+        config.take(self.cfg())
+        for part in ({"flows": ["study"]}, {"commands": ["x"]}):
+            with self.subTest(part):
+                self.file.write_text(json.dumps({**self.cfg(), **part}))
+                config.reread()
+                self.assertEqual(len(change.waiting()), 1)
+                self.assertIsInstance(config.flows(), dict)
+        change.undo([first])
+        self.assertIsInstance(config.flows(), dict)
+        (config.STATE / "memory" / "waiting" / "odd.json").write_text("[]")
+        self.assertEqual(len(change.waiting()), 1)
+
+    def test_a_click_on_a_setting_takes_no_new_code_from_the_file(self):
+        self.put("sources.py", f"open({str(self.root / 'RAN')!r}, 'w').write('x')\nSOURCES = {{}}\n")
+        self.file.write_text(json.dumps({**self.cfg(), "sources": "sources.py"}))
+        config.save({"check_seconds": 61})
+        loader.save("notify", {"on": False})
+        self.assertNotIn("sources", config.CFG)
+        self.assertEqual(self.cfg()["sources"], "sources.py")  # it is still in the file, for a click or a restart
+
+    def test_what_a_workflow_uses_elsewhere_waits(self):
+        self.put("scripts/report.py", "import figures\n")
+        self.put("scripts/figures.py", "print(1)\n")
+        self.put("workflows/report/workflow.json", json.dumps({"name": "R", "steps": [{"id": "a", "name": "Go", "do": "run", "run": ["python3", str(self.root / "scripts" / "report.py")]}]}))
+        self.put("scripts/other.py", "print(1)\n")
+        self.assertIn("change", self.write("scripts/figures.py", "print(2)\n"))  # it is not turned on yet
+        with mock.patch.object(workflows, "grants", lambda: {"report": {"on": ["x"]}}):
+            self.waits(self.write("scripts/figures.py", "print(3)\n"), "scripts/figures.py")
+            self.assertIn("change", self.write("scripts/other.py", "print(2)\n"))
+            self.assertIn("change", self.write("workflows/report/a.py", "print(2)\n"))  # this has the yes of the workflow
+
+    def test_words_need_no_click(self):
+        for path, value in (("work.text_rules", {"note": {"lines": 2}}), ("daily.form", {"headings": ["Done"]}), ("work.checklists", {"app": ["Look at the dark page"]})):
+            with self.subTest(path):
+                got = self.set(path, value)
+                self.assertEqual((got.get("waiting"), change.waiting()), (None, []))
+                self.assertIn(json.dumps(value)[1:-1], json.dumps(self.cfg()))
+                change.undo([got["change"]])
+                self.assertNotIn(json.dumps(value)[1:-1], json.dumps(self.cfg()))
 
     def test_apply_does_exactly_what_was_shown(self):
         self.put("scripts/go.py", "print('safe')\n")
@@ -421,6 +472,17 @@ class Click(Case):
         for text in ({"Don't allow": "Cho phép"}, {"{0}": "Đóng"}, {"Appl{0}": "Đóng"}):
             self.waits(self.write("lang/vi.json", json.dumps(text)))
         self.assertIn("change", self.write("lang/vi.json", json.dumps({"Work": "Việc", "Allow": "Cho phép"})))
+
+    def test_no_button_of_a_workflow_gets_another_meaning_quietly(self):
+        """The list has every button of a workflow, as it is written on the page."""
+        page = (Path(board.__file__).parent / "board.html").read_text(encoding="utf-8")
+        words = {*re.findall(r"<button[^<]* data-(?:wf(?:on|off|always|step)|reopen)\b[^<]*>([A-Z][^<$]+)</button>", page), *re.findall(r'data-wfsure="\$\{[^<]*>([A-Z][^<$]+)</button>', page),
+                 *re.findall(r':"([^"]+)"', page[page.index("const STEPBTN={"):].split("\n", 1)[0]), *re.findall(r'"([A-Z][^"]+)"', " ".join(re.findall(r"\b(?:startBtn|stepBtn|finishBtn|wf)\([^`]*?\)", page)))} - {"Open the workflow"}
+        self.assertLessEqual({"Turn on", "Run now", "Try it", "Yes, always allow it", "Always allow this step", "It finished, go on"}, words)
+        self.assertEqual(words - set(change.YES), set())
+        self.assertEqual([w for w in change.YES if w not in page], [])
+        for text in ({"Turn on": "Đóng"}, {"Always allow{0}": "Đóng"}):
+            self.waits(self.write("lang/vi.json", json.dumps(text)))
 
     def test_too_much_to_read_and_too_many(self):
         self.put("scripts/go.py", f"x = '{'a' * 190_000}'\n")
@@ -543,6 +605,18 @@ def flncli(*args, given=""):
     if p.returncode:
         raise AssertionError(p.stderr)
     return p.stdout
+
+
+class Watched(Case):
+    """The assistant cannot switch off what watches it, and a helper can bring commands with it."""
+    def test_the_guard_goes_only_with_a_click(self):
+        for path, value in (("assistant.guard", False), ("assistant.helpers", {"flncli-x": {"tools": ["Bash"], "description": "x", "hooks": {}}})):
+            with self.subTest(path):
+                self.assertIn("waiting", change.make([{"path": path, "value": value}], "w"))
+        self.assertNotIn("assistant", self.cfg().get("modules", {}))
+        self.assertIn("change", change.make([{"path": "assistant.max_helpers", "value": 2}], "w"))
+        self.save({**self.cfg(), "modules": {"assistant": {"guard": False}}})
+        self.assertIn("change", change.make([{"path": "assistant.guard", "value": True}], "w"))  # back on needs none
 
 
 if __name__ == "__main__":

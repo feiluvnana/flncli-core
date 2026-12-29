@@ -474,7 +474,7 @@ def requests(new, picked, me, groups, threads, tops, old, known={}, told=()):
     return out
 
 
-def turn(prompt, cwd, tool=TOOL):
+def turn(prompt, cwd, tool=TOOL, what="slack"):
     """Let the small model turn the pages. Returns everything it saw, also when it ran out of time or money."""
     line = [shutil.which("claude"), "-p", "--model", "haiku", "--max-budget-usd", "0.30", "--no-session-persistence",
             "--output-format", "stream-json", "--verbose", "--setting-sources", "", "--tools", "ToolSearch",  # none of the user's own permissions or hooks
@@ -492,7 +492,7 @@ def turn(prompt, cwd, tool=TOOL):
             pass
     d = next((e for e in events if e.get("type") == "result"), None)
     if d:
-        stats.usage("claude", "haiku", d, "slack")
+        stats.usage("claude", "haiku", d, what)
     return events
 
 
