@@ -57,6 +57,7 @@ main{padding:20px 28px 60px;overflow-y:auto;scrollbar-gutter:stable}
 main>*{max-width:1000px}main.wide>*{max-width:none}
 main h2{font-size:24px;font-weight:400;line-height:1.3;margin:0 0 8px;text-wrap:balance}main h2 span{color:var(--mute);font-weight:300}
 main h3{font-size:14px;font-weight:600;margin:24px 0 8px}
+#stamp .menu>summary{gap:6px;align-items:center;padding:3px 8px;color:var(--ink)}#stamp .menu>div{left:0;right:auto;width:min(420px,86vw);max-width:none}#stamp .menu p{margin:6px 8px}
 .top2{display:flex;gap:12px;align-items:flex-start}.top2 h2{flex:1}.top2 .menu{margin-top:2px}
 .links{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;color:var(--mute)}
 .state{display:inline-flex;gap:5px;align-items:center;border-radius:2em;padding:4px 11px;font-weight:500;color:#fff;background:var(--go)}
@@ -641,14 +642,17 @@ const tabbed=(i,g,kb,err)=>{if(i.digest)return recapBox(i.key,i.url,i.recap)+box
   ["talk","Discussion","chat",talk?talk+line:"",0],
   ["checks","Checks","check",checksBox(i)+found,["done","dropped","skipped"].includes(g)?0:bad]].filter(x=>x[3]),cur=T.find(x=>x[0]===tab)||T[0];
  return (T.length>1?`<div class="tabs">${T.map(([k,n,c,,m])=>`<button data-tab="${k}" aria-pressed="${k===cur[0]}">${ic(c)} <span>${n}</span>${m?` <span class="count">${m}</span>`:""}</button>`).join("")}</div>`:"")+cur[3]};
+// what is not healthy now, with what helps (health.py)
+const wellBox=H=>`<details class="menu" data-f="menu:health" ${folds["menu:health"]?"open":""}><summary>${ic("alert","x")} <span>${esc(H[0].what)}</span>${H.length>1?` <span class="count">${H.length}</span>`:""}</summary><div>${H.map(h=>`<p><b>${esc(h.what)}</b><br><span class="sub">${esc(h.do)}</span>${h.since?`<br><span class="sub">Since ${esc(h.since.slice(0,16).replace("T"," "))}</span>`:""}</p>`).join("")}</div></details>`;
 const draw=force=>{const s=JSON.stringify([D,sel,msg],still);if(!force&&s===last)return;
  if(composing){last="";return} // never disturb typing. The next round draws it
  const held=!force&&document.activeElement?.matches("main input:not([data-d]):not([type=checkbox]),main select");if(held)last="";
  last=s;
  const f=document.activeElement,keep=f?.dataset?.d,pos=keep&&f.selectionStart!=null?[f.selectionStart,f.selectionEnd]:null,same=f&&f!==document.body&&!keep?(f.id?"#"+CSS.escape(f.id):[...f.attributes].filter(a=>a.name.startsWith("data-")).map(a=>`[${a.name}="${CSS.escape(a.value)}"]`).join("")):"";
  const doing=D.items.filter(i=>i.running?.state==="working").sort((a,b)=>a.running.since<b.running.since?1:-1)[0];
- if(D.check)$("stamp").innerHTML=`${SPIN} <span>Checking for new work</span> <span data-raw>${esc(D.check.step)}</span>`;
- else $("stamp").textContent=D.trouble&&!D.github_error?`Not read: ${D.trouble}. See Settings, Tools`:D.github_error?`GitHub could not be read: ${D.github_error}`:!D.settings.github_on?"":D.github_at?`GitHub read at ${D.github_at.slice(11,16)}`:"Reading GitHub…";
+ if(D.health?.length)$("stamp").innerHTML=wellBox(D.health);
+ else if(D.check)$("stamp").innerHTML=`${SPIN} <span>Checking for new work</span> <span data-raw>${esc(D.check.step)}</span>`;
+ else $("stamp").textContent=D.github_error?`GitHub could not be read: ${D.github_error}`:!D.settings.github_on?"":D.github_at?`GitHub read at ${D.github_at.slice(11,16)}`:"Reading GitHub…";
  $("ear").innerHTML=D.busy||D.listening&&doing?`${SPIN} <span>Your assistant is working</span>${doing?` <span class="on" data-raw title="${esc(doing.title)}">${esc(nameOf(doing))}</span>`:""}`:D.listening?`${ic("dot","g")} <span>Your assistant is listening</span>`:`${ic("dot","y")} <span>Your assistant is off. What you send is saved.</span> <button class="sm" data-do="assistant">Open it</button>`;
  const sig=D.items.map(i=>i.key+i.stage+i.turn+i.later+i.daily).join();if(sig!==dnSig){dnSig=sig;DN=null}if(DN===null&&(sel==="today"||D.items.find(i=>i.key===sel)?.note===true)){DN="";pullDaily()}
  document.documentElement.lang=D.interface||"en";
@@ -667,7 +671,8 @@ const localise=root=>{if(!D||!Object.keys(D.lang).length)return;
 new MutationObserver((_,o)=>{o.disconnect();localise(document.body);o.observe(document.body,{childList:true,subtree:true})}).observe(document.body,{childList:true,subtree:true});
 const load=async()=>{try{if(ticket||!KEY)await enter();if(!KEY)return lock(true);const r=await call("/data");
   if(r.status===403)return lock(true);
-  const d=await r.json();lock(false);if(d.start&&d.start!==START&&stored()===KEY)return location.reload(); // flncli restarted, so this page may be an old one. Not when the browser keeps nothing: the key would be gone
+  const d=await r.json();lock(false);if(!r.ok){document.body.classList.add("down");$("stamp").textContent=`flncli cannot show the page: ${d.error}`;return}
+  if(d.start&&d.start!==START&&stored()===KEY)return location.reload(); // flncli restarted, so this page may be an old one. Not when the browser keeps nothing: the key would be gone
   D=d;document.body.classList.remove("down");
   if(!sel)sel="today";draw();pull();pullTalk()}
   catch(e){if(e===LOCKED)return;document.body.classList.add("down");if(!D)$("main").innerHTML="";$("stamp").textContent="flncli is not running. Double-click the flncli launcher to start it"}};
