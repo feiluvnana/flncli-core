@@ -64,6 +64,15 @@ class Calendar(unittest.TestCase):
         self.assertEqual([x["title"] for x in rows.values() if x["kind"] == "fyi"], [f"Meetings on {day}: 10:00 Talk b · 12:00 Talk own · 15:00 Talk a"])
         self.assertEqual(watch.usable(rows)[1], [])
 
+    def test_the_page_gets_what_another_process_read(self):
+        self.events = [event("a")]
+        first = self.read()
+        self.assertIsNone(self.read())
+        self.clean()  # a new process: the module is loaded again
+        self.assertEqual(self.read(), first)
+        self.assertIsNone(self.read())
+        self.assertEqual(len(self.calls), 1)
+
     def test_it_can_only_list(self):
         self.read()
         self.assertEqual([x[1:] for x in self.calls], [("mcp__claude_ai_Google_Calendar__list_events", "calendar")])

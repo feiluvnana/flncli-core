@@ -9,8 +9,9 @@ import slack
 import system
 
 TOOL = "mcp__claude_ai_Google_Calendar__list_events"
-SHOWN = config.STATE / "calendar" / "shown.json"  # {"at": the last look, "asks": {ref of an open invitation: {"url", "start"}}, "over": {ref: {"url", "at"}}}
+SHOWN = config.STATE / "calendar" / "shown.json"  # {"at": the last look, "asks": {ref of an open invitation: {"url", "start"}}, "over": {ref: {"url", "at"}}, "rows": what it found}
 KEPT = 5  # days that a closed invitation is said again. The look that found it may have been by a command, or the page was down
+TOLD = []  # did this process give its rows? The last look may have been by `flncli check`, and the page must hear of it too
 HOURS = 4  # between two looks. The first of a day comes with the start of work
 ASK = "Load {tool} with ToolSearch, then call it exactly once with this input:\n{input}\nThen answer only: done"
 
@@ -65,7 +66,7 @@ def read():
     old = system.stored(SHOWN)
     at = datetime.datetime.fromtimestamp(old.get("at", 0))
     if old and (not loader.working(now) or at.date() == now.date() and now - at < datetime.timedelta(hours=HOURS)):
-        return None
+        return None if TOLD else TOLD.append(1) or old.get("rows")
     today = now.date()
     soon = next((d for n in range(1, 31) if loader.working(d := today + datetime.timedelta(days=n))), today)
     events = [x for x in _events(now.replace(hour=0, minute=0, second=0, microsecond=0), now + datetime.timedelta(days=max(loader.setting("calendar.ahead"), (soon - today).days + 1))) if x.get("status") != "cancelled" and x.get("eventType", "DEFAULT") == "DEFAULT"]
@@ -92,6 +93,8 @@ def read():
     gone = {ref: {"url": x["url"], "at": now.timestamp()} for ref, x in old.get("asks", {}).items()}
     gone |= {ref: x for ref, x in old.get("over", {}).items() if now.timestamp() - x["at"] < KEPT * 86400}
     gone = {ref: x for ref, x in gone.items() if ref not in asks}
-    system.save(SHOWN, json.dumps({"at": now.timestamp(), "asks": asks, "over": gone}))
-    return rows + [{"id": f"over:{ref}", "ref": ref, "url": x["url"], "settled": "Answered, moved away or over"} for ref, x in gone.items()]
+    rows += [{"id": f"over:{ref}", "ref": ref, "url": x["url"], "settled": "Answered, moved away or over"} for ref, x in gone.items()]
+    system.save(SHOWN, json.dumps({"at": now.timestamp(), "asks": asks, "over": gone, "rows": rows}))
+    TOLD.append(1)
+    return rows
 
