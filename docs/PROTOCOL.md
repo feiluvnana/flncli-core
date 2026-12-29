@@ -13,7 +13,7 @@ An agent needs one skill: running shell commands. All text is UTF-8, all data is
 | `flncli board help [word]` | the part of this document about one command, field, event or heading. Without a word: what there is |
 | `flncli board today` | what waits for the user, in the order of the page. Lines with `News:` are only worth knowing |
 | `flncli board resume` | for the start of a chat: the same list, then what the chat before left unfinished, with what its last helper did and when. Go on from there and from `now`, never from the start. Also what was said only in the terminal, and which mode was done today. `--short`: only what is open now, for a chat that was just summarized |
-| `flncli board swept MODE` | this mode was done to its end. The next chat of today is told to look only at what came since, with 30 minutes of overlap. A mode that only began does not count. `work` when you started without a mode |
+| `flncli board swept MODE` | this mode was done to its end. The next chat of today is told to look only at what came since, with 30 minutes of overlap. A mode that only began does not count |
 | `flncli board news` | everything the sources have now, also what was there before flncli |
 | `flncli board pre KEY` | checks before others see it: tests, size, base, CI, open comments, old description. Prints the lessons that fit the change and writes the result in `checks` |
 | `flncli board allowed KEY` | is `send` allowed on the page? Prints exactly what, or no (exit code 1). Changes nothing |

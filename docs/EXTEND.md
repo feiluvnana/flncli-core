@@ -29,10 +29,30 @@ One entry in `agents.json`, or under `agents` in your `flncli.json`:
 - `{role}` is for standing instructions. Without it they go in front of `{prompt}`
 - `{allow}` becomes a permission list in Claude Code's format: read your flncli folder and the core, and run `flncli board`. Everything else keeps the agent's normal questions
 - `{helpers}` becomes the entry's `helpers` in Claude Code's `--agents` format: small helpers with few tools, which start with far fewer tokens than a general one. `model` is a size. Without `helpers`, leave it out
+- `{settings}` becomes Claude Code's `--settings` with the hooks of `guard.py`. Leave it out for another agent
+- `"env": {"NAME": "value"}` is set for this agent only, unless you set the name yourself. `{max_helpers}` is the number from Settings
+- `"fresh": true`: flncli may begin a fresh chat by itself. Only for an agent that writes its chats like Claude Code
 - `{main}` becomes the name of the chat itself in that same list, from the entry's `main`: its `tools` are all the chat has, so it can only hand out work. When a flow is a skill, the chat keeps all its tools
 - `{model}` must follow its option. When a size has no model, both are left out
 - `"stdin": true` gives the prompt of `text` through standard input. `{prompt}` must be last
 - `"skill": "/{skill} {words}"` if the agent has skills. Otherwise it is told to read the skill's file
+
+### Your own light helpers
+
+A general helper loads every connection. One with only the tools it needs is much smaller. Write it in `flncli.json`, under `helpers` or `modules.assistant.helpers`:
+
+```json
+"helpers": {
+  "flncli-tickets": {"model": "small", "tools": ["Bash", "mcp__tracker__get_ticket", "mcp__tracker__list_tickets"], "description": "Light helper that reads tickets. Changes nothing."},
+  "flncli-check": {"model": "normal"},
+  "flncli-read": null
+}
+```
+
+- They go on top of the ones in `agents.json`, by name: a new name adds one, a known name changes only the fields you give, `null` takes it away. `tools` and `description` are needed for a new one, `model` is a size or a real name
+- `mcp__tracker__*` gives every tool of a connection. Name single tools that only read when you can: fewer tokens, and nothing to send with
+- Other fields of [Claude Code's helpers](https://code.claude.com/docs/en/sub-agents) work too, such as `maxTurns` and `omitClaudeMd` (starts without your CLAUDE.md files, for a helper that only reads)
+- The rules for helpers are added by themselves, unless you give a `prompt`. `flncli check` says what is wrong
 
 | Agent | State |
 |---|---|
