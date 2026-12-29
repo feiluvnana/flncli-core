@@ -57,7 +57,7 @@ sequenceDiagram
   A->>A: runs flncli board wait again
 ```
 
-Code comments, test results and buttons travel the same way. Practice and challenge questions do not: the page marks them itself (see Practice). What both sides said stays in the discussion of the item (`history.py`).
+Code comments, test results and buttons travel the same way. Challenge questions do not: the page marks them itself. What both sides said stays in the discussion of the item (`history.py`).
 
 ## The one-minute check
 
@@ -83,7 +83,6 @@ GitHub can be turned off in Settings. It is one query a minute. It costs about 1
 | Your PR that nobody reviews | after the days in Settings, with a reminder to copy |
 | Work that waits for another PR (`after`) | when that one is merged or closed |
 | Routines | on their day and time |
-| Questions you missed | see Practice |
 
 Closing works the same way: a merged PR and a closed issue leave the list by themselves. "Put back" undoes it, and then it stays until you close it.
 
@@ -115,7 +114,6 @@ Every call reads the whole chat again, so a chat that starts small stays cheap. 
 The core knows no workflow. A **flow** is a set of instructions plus a tab:
 
 - `work`: your own `flows/work.md`, or the core's general one
-- `practice`: `flows/practice.md`, built in
 - your own: add it to `flows` in `flncli.json` and it gets a tab and the command `flncli <flow>`
 
 ## The tabs
@@ -123,16 +121,14 @@ The core knows no workflow. A **flow** is a set of instructions plus a tab:
 | Tab | For |
 |---|---|
 | Work | **Today** (what to do first, what only needs your yes, what is ready to check, what is coming, your daily note), everything that waits for you, and what your assistant is doing |
-| Practice | questions about the whole project, your weak points, and past practice with every answer explained |
-| Challenge | questions about one change, to check that you understand it: open ones, your score, and past ones |
 | Settings | all settings, **Statistics** (work done, answers, tokens, what you use in flncli, what left this computer) and **About flncli**: every tab, flow, connection and agent you have now |
 | your own flows | one tab each |
 
-## Practice and Challenge
+## Challenge
 
-Practice goes over the project again and again: rules, spec, flows, data, code. A challenge checks that you understand one change. They look the same and are counted apart. What you miss in a challenge comes back in Practice.
+A challenge is a few questions about the task you work on: its rules, its spec, what users see, its data, its code. It is optional. You can answer, skip or ignore it, and the task goes on all the same. Nothing comes back later.
 
-Every question has choices. The page mixes them, marks your click at once and shows why, and the one detail to remember. No model is needed for that. `practice.py` keeps each question you missed, in practice or in a PR challenge. A pass moves it one step: 1, 3, 7, 16, 35, then 90 days. A miss puts it back to tomorrow. Getting it right just after a miss does not count as learned, and it moves at most one step a day. You can stop a question for good in the list of weak points.
+Every question has choices. The page mixes them, marks your click at once and shows why, and the one detail to remember. No model is needed for that. The answered questions stay on their task (`challenge.py`). Questions from before 1.0.1 are kept in `state/archive/practice/`.
 
 ## Explanations
 
@@ -205,7 +201,7 @@ The page can do everything that needs you: start, allow, refuse, answer, review,
 | `explain.py`, `history.py` | what each change does, and the discussion of an item |
 | `tidy.py`, `improve.py` | clean up old data, and what flncli could do better |
 | `lang/` | the page in other languages |
-| `recap.py`, `practice.py`, `stats.py` | what their names say |
+| `recap.py`, `challenge.py`, `stats.py` | what their names say |
 | `progress.py` | what runs right now, from real state: sent, being worked on, no news, or the assistant is off |
 | `system.py` | every difference between macOS, Windows and Linux |
 | `menubar.swift`, `tray.ps1` | the icon on macOS and Windows |
@@ -225,7 +221,6 @@ The page can do everything that needs you: start, allow, refuse, answer, review,
 | `<KEY>.json` | one item on the page |
 | `news.json` | news waiting for the agent |
 | `hunt/watch.json` | what the check saw last time |
-| `practice/cards.json` | questions and when they return |
 | `stats/log.jsonl` | one line for each thing that happened |
 | `recaps/` | saved recaps |
 | `chats/` | past chats with the assistant |

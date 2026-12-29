@@ -12,7 +12,6 @@ import home  # noqa: E402, F401
 import board  # noqa: E402
 import config  # noqa: E402
 import history  # noqa: E402
-import practice  # noqa: E402
 import tidy  # noqa: E402
 
 OLD = "2020-01-01T10:00:00+00:00"
@@ -22,7 +21,6 @@ class Tidy(unittest.TestCase):
     def setUp(self):
         self.dir = Path(tempfile.mkdtemp())
         for target, name, value in ((config, "STATE", self.dir), (board, "SD", self.dir), (history, "DIR", self.dir / "history"),
-                                    (practice, "PAST", self.dir / "practice" / "past.json"), (practice, "FILE", self.dir / "practice" / "cards.json"),
                                     (config, "CFG", {"daily": {"today": "今日"}})):
             p = mock.patch.object(target, name, value)
             p.start()
@@ -35,29 +33,23 @@ class Tidy(unittest.TestCase):
     def read(self, path):
         return json.loads((self.dir / path).read_text())
 
-    def test_replaced_round_is_archived_and_not_shown_again(self):
-        self.put("practice", kind="practice", round="new", stage="quiz")
-        q = {"from": "practice", "id": "q1", "title": "", "at": OLD}
-        rows = {"a": {**q, "round": "old", "question": "free text", "verdict": "wrong"},
-                "b": {**q, "round": "old", "question": "answered", "verdict": "pass", "choices": ["x"]},
-                "c": {**q, "round": "new", "question": "current"}}
-        practice.PAST.write_text(json.dumps(rows))
-        practice.FILE.write_text(json.dumps({"1": {"question": "free text", "area": "a", "topic": "", "from": "practice"}}))
-        tidy.run()
-        self.assertEqual(sorted(self.read("practice/past.json")), ["b", "c"])
-        self.assertEqual(list(self.read("archive/practice-past.json")), ["a"])
-        self.assertNotIn("free text", [x["question"] for x in practice.past()])
+    def test_the_old_practice_is_moved_to_the_archive_and_never_over_older_files(self):
+        self.put("practice", kind="practice", stage="quiz", challenge={"items": [{"id": "q1", "question": "Why?"}]})
+        (self.dir / "practice" / "past.json").write_text('{"a": 1}')
+        (self.dir / "archive" / "practice").mkdir(parents=True)
+        (self.dir / "archive" / "practice" / "past.json").write_text('{"older": 1}')
+        self.assertIn("2 files of the old practice archived", tidy.run())
+        self.assertFalse((self.dir / "practice.json").exists() or (self.dir / "practice" / "past.json").exists())
+        self.assertEqual(self.read("archive/practice/practice.json")["challenge"]["items"][0]["question"], "Why?")
+        self.assertEqual((self.read("archive/practice/past.json"), self.read("archive/practice/past-2.json")), ({"older": 1}, {"a": 1}))
+        self.assertEqual(tidy.run(), [])
 
     def test_questions_without_a_text_are_repaired_or_archived(self):
-        row = {"from": "T-1", "round": "", "title": "A", "at": OLD, "verdict": "partial"}
-        practice.PAST.write_text(json.dumps({"a": {**row, "id": "q1", "topic": "Fees"}, "b": {**row, "id": "q2", "topic": "Lost"}}))
-        practice.FILE.write_text(json.dumps({"1": {"question": "Who pays?", "area": "Cart", "topic": "Fees", "from": "T-1", "due": "2099-01-01", "asked": 1, "missed": 1}}))
-        self.put("T-1", stage="quiz", turn="you", challenge={"total": 2, "items": [{"id": "q1", "topic": "Fees", "verdict": "partial"}, {"id": "q2", "topic": "Lost"}]})
+        (self.dir / "practice" / "cards.json").write_text(json.dumps({"1": {"question": "Who pays?", "topic": "Fees", "from": "T-1"}}))
+        self.put("T-1", stage="quiz", turn="you", challenge={"items": [{"id": "q1", "topic": "Fees", "verdict": "partial"}, {"id": "q2", "topic": "Lost"}]})
         tidy.run()
-        self.assertEqual({i: q["question"] for i, q in self.read("practice/past.json").items()}, {"a": "Who pays?"})
-        self.assertEqual(list(self.read("archive/practice-past.json")), ["b"])
-        c = self.read("T-1.json")["challenge"]
-        self.assertEqual((c["total"], [q["question"] for q in c["items"]]), (1, ["Who pays?"]))
+        self.assertEqual([q["question"] for q in self.read("T-1.json")["challenge"]["items"]], ["Who pays?"])
+        self.assertIn("Lost", (self.dir / "archive" / "tidy.jsonl").read_text())
 
     def test_earlier_note_and_done_item_are_closed_with_the_old_values_kept(self):
         self.put("note", note=True, due="2020-01-01", stage="ready", turn="you")

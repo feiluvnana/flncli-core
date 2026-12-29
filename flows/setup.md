@@ -12,13 +12,12 @@ Tell the user in a few lines what you found and what you would set up.
 
 ## 2. Ask only what you could not find
 
-At most five questions, one at a time, each with your suggestion:
+At most four questions, one at a time, each with your suggestion:
 
 1. What work should flncli help with, and in which folder does your agent work? (`work_dir`)
 2. Where does new work reach you? (GitHub, a ticket system, chat, mail, a calendar, a folder of files)
-3. What does one piece of work go through, from start to delivered? Where do you want to check it yourself? Do you want hard questions about it before it goes out?
+3. What does one piece of work go through, from start to delivered? Where do you want to check it yourself? Do you want a few questions about it, to check that you understand it? (They never block the work)
 4. What may I do without asking, and what always needs your yes? (Default: nothing leaves this computer without a yes)
-5. What do you want to get better at? (`subjects`)
 
 Also settle the languages and the default agent. Slack without a script needs Claude Code with its Slack connection.
 
@@ -26,7 +25,7 @@ Also settle the languages and the default agent. Slack without a script needs Cl
 
 | File | Content |
 |---|---|
-| `flncli.json` | `work_dir`, `flows`, `sources`, `commands`, `subjects`, `settings` (fields in the core's README) |
+| `flncli.json` | `work_dir`, `flows`, `sources`, `commands`, `settings` (fields in the core's README) |
 | `flows/work.md` | their way of working: the first line says what the flow does, then the stages, where to stop, rules, model size for each job. Start from the core's `flows/work.md` |
 | `flows/<name>.md` | one more flow for each different kind of work. Each gets its own tab. `steps` names its stages in their words |
 | `routines`, `days_off`, `daily` | what comes back by the calendar, and how their daily note looks (`docs/EXTEND.md`, "Routines") |

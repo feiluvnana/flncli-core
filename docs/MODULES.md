@@ -121,15 +121,15 @@ A hook is a function in `module.py`, found by its name. Data in, data out. Each 
 | `read()` | Rows, the same form as a source in `PROTOCOL.md`; `None` = nothing to read | github, slack, feeds |
 | `read_url(url)` | Text of a link, or `None` if it is not its link | github, a ticket system |
 | `settle(refs)` | Which of these are merged or closed | github |
-| `page()` | Its data for the page | github, practice, daily |
+| `page()` | Its data for the page | github, daily |
 | `changed(item)` | Nothing. Called after an item changed | slack |
-| `clicked(item, event)` | The new item after a click in one of its views, such as an answer to mark. Never called for `allow` | practice |
+| `clicked(item, event)` | The new item after a click in one of its views, such as an answer to mark. Never called for `allow` | challenge |
 | `before(item)` | Lines to look at before the user reviews or sends | work, github |
-| `tick(now)` | Nothing. Once each round, for work at a set time | hours, practice, daily |
-| `tidy()` | What it cleaned of its own data | practice, work, recap |
+| `tick(now)` | Nothing. Once each round, for work at a set time | hours, daily |
+| `tidy()` | What it cleaned of its own data | work, recap |
 | `signals()` | Facts for the improve helper: errors, tokens, unused parts | all with something to report |
 | `check()` | Lines for `flncli check` | github, work |
-| `command(args)` | Runs `flncli <name> …` | practice, daily, tidy, improve |
+| `command(args)` | Runs `flncli <name> …` | daily, tidy, improve |
 | `working(now)`, `quiet(now)` | Yes or no | only hours and notify |
 
 - No base class, no registry, no events between modules. `loader.each("read")` calls the hook of every enabled module
@@ -215,7 +215,7 @@ Shown in Overview:
 
 | Module | From | Settings |
 |---|---|---|
-| `language` | `lang/`, `config.py` | Page language, languages for translation and practice |
+| `language` | `lang/`, `config.py` | Page language, languages for translation |
 | `assistant` | `agents.json`, `assistant.md`, `learned.md` | Agent, model; own agents (`file_only`) |
 | `hours` | `routine.py` | Working days, from, to, days off, tasks at a set time |
 | `notify` | part of `board.py` | Notifications, quiet hours, remind after days, follow-up text |
@@ -229,8 +229,7 @@ Shown in Module:
 | `slack` | `slack.py` | Groups, bots |
 | `feeds` | `ready.py` | Folders and feeds (`file_only`) |
 | `work` | The Work tab: part of `board.py`, `flows/work.md`, `pre.py` | Review limit, checklists, text rules, lessons; steps, modes, work folder (`file_only`) |
-| `practice` | `practice.py`, `flows/practice.md` | Subjects |
-| `challenge` | `practice.py` (same questions, own progress and history) | None. A missed question comes back in `practice` when that is on |
+| `challenge` | `challenge.py`, `flows/challenge.md` | None. Optional questions on a task; never blocks it |
 | `chat` | `chats.py`, part of `board.py` | None. The chat with the assistant and its past sessions, about anything, not only work |
 | `memory` | `memory.py` | Folders of lessons, flows, memory files and skills (`file_only`) |
 | `daily` | part of `board.py` | Form of the daily note |
@@ -263,7 +262,6 @@ No data may be lost, and an old setup must work without a change by hand.
 | `settings.check_seconds` | `every` of github and feeds |
 | `watch` | `feeds.places` |
 | `settings.review_limit`, `work_dir`, `checklists`, `text_rules`, `lessons`, `flows.work` | `work.*` |
-| `subjects`, `flows.practice` | `practice.*` |
 | `daily` | `daily.*` |
 | `tidy`, `improve` set to `false` | `tidy.on`, `improve.on` |
 | `commands`, other `flows`, `sources.py` | Stay. Shown as "My scripts" |
@@ -294,7 +292,7 @@ The full test suite is green after every step. Start only when no other work on 
 `loader.py`, all `module.json` files, setting types, old keys in memory, `config.setting("module.key")`. Split `tests/test_core.py` by feature, so later parts do not edit the same file. The version hash includes `modules/`. `flncli check --public` and the neutral defaults come first, so every later commit is checked.
 
 **Step 2, one agent: `board.py`, `flncli.py` and `watch.py` call only hooks**
-Each module gets a thin `module.py` that calls the old file. Code that is inside `board.py` today (GitHub, Work, practice, daily, notify) goes straight into its `module.py`. Split the class that is both the round and the GitHub reader. Cut `assistant.md` into the core text and the `prompt.md` files. The fixed list of stages in `board.py` becomes the steps of `work`; the ids stay, so old items stay valid. After this the core names no feature. This is the hard step: do github first, then one module at a time, with the tests after each.
+Each module gets a thin `module.py` that calls the old file. Code that is inside `board.py` today (GitHub, Work, daily, notify) goes straight into its `module.py`. Split the class that is both the round and the GitHub reader. Cut `assistant.md` into the core text and the `prompt.md` files. The fixed list of stages in `board.py` becomes the steps of `work`; the ids stay, so old items stay valid. After this the core names no feature. This is the hard step: do github first, then one module at a time, with the tests after each.
 
 **Step 3, up to six agents in parallel: move the code**
 Each owns only these files. `board.py`, `config.py`, `loader.py`, `flncli.py` and `tests/home.py` are frozen; a needed change there is written down for step 4.
@@ -303,7 +301,7 @@ Each owns only these files. `board.py`, `config.py`, `loader.py`, `flncli.py` an
 |---|---|---|
 | A | github | `watch.py` (its GitHub part) |
 | B | slack, feeds, hours | `slack.py`, `ready.py`, `routine.py` |
-| C | practice, challenge | `practice.py`, `flows/practice.md` |
+| C | challenge | `challenge.py`, `flows/challenge.md` |
 | D | work, daily, recap, chat, memory | `pre.py`, `recap.py`, `chats.py`, `memory.py`, `flows/work.md` |
 | E | tidy, improve, usage | `tidy.py`, `improve.py`, `flows/improve.md`, `stats.py` (only its page parts) |
 | F | language, assistant, notify | `board.html` and `lang/` (Overview, Module page, forms), `agents.json` |

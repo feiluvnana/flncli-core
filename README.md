@@ -64,7 +64,6 @@ Your agent writes it. `{}` is enough to start.
 | `lessons`, `checklists`, `limits`, `text_rules`, `reminder`, `follow_up` | what to check before others see your work |
 | `sources` | a Python file with your own sources of news |
 | `commands` | your own commands: `{"collect": ["python3", "scripts/collect.py"]}`. They run in your flncli folder |
-| `subjects` | practice subjects |
 | `github_probe` | an API path only the right `gh` account can read, if you have several accounts |
 | `agents` | more agents |
 | `models` | model size for each kind of news |
@@ -77,8 +76,6 @@ Your agent writes it. `{}` is enough to start.
 - [How it works](docs/HOW-IT-WORKS.md): every part, what costs tokens, safety, problems
 - [Protocol](docs/PROTOCOL.md): how an agent talks to flncli
 - [Extend](docs/EXTEND.md): add agents, sources, routines, lessons, languages and flows
-
-`flncli practice "how flncli works"` asks you questions about it.
 
 ## Test
 

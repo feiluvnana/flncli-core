@@ -8,7 +8,6 @@ An agent needs one skill: running shell commands. All text is UTF-8, all data is
 |---|---|
 | `flncli board put KEY < patch.json` | create or change an item |
 | `flncli board wait [KEY] [--seconds N]` | wait for input, print a JSON list, end. With `--seconds` it prints `[]` when nothing came |
-| `flncli board practice [topic]` | start a practice round and print what to repeat |
 | `flncli board show KEY`, `flncli board list` | read the state |
 | `flncli board today` | what waits for the user, in the order of the page |
 | `flncli board resume` | for the start of a chat: the same list, then what the chat before left unfinished |
@@ -63,11 +62,10 @@ After each event give the turn back: set `turn` to `you` or `others` and `action
   "tests": [{"id": "t1", "do": "Wait 5 minutes", "expect": "Still logged in"}],
   "review": [{"id": "r1", "severity": "HIGH", "text": "…", "why": "Why it matters", "fix": "What you did about it, and why so", "status": "Fixed"}],
   "notes": ["What you decided, and what you rejected"], "summary": "One paragraph at the end",
-  "challenge": {"total": 5, "current": "q1", "must_know": ["…"], "rules": ["Shown above the questions"],
-    "items": [{"id": "q1", "area": "subject for the weak points", "aspect": "Why", "question": "What does line 13 return for `[]`?",
+  "challenge": {"must_know": ["Shown when the user skips the questions"],
+    "items": [{"id": "q1", "aspect": "Why", "question": "What does line 13 return for `[]`?",
       "code": {"path": "app/cart.py", "line": 12, "text": "…"}, "choices": ["`0`", "`None`"], "right": "`0`",
-      "why": "Why, and what is wrong with the others", "remember": "The core detail in one sentence"},
-      {"id": "q2", "card": "ID of a question to repeat as it is"}]}
+      "why": "Why, and what is wrong with the others", "remember": "The core detail in one sentence"}]}
 }
 ```
 
@@ -97,11 +95,11 @@ After each event give the turn back: set `turn` to `you` or `others` and `action
 
 ### Questions
 
-Practice (`practice`) and the challenge of an item use the same questions and nothing else in common: each has its own tab, progress and history. Ask about rules, spec, flows, contracts, data, operations and decisions, not only code (`flows/practice.md`).
+The challenge of an item is optional and never blocks it: put the questions, and go on with the work. Ask about rules, spec, flows, contracts, data, operations and decisions, not only code (`flows/challenge.md`).
 
-Every question has choices. A new one needs `question`, `choices`, `right` (exactly one of the choices), `why` and `remember`; one with only `id` and `card` is filled from the card. Send all questions at once.
+Every question has choices. It needs `question`, `choices`, `right` (exactly one of the choices), `why` and `remember`. Send all questions at once.
 The page mixes the choices, marks a click at once and shows `why` and `remember`. This needs no agent. Until then the page does not get the answer. `question`, `choices`, `why` and `remember` are markdown; HTML is shown as plain text.
-A missed question comes back in practice after 1, 3, 7, 16, 35 and 90 days. In the challenge of a PR it is also asked once more at the end. The text of a question is never dropped once it is stored: a question from before 1.0.1 has no choices, is shown as an old one and is not asked again.
+A missed question is not asked again. Answered questions stay on the item; `"challenge": null` removes only the open ones.
 
 Always give `url`, so the user can open the source. In `ready`, the state of the PR on GitHub sets `turn` and `action` by itself.
 
@@ -113,8 +111,8 @@ Every event has `key`, `seq`, `at` and `type`.
 |---|---|---|---|
 | `code_review` | the user read the diff or the draft | `ok`, `note` (what to change in a draft), `comments: [{id, file, line, side, code, text}]` | fix, then `put` `{"comments": [{"id": "c1", "status": "done", "reply": "…"}]}` |
 | `tests_done` | the user tried it | `tests: [{id, result, note}]` | go on, or fix and ask again. `result: null` means not tried |
-| `challenge` | all questions of a PR are answered. A practice sends nothing | `passed` (80% right the first time, and every missed one right in the end), `first_try` such as `7/8`, `missed: [{id, aspect, question, right_in_the_end}]` | go on, or hand over what to read |
-| `skip_quiz` | in a hurry | | go on without arguing. The user can still take the questions later; that sends nothing until `challenge` |
+| `challenge` | all questions of an item are answered | `passed` (80% right), `right` such as `7/8`, `missed: [{id, aspect, question}]` | nothing has to happen. You may hand over what to read |
+| `skip_quiz` | the user skipped the questions | | go on. They are skipped, not passed. The user can still take them later |
 | `pick` | the user chose a `candidate` | | start it |
 | `close` | the user ended an item | `how`: `done` (they did it) or `skipped` (they do not want it) | `done`: nothing. `skipped`: do not do it. Stop helpers that work on it, spend no more tokens on it, do not bring it back or suggest it again. It is not done, so never report it as done |
 | `reopen` | the user took back a skip of something you worked on | | go on where it stopped |
@@ -123,7 +121,6 @@ Every event has `key`, `seq`, `at` and `type`.
 | `reply` | the answer to `question` | `question`, `text` | go on. It is never a yes to send something |
 | `note` | the user wants something done with this item. The key `chat` is the general chat | `text` | do it on this computer, answer with `flncli board reply KEY < answer.txt`, then give the turn back |
 | `after` | what the item waited for is finished | `refs` | continue |
-| `practice` | the user started a practice | `topic` | write the round: 5 questions, all at once |
 | `news` | the one-minute check found something | `items: [{key, kind, from, ref, title, url, size, try}]`, `hold_new` | handle the batch with a helper of that `size` |
 | `scan` | the user picked a suggestion in the text box, or a routine | `mode`, `does` | run that mode of the work flow, or do what `does` says |
 

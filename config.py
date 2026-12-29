@@ -15,7 +15,6 @@ import system
 HOME = Path(__file__).resolve().parent
 USER = Path.home() / ".config" / "flncli" / "config.json"
 NAME = "flncli.json"
-SUBJECTS = ["My recent work", "How my work is organised", "Clear writing", "Planning and priorities"]  # setup replaces these
 
 
 def _find():
@@ -54,7 +53,6 @@ except (OSError, ValueError) as e:
 WORK = (ROOT / Path(CFG.get("work_dir", ".")).expanduser()).resolve()  # where the agent works, such as your code folder
 STATE = ROOT / CFG.get("state_dir", "state")
 LEARNED, LEARNED_MAX = ROOT / "learned.md", 6000  # lasting wishes of the user, part of every chat
-AREAS = CFG.get("subjects") or SUBJECTS
 
 
 def _number(low, high):
@@ -131,9 +129,10 @@ def save(new):
 
 def flows():
     """Your flows on top of the built-in ones. A flow is a skill or a file with instructions, plus a tab on the page."""
-    out = {"work": {"name": "Work", "file": str(HOME / "flows" / "work.md")},
-           "practice": {"name": "Practice", "file": str(HOME / "flows" / "practice.md")}}
+    out = {"work": {"name": "Work", "file": str(HOME / "flows" / "work.md")}}
     for k, v in CFG.get("flows", {}).items():
+        if k == "practice":  # a setup from before 1.0.1. Questions are part of a task now
+            continue
         out[k] = {"name": k.capitalize(), **out.get(k, {}), **v}
         if v.get("skill"):
             out[k].pop("file", None)

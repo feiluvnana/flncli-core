@@ -18,7 +18,6 @@ from home import CORE, ROOT  # noqa: E402
 import agents  # noqa: E402
 import board  # noqa: E402
 import config  # noqa: E402
-import practice  # noqa: E402
 import progress  # noqa: E402
 import stats  # noqa: E402
 import system  # noqa: E402
@@ -234,6 +233,31 @@ class Page(unittest.TestCase):
         r = urllib.request.Request(self.url + "/act", json.dumps(body).encode(), {"X-Board-Token": self.token, "Origin": origin or self.url})
         return json.loads(self.open.open(r, timeout=20).read())
 
+    def test_open_questions_never_block_a_task(self):
+        q = {"choices": ["Yes", "No"], "right": "Yes", "why": "It is so", "remember": "So it is"}
+        flncli("board", "put", "T-77", given=json.dumps({"title": "Fix the cart", "stage": "quiz", "turn": "you", "challenge": {
+            "items": [{"id": "q1", "question": "One?", **q}, {"id": "q2", "question": "Two?", **q}]}}))
+        self.call("/act", {"type": "answer", "key": "T-77", "id": "q1", "pick": "Yes"})
+        self.call("/act", {"type": "skip_quiz", "key": "T-77"})
+        s = self.item("T-77")
+        self.assertEqual((s["turn"], bool(s["challenge"]["skipped"]), s["challenge"]["items"][1].get("verdict")), ("claude", True, None))
+        self.assertEqual([e["type"] for e in board.load(board.SD / "T-77.json")["inbox"]], ["skip_quiz"])
+        flncli("board", "wait", "--seconds", "1")
+        flncli("board", "put", "T-77", given='{"stage": "done", "turn": "others"}')
+        self.assertEqual(self.item("T-77")["stage"], "done")
+        flncli("board", "put", "T-77", given='{"challenge": null}')
+        self.assertEqual([x["id"] for x in self.item("T-77")["challenge"]["items"]], ["q1"])
+
+    def test_the_item_of_the_old_practice_is_in_no_list(self):
+        old = board.SD / "practice.json"
+        old.write_text(json.dumps({"key": "practice", "title": "Old practice", "kind": "practice", "stage": "quiz", "turn": "you", "action": "Answer", "inbox": []}))
+        try:
+            self.assertNotIn("Old practice", json.dumps(self.call("/data")) + flncli("board", "list") + flncli("board", "resume"))
+            with self.assertRaises(Exception):
+                flncli("board", "put", "practice", given='{"title": "Practice", "stage": "quiz"}')
+        finally:
+            old.unlink()
+
     def test_question_goes_round(self):
         q = {"question": "Why?", "choices": ["Because é", "No reason"], "right": "Because é", "why": "SECRET why", "remember": "SECRET rule"}
         flncli("board", "put", "T-9", given=json.dumps({"title": "Tâche 日本語", "stage": "quiz", "turn": "you", "challenge": {
@@ -243,7 +267,6 @@ class Page(unittest.TestCase):
         shown = self.item("T-9")["challenge"]["items"]
         self.assertEqual((shown[0]["verdict"], shown[0]["right"], shown[0]["remember"]), ("wrong", "Because é", "SECRET rule"))
         self.assertNotIn("why", shown[1])
-        self.assertIn("Why?", [w["question"] for w in practice.weak()])
         self.assertEqual(board.load(board.SD / "T-9.json").get("inbox", []), [])  # marked here, so no agent is asked
         self.assertGreaterEqual(self.call("/stats")["days"][datetime.date.today().isoformat()]["answered"], 1)
 
@@ -910,20 +933,6 @@ class Parts(unittest.TestCase):
     def test_links_from_messages_are_checked(self):
         ok = "https://team.slack.com/archives/C1/p123"
         self.assertEqual(list(watch.slack_rows([(ok, "a"), ("https://evil.example/archives/C1/p1", "b"), (ok + '"><b', "c")])), ["slack:C1:123"])
-
-    def test_questions_come_back_later_each_time(self):
-        q, day = {"question": "Q", "area": "A"}, datetime.date(2030, 1, 1)
-        practice.record("practice", q, "wrong", day)
-        due = []
-        for n in range(1, 4):
-            practice.record("practice", q, "pass", day + datetime.timedelta(days=n))
-            due.append(next(c["due"] for c in practice.load().values() if c["question"] == "Q"))
-        self.assertEqual(due, ["2030-01-05", "2030-01-10", "2030-01-20"])
-        practice.record("practice", q, "pass", day + datetime.timedelta(days=3))  # twice on one day is one step
-        cid, c = next((i, c) for i, c in practice.load().items() if c["question"] == "Q")
-        self.assertEqual(c["due"], "2030-01-20")
-        practice.drop(cid)
-        self.assertNotIn(cid, practice.live())
 
     def test_commands_fit_each_agent(self):
         line = agents.command("claude", "chat", "GO", "ROLE", "small", ["--resume", "7"])

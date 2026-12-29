@@ -7,7 +7,6 @@
   flncli <link or ticket>     take one piece of work through the whole flow
   flncli add "..." [--due 2030-01-31] [--assistant]
                               put a task on the page, for you or for your assistant
-  flncli practice [topic]     questions that strengthen your knowledge. No topic: your weak points
   flncli run [small|normal|strong] "..."
                               one small job in a separate chat, such as a draft comment. It is told never to send anything
   flncli web                  only the page, no agent

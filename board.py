@@ -5,7 +5,6 @@
   flncli board stop                    stop the page this tool started
   flncli board put KEY < patch.json    merge into one item. Lists with ids merge by id; null removes a field
   flncli board explain KEY < notes.json   attach explanations to the changed lines, then print the lines that have none
-  flncli board practice [topic]        start a new practice and print what to repeat and the weak subjects
   flncli board wait [KEY] [--seconds N]   wait for input from the page, print it as JSON
   flncli board show KEY | list         read the state
   flncli board news                    what every source has now, and whether it is on the page
@@ -50,7 +49,7 @@ import explain  # noqa: E402
 import history  # noqa: E402
 import improve  # noqa: E402
 import memory  # noqa: E402
-import practice  # noqa: E402
+import challenge  # noqa: E402
 import pre  # noqa: E402
 import progress  # noqa: E402
 import recap  # noqa: E402
@@ -123,11 +122,16 @@ def read(key):
     return json.loads((SD / f"{key}.json").read_text())
 
 
+def old_practice(c):
+    """The one item of the separate practice of before 1.0.1. It is no work, so no list shows it. tidy.py moves it to the archive."""
+    return c.get("kind") == "practice" or c.get("key") == "practice"
+
+
 def load(path):
     """One item, or {} while it is being written or is not an item."""
     try:
         c = json.loads(path.read_text())
-        if not isinstance(c, dict) or "key" not in c or c.get("kind") != "news" and wrong(c):
+        if not isinstance(c, dict) or "key" not in c or c.get("kind") != "news" and wrong(c) or old_practice(c):
             return {}
         if c.get("stage") == "done" and c.get("action") == "Skipped":  # skipped before 1.0.1, which had no field for it
             c["skipped"] = True
@@ -296,11 +300,9 @@ def add_event(state, **event):
 
 
 def quiz_over(s):
-    """The last question is answered. Practice ends here; after a challenge the assistant hears once how it went."""
-    if practice.is_practice(s):
-        s.update(stage="done", turn="done", action="Practice finished")
-    else:
-        add_event(s, type="challenge", **practice.result(s))
+    """The last question is answered. Only an item that stands at the challenge moves; any other goes on as it was."""
+    if s.get("stage") == "quiz":
+        add_event(s, type="challenge", **challenge.result(s))
         s.update(turn="claude", action="Going on after the challenge")
 
 
@@ -452,7 +454,7 @@ def housekeeping():
             os.replace(f, SD / "archive" / f.name)
     part = path.with_suffix(".part")
     with zipfile.ZipFile(part, "w", zipfile.ZIP_DEFLATED, strict_timestamps=False) as z:
-        for f in [*SD.glob("*.json"), *(SD / "archive").glob("*.json"), *history.DIR.glob("*.jsonl"), *(SD / "chats").glob("*.jsonl"), *(SD / "memory").rglob("*.*"), practice.FILE, practice.PAST, stats.LOG, watch.FILE, config.LEARNED, config.ROOT / config.NAME]:
+        for f in [*SD.glob("*.json"), *(SD / "archive").glob("*.json"), *history.DIR.glob("*.jsonl"), *(SD / "chats").glob("*.jsonl"), *(SD / "memory").rglob("*.*"), *(SD / "archive" / "practice").glob("*.json"), stats.LOG, watch.FILE, config.LEARNED, config.ROOT / config.NAME]:
             if f.exists():
                 z.write(f, next((f"{n}{f.relative_to(d).as_posix()}" for n, d in (("", config.ROOT), ("state/", config.STATE)) if f.is_relative_to(d)), f.name))
     os.replace(part, path)
@@ -845,7 +847,7 @@ def address(port):
     return f"http://127.0.0.1:{port}/?k={page_key()}"
 
 
-MENU = ["Nothing is waiting for you", "Your turn", "Urgent", "more", "Assistant is working", "Open the page", "Practice", "Assistant is off: open it on the page",
+MENU = ["Nothing is waiting for you", "Your turn", "Urgent", "more", "Assistant is working", "Open the page", "Assistant is off: open it on the page",
         "Hide this icon", "flncli cannot read everything", "new things need you", "waiting for you"]  # the fixed texts of menubar.swift and tray.ps1
 
 
@@ -860,7 +862,7 @@ def menu_loop(port, gh):
             row = lambda i: {"key": i["key"], **dict(zip(("title", "sub"), (tr(short(i)[0]), short(i)[1]))), "icon": icon(short(i)[0]), "urgent": bool(i.get("urgent")),
                              "what": tr(i.get("action")) or i["title"], "name": i["title"], "due": i.get("due", "")}
             live = [i for i in snap["items"] if i.get("stage") not in ("done", "candidate") and not i["later"]]
-            you = [row(i) for i in sorted(live, key=lambda i: (i.get("kind") == "practice", bool(i.get("auto")))) if i.get("turn") == "you"]  # like the Today page
+            you = [row(i) for i in sorted(live, key=lambda i: bool(i.get("auto"))) if i.get("turn") == "you"]  # like the Today page
             you += [{"key": f"ask:{p['ref']}", "title": tr("Review PR"), "icon": "eye", "sub": p["ref"].split("/")[-1].replace("#", " #"), "urgent": False, "what": tr(f"Review a PR by {p['author']}"), "name": p["title"], "due": ""} for p in snap["asked"] if not p["later"]]
             if snap["chat"]["turn"] == "you":
                 you.append({"key": CHAT, "title": tr("Your assistant answered"), "icon": "bubble.left", "sub": "", "urgent": False, "what": tr("Read the answer of your assistant"), "name": "", "due": ""})
@@ -872,35 +874,6 @@ def menu_loop(port, gh):
         except Exception:
             pass  # a half-written item; the next round fixes it
         time.sleep(3)
-
-
-def begin_practice(topic, waiting, replace=True, again="", repeat=False):
-    """Start a new practice, or go on with the open questions of an earlier one. What was not answered is kept, never lost."""
-    path = SD / "practice.json"
-    if not path.exists():
-        SD.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps({"key": "practice"}))
-    with locked("practice") as s:
-        open_ = [] if s.get("stage") == "done" else practice.left(s)
-        busy = s.get("stage") != "done" and s.get("turn") == "claude" and not s.get("challenge")
-        if busy and waiting and not again and not repeat and s.get("topic") == topic:
-            return 0  # the same button twice
-        if (open_ or busy) and not replace:
-            raise ValueError("a practice is open")
-        questions, topic = practice.again(again) if again else (practice.ready()[:practice.ROUND], "") if repeat else ([], topic)
-        if repeat and not questions:
-            raise ValueError("nothing to repeat today")
-        practice.keep(s, over=True)
-        s.pop("challenge", None)
-        s.update(title="Practice", kind="practice", steps=False, stage="quiz", topic=topic, round=again or now(), turn="claude",
-                 action="Preparing your questions")
-        # a new choice replaces one that nobody has read yet, and answers to questions that are gone need no mark
-        s["inbox"] = [e for e in s.get("inbox", []) if e["seq"] <= s.get("seen", 0) or e["type"] != "practice"] if waiting else s.get("inbox", [])
-        if questions:
-            s.update(challenge={"items": questions}, turn="you", action="Answer the questions")
-        elif waiting:
-            add_event(s, type="practice", topic=topic)
-        return len(open_)
 
 
 def learned():
@@ -994,7 +967,7 @@ def daily(items, gh):
         return name({"title": x["title"], **{k: c[k] for k in ("daily", "daily_group") if c.get(k)}})
     ends = stats.summary()["record"] + gh.data.get("merged_on", [])
     before = [ended(x) for x in ends if last.isoformat() <= x["day"] < day.isoformat()]
-    live = [c for c in items if not c["later"] and c.get("kind") != "practice" and c.get("stage") not in ("candidate", "done") and not c["key"].startswith("routine-")]
+    live = [c for c in items if not c["later"] and c.get("stage") not in ("candidate", "done") and not c["key"].startswith("routine-")]
     waits = lambda c: c.get("turn") == "others" or c.get("nudge")
     now_ = [ended(x) for x in ends if x["day"] == day.isoformat()] + [name(c) for c in live if not waits(c) and (c.get("daily") or c.get("from") != "You" and (c.get("turn") == "you" or c.get("now")))]
     wait_ = [name(c) for c in live if waits(c)]
@@ -1018,7 +991,7 @@ def snapshot(gh):
     listening, busy = age(LISTEN) < 10, age(BUSY) < 45 * 60
     for path in sorted(SD.glob("*.json")):
         c = load(path)
-        if not c and path.name != "news.json" and path.exists() and time.time() - path.stat().st_mtime > 5:
+        if not c and path.name not in ("news.json", "practice.json") and path.exists() and time.time() - path.stat().st_mtime > 5:
             broken.append({"key": path.stem, "title": f"This item cannot be read: {path.name}", "stage": "action", "turn": "you", "action": "Ask your assistant to repair it", "auto": True, "broken": True})
         if not c or c.get("kind") == "news":
             continue
@@ -1037,11 +1010,11 @@ def snapshot(gh):
             e.setdefault("name", Path(e["dir"]).name)
         c["recap"] = recap.get(c["key"])
         if (c.get("challenge") or {}).get("items"):
-            c["challenge"]["items"] = practice.readable(c)
+            c["challenge"]["items"] = [q for q in c["challenge"]["items"] if q.get("question")]
         for q in (c.get("challenge") or {}).get("items", []):
-            practice.shuffle(f"{c['key']}{c.get('round', '')}", q)
-            if practice.hidden(q):
-                for k in practice.ANSWER:
+            challenge.shuffle(c["key"], q)
+            if challenge.hidden(q):
+                for k in challenge.ANSWER:
                     q.pop(k, None)
         # once in review, the real state on GitHub decides the next action
         if c.get("stage") == "ready" and not c.get("hold"):
@@ -1083,7 +1056,7 @@ def snapshot(gh):
     items.sort(key=lambda c: (not c.get("urgent"), bool(c.get("low")), str(c.get("due") or "9"), str(c.get("since") or "9")))
     chat = next((c for c in items if c["key"] == CHAT), {})
     items = [c for c in items if c["key"] != CHAT]
-    return {"items": items, "chat": {k: chat.get(k) for k in ("turn", "action", "updated", "running", "send", "question")}, "check": gh.running, "scan": progress.scan(load(SD / "news.json"), progress.took(BUSY), listening, busy), "practice": practice.summary(), "ready": len(practice.ready()), "weak": practice.weak(),
+    return {"items": items, "chat": {k: chat.get(k) for k in ("turn", "action", "updated", "running", "send", "question")}, "check": gh.running, "scan": progress.scan(load(SD / "news.json"), progress.took(BUSY), listening, busy),
             "flows": [{"id": k, "name": f["name"], "steps": f.get("steps"), "modes": f.get("modes") or []} for k, f in config.flows().items()], "listening": listening or busy, "busy": busy and not listening, "trouble": gh.trouble, "languages": config.setting("languages"), "settings": {k: config.setting(k) for k in config.SETTINGS},
             "agents": agents.installed(), "checks": {**{k: {} for k in gh.sources}, **gh.seen, **({"github": {"at": gh.at, "error": gh.error} if gh.error or gh.at else {}} if config.setting("github_on") else {})},
             "checklists": config.CFG.get("checklists", {}), "coming": routine.coming(), "project": str(config.ROOT), "learned": learned(), "lang": phrases(), "interface": config.setting("interface"), "interfaces": config.interfaces(), "locale": config.setting("interface"), "uses": list(stats.USES) if config.setting("usage_on") else [],
@@ -1149,8 +1122,6 @@ def handler(port, token, gh, owner):
                 return self.send(200, json.dumps(about(), ensure_ascii=False))
             if self.path == "/stats" and self.allowed():
                 return self.send(200, json.dumps({**stats.summary(), "merged": gh.data.get("merged_on", [])}, ensure_ascii=False))
-            if self.path == "/practice" and self.allowed():
-                return self.send(200, json.dumps(practice.past([x for p in SD.glob("*.json") if (x := load(p)).get("challenge")]), ensure_ascii=False))
             if self.path == "/chats" and self.allowed():
                 return self.send(200, json.dumps(chats.sessions(), ensure_ascii=False))
             if self.path == "/memory" and self.allowed():
@@ -1181,7 +1152,7 @@ def handler(port, token, gh, owner):
                     return self.send(200, json.dumps(memory.read(urllib.parse.parse_qs(url.query).get("id", [""])[0]), ensure_ascii=False))
                 except ValueError as e:
                     return self.send(400, json.dumps({"error": str(e)[:300]}))
-            self.send(403 if url.path in ("/", "/data", "/diff", "/stats", "/about", "/daily", "/practice", "/allowed", "/history", "/chats", "/chat",
+            self.send(403 if url.path in ("/", "/data", "/diff", "/stats", "/about", "/daily", "/allowed", "/history", "/chats", "/chat",
                                           "/memory", "/memory/entry") else 404, "{}")
 
         def do_POST(self):
@@ -1192,9 +1163,6 @@ def handler(port, token, gh, owner):
                 return self.send(400, json.dumps({"error": "too long"}))
             try:
                 b = json.loads(self.rfile.read(size))
-                if b.get("type") == "practice":
-                    begin_practice(str(b.get("topic", ""))[:300], True, bool(b.get("replace")), str(b.get("again") or ""), bool(b.get("repeat")))
-                    return self.send(200, "{}")
                 if b.get("type") == "settings":
                     config.save(b["values"])
                     gh.wake.set()
@@ -1253,9 +1221,6 @@ def handler(port, token, gh, owner):
                     return self.send(200, "{}")
                 if b.get("type") == "later":
                     snooze(str(b["key"]), until(b["until"]) if b.get("until") else None)
-                    return self.send(200, "{}")
-                if b.get("type") == "card":
-                    practice.drop(str(b["id"]), bool(b["drop"]))
                     return self.send(200, "{}")
                 if b.get("type") == "scan":
                     with locked("news") as s:
@@ -1318,10 +1283,10 @@ def handler(port, token, gh, owner):
                                   tests=[{k: t.get(k) for k in ("id", "result", "note")} for t in s.get("tests", [])])
                         s["turn"], s["action"] = "claude", "Reading your test results"
                     elif b["type"] == "answer":
-                        if practice.answer(s, b["id"], b.get("pick"), now()):
+                        if challenge.answer(s, b["id"], b.get("pick"), now()):
                             quiz_over(s)
                     elif b["type"] == "next" and s.get("challenge"):
-                        practice.go_on(s)
+                        challenge.go_on(s)
                     elif b["type"] == "close" and s.get("stage") != "done":
                         if b["how"] not in ("done", "skipped"):
                             raise ValueError("bad value")
@@ -1385,13 +1350,9 @@ def handler(port, token, gh, owner):
                         s["challenge"].pop("skipped", None)
                         if drop:
                             s["challenge"]["skipped"] = now()
-                        if practice.is_practice(s):
-                            s.update(stage="done", turn="done", action="Practice finished")
-                        elif drop:
-                            add_event(s, type="skip_quiz")
-                            s.update(turn="claude", action="Moving on without the challenge")
-                        if not drop and practice.left(s):  # the questions are here, so nobody has to prepare them
-                            s.update(stage="quiz", turn="you", action="Answer the questions")
+                            if s.get("stage") == "quiz":  # only then somebody waits for the answers
+                                add_event(s, type="skip_quiz")
+                                s.update(turn="claude", action="Moving on without the challenge")
                     elif b["type"] == "pick" and s.get("stage") == "candidate":
                         add_event(s, type="pick")
                         s.update(stage="code", turn="claude", action="Reading the issue before starting")
@@ -1438,7 +1399,7 @@ def about():
             "sources": [{"name": k, "about": (f.__doc__ or "").strip().split("\n")[0]} for k, f in config.sources().items()],
             "reader": bool(config.reader()), "talks": talks(), "commands": {k: " ".join(v) for k, v in config.CFG.get("commands", {}).items()},
             "agents": [{"name": n, "ok": ok, "models": agents.ALL[n]["models"]} for n, ok in agents.installed().items()],
-            "subjects": config.AREAS, "routines": [{"at": x.get("at", ""), "title": x.get("title", "")} for x in config.CFG.get("routines", [])], "help": ast.get_docstring(ast.parse(HERE.with_name("flncli.py").read_text()))}
+            "routines": [{"at": x.get("at", ""), "title": x.get("title", "")} for x in config.CFG.get("routines", [])], "help": ast.get_docstring(ast.parse(HERE.with_name("flncli.py").read_text()))}
 
 
 def phrases():
@@ -1664,7 +1625,7 @@ def news():
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("cmd", choices=["start", "stop", "restart", "serve", "put", "wait", "show", "list", "practice", "news", "sent", "learn", "today", "resume", "pre", "text", "explain", "allowed", "tokens", "usage", "said", "reply", "history"])
+    ap.add_argument("cmd", choices=["start", "stop", "restart", "serve", "put", "wait", "show", "list", "news", "sent", "learn", "today", "resume", "pre", "text", "explain", "allowed", "tokens", "usage", "said", "reply", "history"])
     ap.add_argument("--file", help="read the input from this file instead of standard input")
     ap.add_argument("args", nargs="*")
     ap.add_argument("--all", action="store_true", help="show: also what was read, marked and explained before")
@@ -1672,7 +1633,7 @@ def main():
     ap.add_argument("--port", type=int, default=8770)
     a = ap.parse_args()
     need = {"serve": 1, "put": 1, "show": 1, "sent": 2, "learn": 1, "pre": 1, "text": 1, "explain": 1, "allowed": 1, "said": 2, "reply": 1, "history": 1}.get(a.cmd, 0)
-    if len(a.args) != need and not (a.cmd == "practice" or a.cmd == "said" and len(a.args) == 3 or a.cmd == "wait" and len(a.args) == 1):
+    if len(a.args) != need and not (a.cmd == "said" and len(a.args) == 3 or a.cmd == "wait" and len(a.args) == 1):
         ap.error(f"{a.cmd} takes {need} arguments")
     global given
     if a.file:
@@ -1695,9 +1656,6 @@ def main():
             print(address(start(a.port)))
         elif a.cmd == "serve":
             gh = Github()
-            for c in map(load, [*SD.glob("*.json"), *(SD / "archive").glob("*.json")]):
-                if c.get("challenge"):
-                    practice.keep(c)  # also what was marked before past practice existed
             (SD / ".menu-state").unlink(missing_ok=True)  # from the last run, so it may be wrong now
             threading.Thread(target=gh.loop, daemon=True).start()
             threading.Thread(target=menu_loop, args=(a.port, gh), daemon=True).start()
@@ -1706,6 +1664,8 @@ def main():
             patch = json.loads(given(), strict=False)  # a shell may turn \n into a real line break
             if not isinstance(patch, dict):
                 raise ValueError("send one JSON object")
+            if old_practice({**patch, "key": a.args[0]}):
+                raise ValueError("nothing saved. There is no separate practice any more. Questions are the optional challenge of a task")
             if patch.get("explain"):
                 raise ValueError("nothing saved. Explain changed lines with `flncli board explain`")
             if isinstance(patch.get("send"), dict) and set(patch["send"]) - {*SEND, "why"}:
@@ -1713,9 +1673,10 @@ def main():
             twin = None if (SD / f"{a.args[0]}.json").exists() else same.find({**patch, "key": a.args[0]}, [load(p) for p in SD.glob("*.json")])
             with locked(a.args[0], "agent") as s:
                 if isinstance(ch := patch.get("challenge"), dict) and ch.get("items") and not unfit(patch).get("challenge"):
-                    practice.complete(ch["items"], (s.get("challenge") or {}).get("items"))
+                    challenge.complete(ch["items"], (s.get("challenge") or {}).get("items"))
                 if "challenge" in patch and not patch["challenge"]:
-                    practice.keep(s, over=True)  # the questions leave the item, their text stays under past questions
+                    patch["challenge"] = challenge.answered(s)  # the open questions leave the item, the answered ones stay
+                    s.pop("challenge", None)
                 merged, was = {**merge(s, patch), "key": a.args[0]}, s.get("send") or {}
                 if isinstance(new := merged.get("send"), dict) and any(new.get(k) != was.get(k) for k in SEND):
                     if not str(new.get("do") or "").strip():
@@ -1760,10 +1721,6 @@ def main():
             yes = allowed(a.args[0])
             print("yes, exactly this:\n" + json.dumps({k: yes.get(k, "") for k in SEND}, ensure_ascii=False, indent=1) if yes else "no. Do not do it. Ask the user, on the page or in the terminal")
             sys.exit(0 if yes else 1)
-        elif a.cmd == "practice":
-            if n := begin_practice(" ".join(a.args), False):
-                print(f"{n} unanswered questions of the last round were kept. The user finds them under Past practice")
-            practice.report()
         elif a.cmd == "wait":
             if a.args:
                 read(a.args[0])
@@ -1840,7 +1797,7 @@ def main():
         else:
             for p in sorted(SD.glob("*.json")):
                 c = load(p)
-                if not c and p.name != "news.json":
+                if not c and p.name not in ("news.json", "practice.json"):
                     print(f"{p.stem} | cannot be read: {p}")
                 if not c or c.get("kind") == "news":
                     continue

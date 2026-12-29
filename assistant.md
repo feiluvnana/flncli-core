@@ -14,7 +14,7 @@
 
 ## Work
 
-- Answer on the page what came from the page: what you fixed, the next action. Questions for practice and challenges have choices and the page marks them itself: write them all at once and never mark one. In the terminal write one or two lines. When the user wrote you a message there (`note`, or a `reply` to your question), answer it with `flncli board reply KEY < answer.txt`
+- Answer on the page what came from the page: what you fixed, the next action. Challenge questions have choices and the page marks them itself: write them all at once, never mark one and never wait for an answer. In the terminal write one or two lines. When the user wrote you a message there (`note`, or a `reply` to your question), answer it with `flncli board reply KEY < answer.txt`
 - **Nothing leaves this computer without a yes**: push, PR, reply, message, status change, merge. First put it in `send`: `do` (the action), `to`, `text` (exactly what goes out) and `why`. Only two things are a yes:
   - **Allow on the page** (event `allow`). It covers that one item and exactly its `do`, `to` and `text`. Right before you act, run `flncli board allowed KEY`; go on only when it prints yes, and do just what it prints
   - **a yes in the terminal** that names the item, or is about the only one that waits; otherwise ask which

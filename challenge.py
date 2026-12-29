@@ -1,0 +1,91 @@
+"""The questions about one task, so that you know your own work. Always optional: a task goes on with every question open.
+
+Every question has choices. The page marks a click here at once, so no model reads an answer. An answered question stays on
+its task with the explanation. A missed one is not asked again.
+"""
+import random
+
+import stats
+
+MARKS = ("pass", "partial", "wrong")  # "partial" comes only from written answers, before 1.0.1
+ANSWER = ("points", "right", "why", "remember")  # what the page only gets once a question is settled
+NEEDED = ("question", "choices", "right", "why", "remember")
+
+
+def _items(item):
+    return (item.get("challenge") or {}).get("items") or []
+
+
+def hidden(q):
+    """Is this question still to be answered?"""
+    return q.get("verdict") not in MARKS
+
+
+def left(item):
+    """The questions that have no mark yet."""
+    return [q for q in _items(item) if hidden(q) and q.get("question")]
+
+
+def answer(item, qid, pick, at):
+    """Mark one click. `pick` is the text of a choice, or None for "I don't know". True when it was the last question."""
+    q = next((x for x in _items(item) if x["id"] == qid), None)
+    if q is None:
+        raise ValueError("no such question")
+    if not hidden(q):
+        raise ValueError("this question is answered already")
+    if not q.get("choices"):
+        raise ValueError("this question has no choices. Ask your assistant to write it again")
+    if pick is not None and pick not in q["choices"]:
+        raise ValueError("that is not one of the choices")
+    q["verdict"] = "pass" if pick is not None and pick == q["right"] else "wrong"
+    q.setdefault("answers", []).append({"text": "I don't know" if pick is None else pick, "pick": pick, "at": at, "verdict": q["verdict"]})
+    item["challenge"]["current"] = qid
+    stats.log("mark", mark=q["verdict"], key=item["key"])
+    return not left(item)
+
+
+def go_on(item):
+    """To the next open question."""
+    items, now = _items(item), item["challenge"].get("current")
+    at = next((n for n, q in enumerate(items) if q["id"] == now), -1)
+    if at >= 0 and hidden(items[at]):
+        return  # a second click on `Next`
+    if after := [q for q in items[at + 1:] + items[:at + 1] if hidden(q) and q.get("question")]:
+        item["challenge"]["current"] = after[0]["id"]
+
+
+def result(item):
+    """How it went, once all are answered. Passed: 80% right."""
+    items = [q for q in _items(item) if q.get("choices")]
+    missed = [q for q in items if q.get("verdict") != "pass"]
+    right = len(items) - len(missed)
+    return {"passed": right * 5 >= len(items) * 4, "right": f"{right}/{len(items)}",
+            "missed": [{"id": q["id"], "aspect": q.get("aspect", ""), "question": q["question"]} for q in missed]}
+
+
+def shuffle(key, q):
+    """Another order than written, the same one each time the page is drawn, also after the click."""
+    if q.get("choices"):
+        q["choices"] = random.Random(f"{key}:{q['id']}").sample(q["choices"], len(q["choices"]))
+
+
+def complete(items, was):
+    """Refuse a new question that the page could not mark or explain, and one that would take the place of an answered one. `was`: the questions before."""
+    old = {q["id"]: q for q in was or []}
+    for q in items:
+        before = old.get(q["id"], {})
+        if before and all(q.get(k, before.get(k)) == before.get(k) for k in NEEDED):
+            continue
+        if before and not hidden(before):
+            raise ValueError(f"question {q['id']} is answered already. Give the new one another id")
+        now = {**before, **q}
+        if lost := [k for k in NEEDED if not now.get(k)]:
+            raise ValueError(f"question {q['id']} needs {', '.join(lost)}")
+        if now["right"] not in now["choices"]:
+            raise ValueError(f"question {q['id']}: right must be exactly one of the choices")
+
+
+def answered(item):
+    """The challenge with only its answered questions, or None. They stay on the task when the open ones are taken away."""
+    done = [q for q in _items(item) if not hidden(q)]
+    return {"items": done} if done else None

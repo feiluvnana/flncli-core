@@ -3,8 +3,7 @@
 
   flncli tidy     run the rules now, and print what was moved and what needs judgement
 
-  old practice rounds   a question of an earlier round with no choices, an older copy of the same question,
-                        or one left unanswered for UNANSWERED days
+  old practice          the files of the separate practice of before 1.0.1 go to state/archive/practice as they are
   daily note            a note of an earlier day that was never closed is closed
   finished items        stage done but still somebody's turn: closed. The `now` line of a finished item is removed
   history               only the newest HISTORY lines of an item stay
@@ -21,11 +20,10 @@ import os
 import re
 
 import config
-import practice
 import system
 
 ASK = "Also, when what waits is handled: some of what flncli shows may be out of date. Start one small helper for it: it runs `flncli tidy`, checks each listed item at its source and corrects only what it verified."
-UNANSWERED, DONE, HISTORY, HUNT, RECAPS = 14, 1, 500, 7, 30
+DONE, HISTORY, HUNT, RECAPS = 1, 500, 7, 30
 # days without a change before an item is worth a look, by whose turn it is
 QUIET = {"claude": 1, "you": 5, "others": 5}
 CANDIDATE = 14
@@ -64,57 +62,55 @@ def _items():
             yield c
 
 
-def _past():
-    """Questions of rounds that were replaced."""
-    if not practice.PAST.exists():
-        return []
-    rounds = {c["key"]: c.get("round") or (c.get("since", "") if c.get("kind") == "practice" else "") for c in _items()}
-    with system.lock(config.STATE / ".lock"):
-        rows = json.loads(practice.PAST.read_text())
-        gone, newest, cards, found = {}, set(), practice.load(), 0
-        for i, q in rows.items():
-            if not q.get("question"):
-                if full := practice.with_text(q, cards):
-                    rows[i], found = full, found + 1
-                else:
-                    gone[i] = q
-        for i, q in sorted(rows.items(), key=lambda x: x[1].get("at", ""), reverse=True):
-            if i in gone:
-                continue
-            same = (q.get("from"), q.get("question"))
-            known = q.get("from") in rounds or not (config.STATE / f"{q.get('from')}.json").exists()  # never guess about an unreadable item
-            earlier = known and q.get("round", "") != rounds.get(q.get("from"))
-            if same in newest or earlier and (not q.get("choices") or q.get("verdict") not in practice.MARKS and _age(q.get("at")) > UNANSWERED):
-                gone[i] = q
-            newest.add(same)
-        if gone or found:
-            path = practice.archive()
-            old = json.loads(path.read_text()) if path.exists() else {}
-            path.parent.mkdir(parents=True, exist_ok=True)
-            system.save(path, json.dumps({**old, **gone}, ensure_ascii=False, indent=1))  # first, so a crash loses nothing
-            system.save(practice.PAST, json.dumps({i: q for i, q in rows.items() if i not in gone}, ensure_ascii=False, indent=1))
-    return [f"{n} {what}" for n, what in ((len(gone), "old practice questions archived"), (found, "old questions got their text back")) if n]
+def _full(q, cards):
+    """A question whose text is gone, filled from its old practice card. None when no card is surely the one, because an empty question helps nobody."""
+    if q.get("question"):
+        return q
+    c = cards.get(q.get("card"))
+    if c is None:
+        same = [c for c in cards.values() if c.get("from") == q["from"] and c.get("topic") and c["topic"] in (q.get("topic"), q.get("aspect"))]
+        c = same[0] if len(same) == 1 else {}
+    if not c.get("question"):
+        return None
+    text = {k: c[k] for k in ("question", "code", "right", "why", "remember") if c.get(k)}  # the answer was written, so choices would tell a wrong story
+    return {"aspect": c.get("topic", ""), **{k: v for k, v in q.items() if v is not None}, **text}
 
 
 def _empty():
     """A question of an item that has no text: read it from its card, or archive it."""
     import board
-    out, cards = [], practice.load()
+    cards = next((json.loads(p.read_text()) for d in (config.STATE, config.STATE / "archive") if (p := d / "practice" / "cards.json").exists()), {})
+    out = []
     empty = lambda c: any(not q.get("question") for q in (c.get("challenge") or {}).get("items") or [])
     for key in [c["key"] for c in _items() if empty(c)]:
         with board.locked(key, act="tidy") as state:
             if not empty(state):
                 continue
-            was, now = state["challenge"]["items"], practice.readable(state, cards)
+            was = state["challenge"]["items"]
+            now = [{k: v for k, v in full.items() if k != "from" or "from" in q} for q in was if (full := _full({"from": key, **q}, cards))]
             _log({"key": key, "was": {"challenge": {"items": was}}})
             state["challenge"]["items"] = now
-            if lost := len(was) - len(now):
-                if state["challenge"].get("total"):
-                    state["challenge"]["total"] = max(state["challenge"]["total"] - lost, len(now))
-                if not now:
-                    state.pop("challenge")
+            if not now:
+                state.pop("challenge")
         out.append(f"{key}: questions without a text repaired or archived")
     return out
+
+
+def _practice():
+    """The separate practice of before 1.0.1 is gone. Its files go to the archive as they are, and never over an older one there."""
+    files = [p for p in (config.STATE / "practice.json", *(config.STATE / "practice").glob("*.json")) if p.exists()]
+    if not files:
+        return []
+    with system.lock(config.STATE / ".lock"):
+        folder = _archive() / "practice"
+        folder.mkdir(exist_ok=True)
+        for path in files:
+            to, n = folder / path.name, 1
+            while to.exists():
+                n += 1
+                to = folder / f"{path.stem}-{n}.json"
+            os.replace(path, to)
+    return [f"{len(files)} files of the old practice archived"]
 
 
 def _changes(c, today):
@@ -201,7 +197,7 @@ def _files():
 
 def run():
     """Every rule once. Cheap, and safe to run every minute."""
-    return [*_past(), *_empty(), *_closed(), *_doubles(), *_histories(), *_files()]
+    return [*_empty(), *_practice(), *_closed(), *_doubles(), *_histories(), *_files()]
 
 
 def check():
@@ -210,7 +206,7 @@ def check():
     out = []
     for c in _items():
         key, stage, age = c["key"], c.get("stage"), _age(c.get("updated"))
-        if stage == "done" or c.get("kind") == "practice" or c.get("later"):
+        if stage == "done" or c.get("later"):
             continue
         if stage == "candidate":
             if age > CANDIDATE:

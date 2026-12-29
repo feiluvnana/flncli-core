@@ -37,7 +37,6 @@ function Update-Icon {
     if (@($m.working).Count) { Add-Head $menu "$(W 'Assistant is working') ($(@($m.working).Count))" }
     [void]$menu.Items.Add('-')
     Add-Row $menu (W 'Open the page') ''
-    Add-Row $menu (W 'Practice') 'practice'
     if (-not $m.listening) { Add-Head $menu (W 'Assistant is off: open it on the page') }
     $hide = $menu.Items.Add((W 'Hide this icon')); $hide.add_Click({ $icon.Visible = $false; [System.Windows.Forms.Application]::Exit() })
     $icon.ContextMenuStrip = $menu

@@ -56,7 +56,6 @@ final class App: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelega
         if !m.working.isEmpty { head("\(w("Assistant is working")) (\(m.working.count))") }
         menu.addItem(.separator())
         link(w("Open the page"), "")
-        link(w("Practice"), "practice")
         if !m.listening { menu.addItem(NSMenuItem(title: w("Assistant is off: open it on the page"), action: nil, keyEquivalent: "")) }
         menu.addItem(NSMenuItem(title: w("Hide this icon"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: ""))
         bar.menu = menu
