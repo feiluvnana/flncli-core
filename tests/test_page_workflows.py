@@ -79,6 +79,7 @@ class Tab(unittest.TestCase):
             html = run(code, ALL, **more)
             self.assertIn("Meeting", html)
             self.assertNotIn("<img", html)
+        self.assertEqual(run("return ['reminders','workflows','wf:x'].map(k=>{sel=k;return mod().id})", ALL, **more), ["workflows"] * 3)
         self.assertNotIn("Reminders", run("return flowList()", ALL, workflows=[]))  # nothing there, so no empty heading; an older server gives no `routines`
 
     def test_the_empty_tab_explains_and_asks(self):
