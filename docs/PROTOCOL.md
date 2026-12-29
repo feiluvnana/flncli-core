@@ -1,6 +1,6 @@
 # The protocol between an agent and flncli
 
-An agent needs one skill: running shell commands. All text is UTF-8, all data is JSON.
+An agent needs one skill: running shell commands. All text is UTF-8, all data is JSON. Don't read this whole file for one question: `flncli board help put` prints only that part.
 
 ## Commands
 
@@ -8,15 +8,18 @@ An agent needs one skill: running shell commands. All text is UTF-8, all data is
 |---|---|
 | `flncli board put KEY < patch.json` | create or change an item |
 | `flncli board wait [KEY] [--seconds N]` | wait for input, print a JSON list, end. With `--seconds` it prints `[]` when nothing came |
-| `flncli board show KEY`, `flncli board list` | read the state |
+| `flncli board events` | what the finished `wait` of this chat returned, each time once, without a file to open. `wait` can already run again: run both in the same message. `--all` prints the last ones again |
+| `flncli board show KEY [field …]`, `flncli board list` | read the state. With names only those fields, with `--short` only where the item is: stage, turn, action, now, question, send and what the user sent |
+| `flncli board help [word]` | the part of this document about one command, field, event or heading. Without a word: what there is |
 | `flncli board today` | what waits for the user, in the order of the page. Lines with `News:` are only worth knowing |
-| `flncli board resume` | for the start of a chat: the same list, then what the chat before left unfinished, with what its last helper did and when. Go on from there and from `now`, never from the start |
+| `flncli board resume` | for the start of a chat: the same list, then what the chat before left unfinished, with what its last helper did and when. Go on from there and from `now`, never from the start. Also what was said only in the terminal, and which mode was done today. `--short`: only what is open now, for a chat that was just summarized |
+| `flncli board swept MODE` | this mode was done to its end. The next chat of today is told to look only at what came since, with 30 minutes of overlap. A mode that only began does not count. `work` when you started without a mode |
 | `flncli board news` | everything the sources have now, also what was there before flncli |
 | `flncli board pre KEY` | checks before others see it: tests, size, base, CI, open comments, old description. Prints the lessons that fit the change and writes the result in `checks` |
 | `flncli board allowed KEY` | is `send` allowed on the page? Prints exactly what, or no (exit code 1). Changes nothing |
 | `flncli board offers` | what became of earlier offers: taken, skipped with the reason, found not worth doing |
 | `flncli board reply KEY < answer.txt` | answer the user in the discussion of the item |
-| `flncli board said KEY "their words" ["your answer"]` | keep what was said in the terminal in that discussion |
+| `flncli board said [KEY] "their words" ["your answer"]` | keep what was said in the terminal in that discussion. Without `KEY`, about no item, for the next chat. It is never a yes to send something |
 | `flncli board history KEY` | print the discussion |
 | `flncli board explain KEY < notes.json` | explain each change: `[{"file", "lines": "10-24", "what", "why", "for"}]`. `what` the change does, `why` it is there and done this way, `for` (optional) the review comment, finding or bug it answers. Markdown. One note covers at most 10 changed lines, so a new file needs several; send them all in one list. `"side": "old"` for removed lines. The page shows it right at the change. Prints what is still unexplained |
 | `flncli board tokens` | what each job used in the last seven days |
@@ -34,12 +37,12 @@ An agent needs one skill: running shell commands. All text is UTF-8, all data is
 
 ```text
 start:   run "flncli board resume", then "flncli board wait" in the background
-event:   handle everything in the list, answer with put, then run wait again
+event:   run "flncli board events" and, in the same message, "flncli board wait" again. Then handle the list, and answer with put
 ```
 
 After each event give the turn back: set `turn` to `you` or `others` (with who, see below) and `action` to the next step, or the page shows that you are still working.
 When you answer a message of the user with `board reply` and put no other `turn`, the item goes back by itself to the turn and action it had before that message.
-`wait` prints each event once, and marks it as read only after printing. Events that came while no agent was running are kept and printed by the next `wait`. Only the newest `wait` listens; an older one ends with `[{"type": "replaced"}]`. An agent that can't run commands in the background uses `flncli board wait --seconds 50` when it expects an answer.
+`wait` prints each event once, and marks it as read only after printing. Events that came while no agent was running are kept and printed by the next `wait`. Only the newest `wait` listens; an older one ends with `[{"type": "replaced"}]`. Events that nobody waits for (`judge`, `quiz_wanted`) come together with the next other event, and alone only after 3 hours. An agent that can't run commands in the background uses `flncli board wait --seconds 50` when it expects an answer.
 
 ## An item
 
@@ -166,7 +169,7 @@ Every event has `key`, `seq`, `at` and `type`.
 | `tests_done` | the user tried it | `tests: [{id, result, note}]` | go on, or fix and ask again. `result: null` means not tried |
 | `challenge` | all questions of an item are answered | `passed` (80% right), `right` such as `7/8`, `missed: [{id, aspect, question}]` | nothing has to happen. You may hand over what to read |
 | `skip_quiz` | the user goes on and answers later | | go on. The questions stay open, not passed |
-| `judge` | a find is not offered yet, because nobody has said whether it is worth doing. Comes once, without `seq` | `title`, `text` | one helper for all of them, with `flows/worth.md` |
+| `judge` | a find is not offered yet, because nobody has said whether it is worth doing. Comes once, without `seq`, with the next other event | `title`, `text` | one helper for all of them, with `flows/worth.md` |
 | `quiz_wanted` | an item is finished and has no questions. Comes once, without `seq`. `resume` lists it until it has some | `title`, `text` | let one helper write them (`flows/challenge.md`), or put `"no_questions": true` |
 | `pick` | the user chose a `candidate` | | start it |
 | `close` | the user ended an item | `how`: `done` (they did it) or `skipped` (they do not want it) | `done`: nothing. `skipped`: do not do it. Stop helpers that work on it, spend no more tokens on it, do not bring it back or suggest it again. It is not done, so never report it as done |
@@ -177,6 +180,7 @@ Every event has `key`, `seq`, `at` and `type`.
 | `note` | the user wants something done with this item. The key `chat` is for talk about no item, in several chats | `text`; in a chat also `chat` (its id), `reply_with`, `earlier` (its last messages) or `new` | do it on this computer, answer with `flncli board reply KEY < answer.txt`, then give the turn back. In a chat, answer with `reply_with`: `flncli board reply chat:ID`. `put chat:ID` puts a `question` or `send` there |
 | `unanswered` | you read a note of this item long ago, and it still shows that you work on it | `title`, `text` | finish it, then `flncli board reply KEY` |
 | `unfinished` | the helper of this item ended, and it still says that you work on it. Comes once for each thing the user sent, never while a helper runs | `title`, `text` | look at the page and at the target first, then finish it or hand it back, and set `turn` |
+| `long_helper` | a helper was summarized twice, so it forgets details and costs more with each step. Comes once for each helper, without `seq` | `helper` (its id), `title`, `text` | tell it to finish its step, write `now` and hand back. A fresh light helper goes on from the item |
 | `improve` | flncli found something to improve in itself. Comes only together with another event | `text` | do what `text` says, after the rest |
 | `after` | what the item waited for is finished | `refs` | continue |
 | `news` | the one-minute check found something | `items: [{key, kind, from, ref, title, url, size, try}]`, `hold_new` | handle the batch with a helper of that `size` |

@@ -2090,7 +2090,7 @@ def resume():
         if used > ROOM:  # a longer text would not reach the chat
             print(f"{text[0]}\n{str(c.get('title'))[:100]}. The rest: `flncli board show {c['key']} --short`")
             continue
-        text.append(f"{c.get('title')}\n{str(c.get('now') or 'No note about where this is. Look at the item and its worktree first.')[:1500]}")
+        text.append(f"{c.get('title')}\n{c.get('now') or 'No note about where this is. Look at the item and its worktree first.'}")
         read_ = [e for e in c.get("inbox", []) if c.get("open_from", 9e9) <= e["seq"] <= c.get("seen", 0)]
         if read_:
             text.append("A chat read this and may not have finished it: " + json.dumps(slim(read_[-10:], c["key"], 600), ensure_ascii=False))
