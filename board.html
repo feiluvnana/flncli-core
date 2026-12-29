@@ -32,7 +32,7 @@ header input{width:min(300px,38vw);background:var(--bg);border:1px solid var(--l
 header.top{border-bottom:0;padding-bottom:6px}
 #mods{background:var(--header);border-bottom:1px solid var(--line);padding:0 12px;display:flex;gap:4px;overflow-x:auto;flex:none}
 #mods button,.tabs button{border:0;border-bottom:2px solid transparent;border-radius:0;background:none;padding:6px 8px 8px;font-weight:400;display:flex;gap:7px;align-items:center;white-space:nowrap}#mods button svg,.tabs button svg{color:var(--mute)}
-#mods button[aria-current=page],.tabs button[aria-pressed=true]{border-color:var(--tab);font-weight:600}
+#mods button{flex:none}#mods button[aria-current=page],.tabs button[aria-pressed=true]{border-color:var(--tab);font-weight:600}
 .pick{border:1px solid var(--done);border-radius:6px;padding:16px;margin:16px 0}
 .stamp{color:var(--mute);font-size:12px;margin:0}
 .app{display:grid;grid-template-columns:340px minmax(0,1fr);flex:1;min-height:0}
@@ -313,7 +313,7 @@ const setRow=(k,t,h,c)=>`<div class="set"><label for="s-${k}"><b>${t}</b><span c
 const part=n=>D.modules.find(m=>m.name===n),works=n=>part(n)?.state==="on";
 // flncli's own settings only. What belongs to one module is on the page "Modules"
 const overviewPage=()=>{const S=D.settings,row=setRow,run=D.items.filter(i=>i.running).length;return `<div class="top2"><h2>Overview</h2>${menu("flncli",`<button data-do="assistant">Open the assistant</button><button data-do="restart">Restart flncli</button><button data-do="stop" class="danger">Stop flncli</button>`)}</div><p class="sub"><span>Your flncli folder:</span> <code data-raw>${esc(D.project)}</code></p>
- <div class="box"><div class="bh">Your assistant</div><div class="stp">${ic(D.listening?"check":"ring",D.listening?"g":"m")}<b>${D.listening?"On":"Off"}</b>${run?`<span class="r sub">${run} running now</span>`:""}</div>${D.listening?"":`<div><button data-do="assistant">Open the assistant</button></div>`}</div>
+ <div class="box"><div class="bh">Your assistant</div><div class="stp">${ic(D.listening?"check":"ring",D.listening?"g":"m")}<b>${D.listening?"On":"Off"}</b>${run&&D.listening?`<span class="r sub">${run} running now</span>`:""}</div>${D.listening?"":`<div><button data-do="assistant">Open the assistant</button></div>`}</div>
  ${fold("set:agent","General",row("interface","Language of this page","",`<select data-set="interface" id="s-interface">${Object.entries(D.interfaces).map(([k,n])=>`<option value="${esc(k)}" data-raw ${k===S.interface?"selected":""}>${esc(n)}</option>`).join("")}</select>`)
   +row("languages","Languages of your assistant","Separate with commas. The first is for answers, explanations and recaps.",`<input data-set="languages" id="s-languages" value="${esc(S.languages.join(", "))}">`)
   +row("agent","Agent","The default when flncli asks, and the one for recaps and small jobs.",`<select data-set="agent" id="s-agent">${Object.entries(D.agents).map(([a,ok])=>`<option value="${esc(a)}" ${a===S.agent?"selected":""} ${ok?"":"disabled"}>${esc(a)}${ok?"":" (not installed)"}</option>`).join("")}</select>`)

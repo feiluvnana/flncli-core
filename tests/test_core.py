@@ -346,6 +346,9 @@ class Page(unittest.TestCase):
         gh.data["open"] = [pr]
         self.assertEqual(shown()[0], "you")
 
+    def test_each_language_of_the_page_has_its_own_name(self):
+        self.assertEqual(config.interfaces(), {"en": "English", "vi": "Tiếng Việt"})
+
     def test_an_action_never_ends_inside_a_word(self):
         self.assertEqual(board.start_of("Short one"), "Short one")
         long = board.start_of("word " * 40)
