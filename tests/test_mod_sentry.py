@@ -69,6 +69,11 @@ class Sentry(unittest.TestCase):
         self.wrap = lambda rows: rows  # an answer that is only the list
         self.assertEqual(self.read(), rows)
 
+    def test_what_grows_fast_comes_with_few_users_too(self):
+        self.use(projects=["shop/web"], users=5)
+        self.new = [error(1, users=4), error(2, users=5), error(3, "regressed", 1), error(4, "escalating")]
+        self.assertEqual(list(self.read()), ["choice:sentry-SHOP-2", "choice:sentry-SHOP-4"])
+
     def test_no_flood(self):
         self.new = [error(n, users=100 - n) for n in range(1, 31)]
         self.assertEqual(len(self.read()), 10)
@@ -125,7 +130,7 @@ class Sentry(unittest.TestCase):
         for self.wrap in (lambda rows: {"error": "x"}, lambda rows: [{"other": 1}]):
             with self.assertRaisesRegex(RuntimeError, "could not be read"):
                 self.read()
-        for projects, text in (([], "choose your projects"), (["--help"], "organization/project"), (["shop/web -q x"], "organization/project")):
+        for projects, text in (([], "no project is chosen"), (["--help"], "organization/project"), (["shop/web -q x"], "organization/project")):
             self.use(projects=projects)
             self.calls.clear()
             with self.assertRaisesRegex(RuntimeError, text):

@@ -9,7 +9,7 @@
   "seconds": {"read": 300},
   "settings": {
     "projects": {"type": "list", "label": "Your projects in Sentry", "help": "Organization and project as in the address of Sentry, such as shop/web.", "default": []},
-    "users": {"type": "number", "label": "Offer a new error from this many users", "help": "0 also offers errors without a user, such as on a server. At most 10 new ones a day, those with the most users first. What is assigned to you always comes.", "min": 0, "max": 100000, "default": 0},
+    "users": {"type": "number", "label": "Offer a new error from this many users", "help": "0 also offers errors without a user, such as on a server. At most 10 new ones a day, those with the most users first. What is assigned to you, or suddenly happens much more often, always comes.", "min": 0, "max": 100000, "default": 0},
     "every": {"default": 300}
   }
 }

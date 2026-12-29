@@ -51,7 +51,7 @@ def _projects():
         org, _, project = x.partition("/")
         out.setdefault(org, []).append(project)
     if not out:
-        raise RuntimeError("choose your projects first, such as shop/web")
+        raise RuntimeError("no project is chosen yet. Choose them in Settings, Tools, such as shop/web")
     return {org: f"{org}/{','.join(dict.fromkeys(names))}" for org, names in out.items()}
 
 
@@ -83,7 +83,7 @@ def read():
             rows[str(x["id"])] = _row(x, "issue", org, shown)
         for x in _errors(target, f"is:unresolved substatus:[{','.join(FRESH)}]", "14d", "user"):
             id_, users, who = str(x["id"]), _users(x), x.get("assignedTo")
-            if id_ in rows or x.get("substatus") not in FRESH or users < least or isinstance(who, dict) and who.get("type") == "user":  # somebody else has it
+            if id_ in rows or x.get("substatus") not in FRESH or users < least and x["substatus"] != "escalating" or isinstance(who, dict) and who.get("type") == "user":  # somebody else has it
                 continue
             known = id_ in shown and not shown[id_].get("over")
             if not known and sum(s.get("day") == today for s in shown.values()) >= A_DAY:
