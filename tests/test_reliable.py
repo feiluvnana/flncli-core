@@ -105,6 +105,18 @@ class Round(Clean):
         self.assertLessEqual(since, board.now())
         self.assertNotIn("news", gh.parts)
 
+    def test_an_odd_row_of_the_first_look_hides_no_other(self):
+        self.round({"1": {**ROW, "ref": "ONE-1"}, "2": {**ROW, "ref": "ODD-1", "refs": None}, "3": {**ROW, "ref": "TWO-1"}})
+        self.assertTrue(board.load(SD / "ONE-1.json") and board.load(SD / "TWO-1.json") and watch.known("made"))
+
+    def test_what_was_known_survives_a_start_without_an_answer(self):
+        self.round({"1": {**ROW, "ref": "ONE-1"}})
+        def fails():
+            raise RuntimeError("no network")
+        with mock.patch.object(watch, "sources", lambda: {"made": fails}):
+            board.Github().round()
+        self.assertEqual([x["ref"] for x in json.loads(watch.ROWS.read_text())["rows"]["made"].values()], ["ONE-1"])
+
     def test_a_damaged_watch_file_is_no_first_look(self):
         rows = {"1": {**ROW, "ref": "OLD-1"}}
         self.round(rows)

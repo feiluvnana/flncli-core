@@ -11,6 +11,7 @@
   doubles               two open items about the same PR, ticket or Slack thread become one. The other goes to the archive,
                         and its text, links and history go to the one that stays
   notes of the hunt     older than HUNT days; recaps older than RECAPS days
+  runs of workflows     ended more than 30 days ago. The last ten of each workflow stay
 
 What no rule can decide (is this text still true?) is only listed. The assistant is asked to look at it with one
 small helper, at most once a day. With the module `tidy` off it is not asked; the rules still run.
@@ -237,11 +238,16 @@ def _files():
     return [f"{n} old hunt notes and recaps archived"] if n else []
 
 
+def _runs():
+    import runner
+    return runner.put_away()
+
+
 def run():
     """Every rule once. Cheap, and safe to run every minute. One that fails is named, and the others still run."""
     out = []
     WRONG.clear()
-    for rule in (_sent, _empty, _practice, _closed, _news, _doubles, _histories, _files):
+    for rule in (_sent, _empty, _practice, _closed, _news, _doubles, _histories, _files, _runs):
         try:
             out += rule()
         except Exception as e:

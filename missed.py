@@ -138,7 +138,10 @@ def run(gh):
                 found.append({**{k: v for k, v in x.items() if k != "sig"}, "size": "small", "late": LATE})
     sure = [x for x in found if x["kind"] == "issue" or x.get("named")]
     offers = [x for x in found if x not in sure]
-    gh.tell(sure + offers[:OFFERS])
+    try:
+        gh.tell(sure + offers[:OFFERS])
+    except Exception as e:  # such as one damaged item. The others are told, and this is said
+        unread.append(f"not shown: {e}"[:200])
     old, day = _load("missed", {}), f"{datetime.date.today()}"
     result = {"at": datetime.datetime.now().astimezone().isoformat(timespec="seconds"), "day": day, "tries": (old.get("tries", 0) if old.get("day") == day else 0) + 1,
               "rows": table, "unread": unread, "found": len(found), "later": len(offers[OFFERS:]), "titles": [f"{x['ref']} | {x['title']}" for x in found][:OFFERS]}

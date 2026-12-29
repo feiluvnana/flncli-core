@@ -23,6 +23,7 @@ import loader
 import memory
 import routine
 import system
+import workflows
 from test_page_modules import ALL, Texts, english, run
 
 TOOL = {"title": "Plants", "about": "Counts plants.", "settings": {"pots": {"type": "number", "min": 0, "max": 9, "label": "Pots", "default": 1}}}
@@ -345,6 +346,46 @@ class Click(Case):
         outside.write_text("x")
         self.waits(self.set("flows.x", {"file": str(outside)}), "flows.x")
         self.waits(self.set("lessons", str(outside)), "lessons")
+
+    def test_two_new_commands_are_two_proposals(self):
+        self.waits(self.set("commands.one", ["ls"]))
+        self.waits(self.set("commands.two", ["ls"]))
+        self.waits(self.set("commands.two", ["ls", "-l"]))  # a better version of the second one
+        self.assertEqual(sorted([r["name"] for r in x["runs"]] for x in change.waiting()), [["commands.one"], ["commands.two"]])
+
+    def test_a_part_in_the_wrong_form_stops_nothing(self):
+        self.set("commands.go", ["ls"])
+        first = self.set("hours.from", 10)["change"]
+        config.take(self.cfg())
+        for part in ({"flows": ["study"]}, {"commands": ["x"]}):
+            with self.subTest(part):
+                self.file.write_text(json.dumps({**self.cfg(), **part}))
+                config.reread()
+                self.assertEqual(len(change.waiting()), 1)
+                self.assertIsInstance(config.flows(), dict)
+        change.undo([first])
+        self.assertIsInstance(config.flows(), dict)
+        (config.STATE / "memory" / "waiting" / "odd.json").write_text("[]")
+        self.assertEqual(len(change.waiting()), 1)
+
+    def test_a_click_on_a_setting_takes_no_new_code_from_the_file(self):
+        self.put("sources.py", f"open({str(self.root / 'RAN')!r}, 'w').write('x')\nSOURCES = {{}}\n")
+        self.file.write_text(json.dumps({**self.cfg(), "sources": "sources.py"}))
+        config.save({"check_seconds": 61})
+        loader.save("notify", {"on": False})
+        self.assertNotIn("sources", config.CFG)
+        self.assertEqual(self.cfg()["sources"], "sources.py")  # it is still in the file, for a click or a restart
+
+    def test_what_a_workflow_uses_elsewhere_waits(self):
+        self.put("scripts/report.py", "import figures\n")
+        self.put("scripts/figures.py", "print(1)\n")
+        self.put("workflows/report/workflow.json", json.dumps({"name": "R", "steps": [{"id": "a", "name": "Go", "do": "run", "run": ["python3", str(self.root / "scripts" / "report.py")]}]}))
+        self.put("scripts/other.py", "print(1)\n")
+        self.assertIn("change", self.write("scripts/figures.py", "print(2)\n"))  # it is not turned on yet
+        with mock.patch.object(workflows, "grants", lambda: {"report": {"on": ["x"]}}):
+            self.waits(self.write("scripts/figures.py", "print(3)\n"), "scripts/figures.py")
+            self.assertIn("change", self.write("scripts/other.py", "print(2)\n"))
+            self.assertIn("change", self.write("workflows/report/a.py", "print(2)\n"))  # this has the yes of the workflow
 
     def test_words_need_no_click(self):
         for path, value in (("work.text_rules", {"note": {"lines": 2}}), ("daily.form", {"headings": ["Done"]}), ("work.checklists", {"app": ["Look at the dark page"]})):

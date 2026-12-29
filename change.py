@@ -26,6 +26,7 @@ import re
 import shutil
 import sys
 import tempfile
+import time
 import unicodedata
 import warnings
 from pathlib import Path
@@ -34,6 +35,7 @@ import config
 import loader
 import memory
 import system
+import workflows
 
 class NONE:
     """There is no value. A class, because a copy of it is still the same."""
@@ -461,11 +463,15 @@ def _scripts(cfg, files):
     asks = [str(a) for v in (cfg.get("commands") or {}).values() if isinstance(v, list) for a in v]
     asks += [str(a) for x in (cfg.get("agents") or {}).values() if isinstance(x, dict) for v in x.values() if isinstance(v, list) for a in v]
     asks += [str(cfg["sources"])] if cfg.get("sources") else []
-    if not asks:
+    on = {id_ for id_, g in workflows.grants().items() if g.get("on") and not g.get("off")}
+    if not asks and not on:
         return set()
     names, many = _walk(files)
     text = lambda f: files[f] if f in files else _read(f)
     names = {f for f in names if files.get(f, b"") is not None}
+    flows = {f for f in names if f.startswith("workflows/")}  # these need no click here: each workflow has its own yes. What one that is on uses elsewhere has not
+    names -= flows
+    flows = {f for f in flows if f.split("/")[1] in on}
     code = {f for f in names if Path(f).suffix.lower() in CODE or Path(f).name.lower() in UNSAID or not system.WINDOWS and f not in files and os.access(config.ROOT / f, os.X_OK)}
     if many:
         return code
@@ -473,7 +479,7 @@ def _scripts(cfg, files):
     for f in names:  # its name, the words by which Python imports it, and its folders
         p = Path(f)
         about[f] = p.name, set(re.findall(r"\w+", p.parent.name if p.stem == "__init__" else p.stem)) if p.suffix == ".py" else None, p.parts[:-1]
-    todo = [("", "\n".join(asks))]
+    todo = [("", "\n".join(asks)), *((f, _plain(_read(f))) for f in flows if Path(f).suffix.lower() in CODE or Path(f).name == "workflow.json")]
     while todo:
         at, said = todo.pop()
         words, takes, finds = set(re.findall(r"\w+", said)), not at or READS.search(said), FINDS.search(said)
@@ -501,6 +507,7 @@ def _runs(cfg, files):
     """{what: its exact text} of everything that makes this computer run or read something. `files`: {name: new bytes, or None when it goes}."""
     say = lambda v: v if isinstance(v, str) else json.dumps(v, ensure_ascii=False, indent=1)
     data = lambda f: files[f] if f in files else _read(f)
+    cfg = config.fit(cfg, say=False)
     out = {f"{k}.{n}": say(v) for k in ("commands", "agents") if isinstance(cfg.get(k), dict) for n, v in cfg[k].items()}
     out |= {k: say(cfg[k]) for k in ("sources", "work_dir", "state_dir") if cfg.get(k)}
     for n, m in loader.modules().items():
@@ -660,7 +667,7 @@ def _put(name, data):
 
 
 def _use(cfg):
-    config.adopt(cfg)
+    config.take(cfg)
     loader.refresh()
 
 
@@ -740,7 +747,12 @@ def _waiting():
 
 def _wait(ops, what, why, of, values, files, new):
     _need(sum(map(len, new.values())) + sum(len(p["diff"]) for p in _show(values, files)) <= MAX_SHOWN, "this is too much to read before a yes. Make it smaller, or do it in parts")
-    about = sorted([*map(_name, values), *files])
+    about = [*files]
+    for u, (a, b) in values.items():  # of commands, agents and the like only the entry: two new commands are two proposals
+        a, b = (x if isinstance(x, dict) else None if x is NONE else x for x in (a, b))
+        parts = [k for k in {**(a or {}), **(b or {})} if (a or {}).get(k) != (b or {}).get(k)] if all(isinstance(x, (dict, type(None))) for x in (a, b)) else []
+        about += [".".join(map(str, [*u, k])) for k in parts] or [".".join(map(str, u))]
+    about.sort()
     for f in _waiting().glob("*.json"):
         if json.loads(f.read_text(encoding="utf-8")).get("about") == about:  # a better version of the same change
             f.unlink()
@@ -766,17 +778,34 @@ def _view(x):
     return {**shown, "id": x["id"], "at": x["at"], "mark": hashlib.sha256(json.dumps([x["id"], shown]).encode()).hexdigest()}, (raw, cfg0, values, files, cfg)
 
 
+SEEN = {}  # what `waiting` said last: every look compares the files, and the page asks every few seconds
+
+
 def waiting():
     """Every change that waits, as the page shows it. The oldest first."""
+    files = sorted(_waiting().glob("*.json"))
+    if not files:
+        return []
+    def mark(rows):
+        shown = {config.ROOT / x["name"] for r in rows for x in r["runs"] + r["parts"]}  # a file among them may be edited by hand meanwhile
+        return [(str(f), f.stat().st_mtime_ns, f.stat().st_size) if f.exists() else str(f) for f in [*files, _file(), config.STATE / ".changed", *sorted(shown)]]
+    if not SEEN or SEEN["mark"] != mark(SEEN["rows"]) or time.monotonic() - SEEN["at"] > 15:
+        rows = _all_waiting(files)
+        SEEN.update(mark=mark(rows), at=time.monotonic(), rows=rows)
+    return copy.deepcopy(SEEN["rows"])
+
+
+def _all_waiting(files):
     out = []
-    for f in sorted(_waiting().glob("*.json")):
+    for f in files:
         try:
             x = json.loads(f.read_text(encoding="utf-8"))
-        except (OSError, ValueError):  # answered in this moment
+            x = {"at": "", "what": "", "why": "", **x, "id": f.stem}
+        except (OSError, ValueError, TypeError):  # answered in this moment, or damaged
             continue
         try:
             out.append(_view(x)[0])
-        except (ValueError, OSError) as e:
+        except Exception as e:  # said beside this one, and the page goes on
             out.append({k: x[k] for k in ("id", "at", "what", "why")} | {"parts": [], "runs": [], "mark": "", "error": str(e)[:300]})
     return out
 

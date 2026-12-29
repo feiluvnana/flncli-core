@@ -905,7 +905,7 @@ class Github:
                 self.running = None
 
     def look(self):
-        fresh, read, on, start = [], {}, config.setting("github_on"), now()
+        fresh, read, on, start, count = [], {}, config.setting("github_on"), now(), None
         if (SD / "news.json").exists() and not load(SD / "news.json"):  # flncli's own mailbox. Nobody else can repair it, and without it no news arrives
             self.part("news", lambda: self.mailbox())
         if on:
@@ -940,7 +940,7 @@ class Github:
         for name, read_source in self.sources.items():
             fresh += self.changed(name, read_source, read)
         if on and not self.error:
-            fresh, self.stuck = watch.tries(fresh, self.data["open"])
+            fresh, self.stuck, count = watch.tries(fresh, self.data["open"], save=False)
         self.left = fresh  # until they are on the page
         self.part("news", lambda: self.tell(fresh))
         row, left = lambda x: (x["ref"], x["url"]), {(x["ref"], x["url"]) for x in self.left}  # not its kind: a late one gets another
@@ -948,6 +948,8 @@ class Github:
         def remember():
             for name, rows in read.items():
                 watch.remember(name, {k: x for k, x in rows.items() if row(x) not in left}, *self.gone.get(name, ()))
+            if count is not None and not any(x["kind"] in ("ci", "conflict") for x in self.left):
+                watch.counted(count)
         self.part("remembering news", remember)  # saved last, so a crash repeats news instead of losing it. So does a row that failed
         self.part("finished work", self.settle)
         self.part("routines", self.calendar)
@@ -961,8 +963,10 @@ class Github:
             recap.auto(snap["items"] + [{**p, "key": "ask:" + p["ref"]} for p in snap["asked"]], self.env)
 
         def keep():
-            before = system.stored(watch.ROWS).get("read") or {}
-            system.save(watch.ROWS, json.dumps({"at": now(), "read": {**before, **dict.fromkeys(read, start)}, "rows": self.rows, "asked": reviews(self.data["asked"], [*map(load, SD.glob("*.json"))]), "open": self.data["open"]}, ensure_ascii=False))
+            old = system.stored(watch.ROWS)
+            before, rows = old.get("read") or {}, old.get("rows") if isinstance(old.get("rows"), dict) else {}
+            rows = {**{k: x for k, x in rows.items() if k in self.sources or on and k == "github"}, **self.rows}  # after a start without network, what was known stays known
+            system.save(watch.ROWS, json.dumps({"at": now(), "read": {**before, **dict.fromkeys(read, start)}, "rows": rows, "asked": reviews(self.data["asked"], [*map(load, SD.glob("*.json"))]), "open": self.data["open"]}, ensure_ascii=False))
         self.part("recaps", recaps)
         self.part("the list of news", keep)
         self.part("the daily comparison", lambda: missed.daily(self))
@@ -1043,18 +1047,25 @@ class Github:
         offers = [x for x in rows.values() if x["kind"] == "choice"]
         gone = skipped()
         for x in wait[:200] + offers[:30]:
-            x = {**x, "key": key_for(x)}
-            if (SD / f"{x['key']}.json").exists() or same.find(x, map(load, SD.glob("*.json"))) or unwanted(x, gone):
-                continue
-            with locked(x["key"]) as s:
-                s.update(title=x["title"], url=x["url"], **files(x), **{k: x[k] for k in ("by", "why", "note", "named") if x.get(k)}, **{"from": x["from"], "stage": "candidate", "turn": "you", "action": start_of(x["title"])})
-                if x["kind"] == "issue":
-                    s["mine"] = True
-                elif x.get("team"):
-                    s.update(low=True, why=x.get("why") or TEAM)
-                elif x["kind"] == "ask" and (x.get("named") or x["from"] == "Slack"):  # Slack gives an `ask` only for what is aimed at the user
-                    s["stage"] = "action"
+            try:
+                self.greet({**x, "key": key_for(x)}, gone)
+            except TimeoutError:
+                raise
+            except Exception as e:  # one odd row must not hide the others. The daily comparison finds it again
+                crashed(e)
         missed.leave([(x["url"], "first_look") for x in wait[200:] + offers[30:]])
+
+    def greet(self, x, gone):
+        if (SD / f"{x['key']}.json").exists() or same.find(x, map(load, SD.glob("*.json"))) or unwanted(x, gone):
+            return
+        with locked(x["key"]) as s:
+            s.update(title=x["title"], url=x["url"], **files(x), **{k: x[k] for k in ("by", "why", "note", "named") if x.get(k)}, **{"from": x["from"], "stage": "candidate", "turn": "you", "action": start_of(x["title"])})
+            if x["kind"] == "issue":
+                s["mine"] = True
+            elif x.get("team"):
+                s.update(low=True, why=x.get("why") or TEAM)
+            elif x["kind"] == "ask" and (x.get("named") or x["from"] == "Slack"):  # Slack gives an `ask` only for what is aimed at the user
+                s["stage"] = "action"
 
     def tell(self, new):
         """Pass only news to `wait`, one batch per check, so the agent is woken once. What the user skipped is no news, unless the ticket was closed and is open again.
