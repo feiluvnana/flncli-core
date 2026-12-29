@@ -1,6 +1,7 @@
 """Ready-made sources, so nobody has to write a script for the simple cases.
 
-flncli.json:  "watch": [{"folder": "~/Inbox"}, {"rss": "https://example.com/feed.xml", "name": "News"}]
+flncli.json:  "modules": {"feeds": {"places": [{"folder": "~/Inbox"}, {"rss": "https://example.com/feed.xml", "name": "News"}]}}
+The old key "watch" still works.
 Every new file, or every new entry of a feed, becomes one row. A file is offered as work to pick up, a feed entry is only told to the assistant. "kind" changes that (see watch.py).
 """
 import html
@@ -10,6 +11,7 @@ import urllib.request
 from pathlib import Path
 
 import config
+import loader
 
 RSS_EVERY = 15 * 60  # be kind to other people's servers
 UNFINISHED = (".part", ".crdownload", ".download", ".tmp")
@@ -50,7 +52,9 @@ def _rss(name, url, kind):
 
 def sources():
     out = {}
-    for w in config.CFG.get("watch", []):
+    if not loader.on("feeds") or loader.modules()["feeds"]["own"]:  # your own module "feeds" replaces this one
+        return out
+    for w in loader.setting("feeds.places"):
         if "folder" in w:
             path = (config.ROOT / Path(w["folder"]).expanduser()).resolve()
             name, read = w.get("name", path.name), None
@@ -59,6 +63,6 @@ def sources():
             name = w.get("name", w["rss"].split("/")[2])
             read = _rss(name, w["rss"], w.get("kind", "note"))
         else:
-            raise ValueError(f'"watch" needs a folder or an rss address: {w}')
+            raise ValueError(f'each place in "feeds" needs a folder or an rss address: {w}')
         out[name] = read
     return out

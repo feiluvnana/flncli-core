@@ -6,13 +6,13 @@
 - A check that stops half way keeps what it read, goes on a minute later (MORE times a day, then at the normal pace), and says so on the page
 - A request aimed at the user is one item for each thread. All other requests are one quiet line for each channel, outside "Your turn"
 - A request shows its PR. When only the first message of the thread has it, often from a bot, that message is read for the picked requests alone
-- `slack_groups` in flncli.json: ids of the user's groups. Such a group with nobody named is a team request: lower than a request to the user.
+- The settings are in modules/slack/module.json. `groups`: ids of the user's groups. Such a group with nobody named is a team request: lower than a request to the user.
   A group next to another named person is a CC, so it is not the user's turn
-- `slack_named_only`: ids of channels where only a message that names the user counts, and what others write in threads about the user's own PRs
+- `named_only`: ids of channels where only a message that names the user counts, and what others write in threads about the user's own PRs
 - A request to nobody in particular that suits the user is work they could take on: a few rows at a time, closed when somebody else takes it.
   `pickup` says in plain words what suits them. Without it, their own messages show it
 - A review request is dropped, and its item closed, as soon as its PR is approved, merged or closed
-- `slack_bots` in flncli.json: ids of bots that flood channels. They are left out of the channel search, which makes it many times cheaper.
+- `bots`: ids of bots that flood channels. They are left out of the channel search, which makes it many times cheaper.
   What they write to the user is still read: private chats and mentions are searched on their own
 """
 import datetime
@@ -377,8 +377,8 @@ def check(at=None):
     since = old.get("at", start - KEEP)
     empty = config.STATE / "hunt" / "empty"  # nothing here to read
     empty.mkdir(parents=True, exist_ok=True)
-    groups, named_only = ([str(g) for g in config.CFG.get(k, [])] for k in ("slack_groups", "slack_named_only"))
-    wanted = searches(since - OVERLAP, groups, [str(b) for b in config.CFG.get("slack_bots", [])])
+    groups, named_only = loader.setting("slack.groups"), loader.setting("slack.named_only")
+    wanted = searches(since - OVERLAP, groups, loader.setting("slack.bots"))
     read, me = pages(turn(PROMPT.format(tool=TOOL, pages=PAGES, searches="\n".join(json.dumps(w) for w in wanted)), empty), wanted)
     me = me or old.get("me", "")
     if not any(texts for texts, _ in read):
@@ -423,10 +423,11 @@ def check(at=None):
 
 def read():
     """In working hours only. What comes in outside them is read at the start of the next working day."""
-    t = datetime.datetime.now()
-    quiet = not loader.working(t)
-    soon = time.time() - due["at"] < config.setting("slack_minutes") * 60
-    if not config.setting("slack_on") or not due.pop("now", False) and (quiet or soon):
+    if not loader.on("slack") or loader.modules()["slack"]["own"]:  # your own module "slack" replaces this one
+        return None
+    quiet = not loader.working(datetime.datetime.now())
+    soon = time.time() - due["at"] < loader.setting("slack.minutes") * 60
+    if not due.pop("now", False) and (quiet or soon):
         return None
     due["at"] = time.time()
     return check()

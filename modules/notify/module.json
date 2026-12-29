@@ -1,0 +1,12 @@
+{
+  "title": "Notifications",
+  "about": "Tells you on the desktop when something new needs you.",
+  "icon": "info",
+  "page": "overview",
+  "on": true,
+  "on_was": "settings.notify",
+  "settings": {
+    "quiet_from": {"type": "number", "label": "Quiet from (hour)", "help": "No notifications until the hour below. Then you get them together. Equal hours turn it off.", "min": 0, "max": 24, "default": 21, "was": "settings.quiet_from"},
+    "quiet_to": {"type": "number", "label": "Quiet until (hour)", "min": 0, "max": 24, "default": 8, "was": "settings.quiet_to"}
+  }
+}

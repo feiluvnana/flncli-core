@@ -1,0 +1,9 @@
+{
+  "GitHub": "GitHub",
+  "Your PRs, review requests and issues. Needs gh with a login.": "PR, yêu cầu review và issue của bạn. Cần gh đã đăng nhập.",
+  "through gh and your login. Read only": "qua gh và tài khoản đã đăng nhập của bạn. Chỉ đọc",
+  "Tell me when nobody reviews my PR (working days)": "Báo khi PR của tôi không ai review (ngày làm việc)",
+  "You get a reminder to copy and send. 0 turns it off.": "Bạn nhận một lời nhắc để chép và gửi. 0 là tắt.",
+  "A path only the right account can read": "Đường dẫn chỉ tài khoản đúng mới đọc được",
+  "For more than one gh login, such as repos/team/shop. Empty: the first login that works.": "Dùng khi gh có nhiều tài khoản, ví dụ repos/team/shop. Để trống: lấy tài khoản đầu tiên dùng được."
+}

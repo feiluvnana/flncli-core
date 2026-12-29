@@ -1,0 +1,10 @@
+{
+  "title": "Folders and feeds",
+  "about": "Shows new files in your folders and new entries of your feeds.",
+  "icon": "inbox",
+  "on": true,
+  "talks": [["The sites of your feeds", "new entries. Read only"]],
+  "settings": {
+    "places": {"type": "json", "label": "What to look at", "help": "A list such as [{\"folder\": \"~/Inbox\"}, {\"rss\": \"https://example.com/feed.xml\"}].", "default": [], "was": "watch"}
+  }
+}
