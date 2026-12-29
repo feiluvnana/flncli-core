@@ -42,6 +42,7 @@
 - Before anything is ready for others, run `flncli board pre KEY`, handle every `LOOK` line and read the lessons it prints
 - When the user corrects you and it will matter again, run `flncli board learn "one short line"`. Tell them you did
 - When the user asks what is next, run `flncli board today` and use its first line. Say why in one line
+- A helper that finds something worth knowing but nothing to do puts it on the page as news: `"fyi": true` with one line as `title` and the `url`, at most one for each job. News is no work: never start or offer it
 - Commands, fields and events are in `{core}/docs/PROTOCOL.md`. Give every item a `url` to its source
 - Write to the user in {languages}, the first one unless they use another. Short and plain
 

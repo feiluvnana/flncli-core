@@ -9,7 +9,7 @@ An agent needs one skill: running shell commands. All text is UTF-8, all data is
 | `flncli board put KEY < patch.json` | create or change an item |
 | `flncli board wait [KEY] [--seconds N]` | wait for input, print a JSON list, end. With `--seconds` it prints `[]` when nothing came |
 | `flncli board show KEY`, `flncli board list` | read the state |
-| `flncli board today` | what waits for the user, in the order of the page |
+| `flncli board today` | what waits for the user, in the order of the page. Lines with `News:` are only worth knowing |
 | `flncli board resume` | for the start of a chat: the same list, then what the chat before left unfinished |
 | `flncli board news` | everything the sources have now, also what was there before flncli |
 | `flncli board pre KEY` | checks before others see it: tests, size, base, CI, open comments, old description. Prints the lessons that fit the change and writes the result in `checks` |
@@ -94,7 +94,8 @@ When you answer a message of the user with `board reply` and put no other `turn`
 | `turn: "others"` | comes back to the user by itself after the days in Settings. Needs `waits_for`, `after` or `pr` |
 | `waits_for` | who or what must answer first, such as `"Mai, about the new texts"`. The list shows it. It goes away with the next `turn` |
 | `later` | a date, such as `2030-01-31`: put off by decision. The item comes back on that day |
-| `fyi` | `true`: good to know, nobody has to do or answer anything |
+| `fyi` | `true`: news. Worth knowing, nobody has to do or answer anything. The user marks it as seen, which gives no event. After 3 days it is put away by itself. A source sends a row of the kind `fyi` instead |
+| `day` | with `fyi`: the day it is about, such as `2030-01-31`. It stays until that day is over |
 | `sent` | when something of this item went out. `flncli board sent` writes it |
 | `draft` | shown in the `code` stage when there is no `repos`. The user approves it or writes what to change |
 | `hold` | `true` stops GitHub's state from replacing `turn` and `action` |
@@ -108,7 +109,7 @@ When you answer a message of the user with `board reply` and put no other `turn`
 | Your turn | the user must do something now. Something the user has to test is here, whatever else it waits for | `turn: "you"`, or an open `todo` |
 | Waiting for others | nothing can move before a named person or event answers | `turn: "others"` with `waits_for`, `after` or `pr` |
 | Later | it was decided to do it another time, also when it is held until somebody is back | `later` with the date |
-| FYI | nothing to do and nothing to answer | `fyi: true`, or `stage: "done"` when it need not be kept |
+| News | worth knowing, nothing to do and nothing to answer. Never offered as work, never in the daily note | `fyi: true` with a `title` of one line and a `url`, or `stage: "done"` when it need not be kept |
 | Work you could pick up | the user may take it. It is suggested only when nothing else is left | `stage: "candidate"` |
 
 An offer ("you could also set X") is not the user's turn: leave it out, or write it as a `todo` with `"optional": true`.
@@ -171,7 +172,7 @@ Every event has `key`, `seq`, `at` and `type`.
 | `news` | the one-minute check found something | `items: [{key, kind, from, ref, title, url, size, try}]`, `hold_new` | handle the batch with a helper of that `size` |
 | `scan` | the user picked a suggestion in the text box, or a routine | `mode`, `does` | run that mode of the work flow, or do what `does` says |
 
-`news` kinds: `issue` (assigned to the user), `ask` (a person asks something), `choice` (a file or other offer; it waits on the page and wakes nobody), `note` (an update), `review`, `ci`, `conflict`, and any word a source uses. `key` is the item to use; `issue` and `ask` already have one on the page. `try` counts failed fixes: after three, the user is asked instead of you. `hold_new` is there when enough work already waits for the user.
+`news` kinds: `issue` (assigned to the user), `ask` (a person asks something), `choice` (a file or other offer; it waits on the page and wakes nobody), `fyi` (only worth knowing; it goes to News on the page and never comes as an event), `note` (an update), `review`, `ci`, `conflict`, and any word a source uses. `key` is the item to use; `issue` and `ask` already have one on the page. `try` counts failed fixes: after three, the user is asked instead of you. `hold_new` is there when enough work already waits for the user.
 A finished PR needs its item to have `pr`; without it the PR shows as a separate row.
 
 To add agents, sources, routines, lessons, languages or flows, see [EXTEND.md](EXTEND.md).

@@ -6,6 +6,7 @@
   old practice          the files of the separate practice of before 1.0.1 go to state/archive/practice as they are
   daily note            a note of an earlier day that was never closed is closed
   finished items        stage done but still somebody's turn: closed. The `now` line and the unsent `send` of a finished item are removed
+  news                  put away after NEWS days, when its `day` is over, or when there are more than MOST. Not what a word of the user, a question or a send waits on
   history               only the newest HISTORY lines of an item stay
   doubles               two open items about the same PR, ticket or Slack thread become one. The other goes to the archive,
                         and its text, links and history go to the one that stays
@@ -26,6 +27,7 @@ import system
 
 ASK = "Also, when what waits is handled: some of what flncli shows may be out of date. Start one small helper for it: it runs `flncli tidy`, checks each listed item at its source and corrects only what it verified."
 DONE, HISTORY, HUNT, RECAPS = 1, 500, 7, 30
+NEWS, MOST = 3, 6
 # days without a change before an item is worth a look, by whose turn it is
 QUIET = {"claude": 1, "you": 5, "others": 5}
 CANDIDATE = 14
@@ -170,6 +172,21 @@ def _closed():
     return out
 
 
+def _news():
+    """What the user has not marked as seen does not pile up. The newest stay, and who is away stays until that day is over."""
+    import board
+    today, out = datetime.date.today().isoformat(), {}
+    rows = [c for c in _items() if groups.group(c) == "fyi" and c.get("turn") != "claude" and not groups.todo(c) and not any(c.get(k) for k in ("kept", "back", "send", "question"))]
+    for c in rows:
+        if c["day"] < today if c.get("day") else _age(c.get("updated")) > NEWS:
+            out[c["key"]] = "The day is over" if c.get("day") else "Put away, it was not new any more"
+    left = sorted((c for c in rows if not c.get("day") and c["key"] not in out), key=lambda c: c.get("updated") or "", reverse=True)
+    out.update({c["key"]: "Put away for newer news" for c in left[MOST:]})
+    for key, why in out.items():
+        board.finish(key, why)
+    return [f"{key}: news put away" for key in out]
+
+
 def _doubles():
     """One item for one piece of work: fold the newer one into the one with the code, the ticket or the longer life."""
     import board
@@ -224,7 +241,7 @@ def _files():
 
 def run():
     """Every rule once. Cheap, and safe to run every minute."""
-    return [*_sent(), *_empty(), *_practice(), *_closed(), *_doubles(), *_histories(), *_files()]
+    return [*_sent(), *_empty(), *_practice(), *_closed(), *_news(), *_doubles(), *_histories(), *_files()]
 
 
 def check():
@@ -233,7 +250,7 @@ def check():
     out = []
     for c in _items():
         key, stage, age = c["key"], c.get("stage"), _age(c.get("updated"))
-        if stage == "done" or groups.put_off(c):
+        if stage == "done" or groups.put_off(c) or c.get("fyi"):
             continue
         if c.get("send") and not str(c["send"].get("do") or "").strip():
             out.append(f"{key}: its `send` has no `do`, so nobody can see what a yes would allow. Write it, or remove `send`")

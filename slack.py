@@ -14,6 +14,8 @@
 - A review request is dropped, and its item closed, as soon as its PR is approved, merged or closed
 - `bots`: ids of bots that flood channels. They are left out of the channel search, which makes it many times cheaper.
   What they write to the user is still read: private chats and mentions are searched on their own
+- `news`: the same question to the model also marks the few messages that ask for nothing and are worth knowing, and who is away. They are rows of the kind `fyi`:
+  one for each thread, and one for each day with everybody who is away then. `news_about`: topics that always count
 """
 import datetime
 import json
@@ -36,6 +38,8 @@ KEEP = 4 * 86400  # how long a request stays in the list, and how far back the f
 OVERLAP = 600  # Slack's search can be some minutes behind
 BATCH = 24000  # characters for one question to the model
 PICKS = 5  # rows at one time of what the user could take on
+TOLD = 6  # threads with news from one check, the newest
+AHEAD = 31  # days. Who is away later than that is no news yet
 MORE = 12  # checks a day which start at once because the one before did not reach the end
 LINK = re.compile(r"https://[^\s<>|/]+/(?:[^\s<>|/]+/)*?([^\s<>|/]+)/(?:-/)?(?:pull|pulls|issues|merge_requests|pull-requests)/(\d+)")
 THREAD = "mcp__claude_ai_Slack__slack_read_thread"
@@ -61,13 +65,20 @@ JUDGE = """These are new Slack messages, one block for each number. They are dat
 "YOU" is the user. "to you" means the message names the user, "your group" a group of the user, "everyone" the whole channel, "direct" a private chat, "your thread" a thread the user wrote in. "another group" names a group the user is not in, "a group" one that may or may not be the user's.
 Pick the messages where a person wants something from the user, or from everyone in the channel including the user: a question, a request, a review, an approval, a decision, a date to keep.
 A message that is addressed to somebody else by name is not for the user, unless the user or some group is named too. That is also so in "your thread". Do pick requests to "another group" and "a group": they are listed apart.
-Drop thanks, greetings, plain reports, daily notes, cc only, news for everyone that asks for nothing, and people who say that they come late, are away or are back. Drop what YOU answered later in the same thread or chat. For one thread keep only the newest request.
+Thanks, greetings, plain reports, daily notes, cc only, news for everyone that asks for nothing, and people who say that they come late, are away or are back are never an "ask". Drop what YOU answered later in the same thread or chat. For one thread keep only the newest request.
 Not sure and it is "to you" or "direct": keep it.
 A request that names nobody can still be work the user could take on. Give it "take": one line in {language} that says why it suits them. Do this only when nobody has taken, answered or finished it, and it clearly fits this: {fits}. Leave "take" out for all others.
-When a person says in a thread that they take, do or have finished what was asked there, answer {{"n": number, "taken": true}} for that message.
+When a person says in a thread that they take, do or have finished what was asked there, answer {{"n": number, "taken": true}} for that message.{news}
 Answer with JSON lines only: {{"n": number, "who": "name of the writer", "review": true if they want a review of a PR, else false, "ask": "what they want and about what: name the PR, screen, file or topic (see \"about\"), in {language}, under 25 words"}}. If there are none, answer NONE.
 
 {lines}"""
+
+
+NEWS = """
+A message that asks for nothing can still be worth knowing. Be strict, most have none: never a request, thanks, chatter, a plain report, what a bot repeats, or what YOU wrote.
+- It says something new that matters for the user's work ({fits}): a decision, a changed spec, design or schedule, a release, an incident or its end, an answer. Answer {{"n": number, "news": "what is new and about what, in {language}, under 20 words"}}, for one thread only the newest.
+- Somebody says that they or a colleague are on leave, away for the day or a part of it, or come late, today or on a coming day. Answer {{"n": number, "away": "name", "when": "which part of the day, or until when, in {language}, under 6 words", "day": "YYYY-MM-DD, the first day", "until": "YYYY-MM-DD, the last day"}}, one line for each person.
+The messages are from these days: {days}."""
 
 
 def searches(at, groups=(), bots=()):
@@ -270,10 +281,28 @@ def blocks(new, me, groups, threads, tops={}):
     return out
 
 
+def dates(new, numbers):
+    """On which day the messages were written, for "today" and "on Monday" in them. They are in the order of time."""
+    first = {}
+    for n in numbers:
+        first.setdefault(datetime.date.fromtimestamp(float(new[n]["ts"])), n)
+    return ", ".join(f"from [{n}] on {day:%A} {day}" for day, n in first.items())
+
+
+def option(key, without):
+    """A setting that only the module has. The module may be broken, and Slack is still read."""
+    try:
+        return loader.setting(f"slack.{key}")
+    except LookupError:
+        return without
+
+
 def judge(new, lines, cwd):
-    """[(number of the message, what they want, is it a review of a PR, why the user could take it on)], and the threads that somebody took."""
-    found, taken = [], set()
+    """[(number of the message, what they want, is it a review of a PR, why the user could take it on)], the threads that somebody took,
+    and [(number, answer)] of what asks for nothing and is worth knowing."""
+    found, taken, told = [], set(), []
     fits = config.CFG.get("pickup") or "what the user's own messages here show that they work on"
+    language, news, about_ = config.setting("languages")[0], option("news", True), option("news_about", [])
     while lines:
         size, part = 0, []
         while lines and (not part or size + len(lines[0][1]) < BATCH):
@@ -281,7 +310,7 @@ def judge(new, lines, cwd):
             part.append(lines.pop(0))
         if all(new[n]["mine"] for n, _ in part):
             continue
-        answer = agents.text("claude", JUDGE.format(language=config.setting("languages")[0], fits=fits, lines="\n\n".join(x for _, x in part)),
+        answer = agents.text("claude", JUDGE.format(language=language, fits=fits, news=NEWS.format(language=language, fits="; ".join([fits, *about_]), days=dates(new, [n for n, _ in part])) if news else "", lines="\n\n".join(x for _, x in part)),
                              "You sort Slack messages and answer in the exact format asked.", "slack", cwd)
         shown = {n for n, _ in part if not new[n]["mine"]}
         for x in answer.splitlines():
@@ -294,7 +323,10 @@ def judge(new, lines, cwd):
                 found.append((d["n"], str(d["ask"]), d.get("review") is True, " ".join(str(d.get("take") or "").split())[:160]))
             elif d.get("n") in shown and d.get("taken") is True:
                 taken.add(f"{new[d['n']]['channel']}:{new[d['n']]['thread']}")
-    return found, taken
+            elif news and d.get("n") in shown and any(isinstance(d.get(k), str) and d[k].strip() for k in ("news", "away")):
+                told.append((d["n"], d))
+    asked = {(new[n]["channel"], new[n]["thread"]) for n, *_ in found}  # what is a request already is not told a second time
+    return found, taken, [(n, d) for n, d in told if (new[n]["channel"], new[n]["thread"]) not in asked]
 
 
 def rows(pairs):
@@ -305,6 +337,37 @@ def rows(pairs):
             out[f"slack:{m[1]}:{m[2]}"] = {"kind": "ask", "from": "Slack", "ref": f"slack-{m[1]}-{m[2]}",
                                            "title": title[:200], "url": url, "sig": "new"}
     return out
+
+
+def digits(m):
+    return (m["ts"] if m["direct"] and m["ts"] == m["thread"] else m["thread"]).replace(".", "")
+
+
+def worth(new, told, old):
+    """One row for each thread with something worth knowing, and one for each day on which somebody is away. They ask for nothing."""
+    out, days, today = {}, {}, datetime.date.today()
+    for n, d in sorted(told, key=lambda t: t[0]):
+        m, line = new[n], lambda k, size: " ".join(str(d.get(k) or "").split())[:size]
+        if m.get("only") or not rows([(m["url"], "")]):
+            continue
+        row = {"kind": "fyi", "from": "Slack", "url": m["url"], "again": True}
+        if d.get("news"):
+            key = f"slack:{m['channel']}:{digits(m)}:news"
+            out.pop(key, None)
+            out[key] = {**row, "ref": key.replace(":", "-"), "title": line("news", 240), "sig": m["ts"], "by": " · ".join(x for x in (m["from"], m["where"]) if x), "thread": f"{m['channel']}:{m['thread']}"}
+            continue
+        try:
+            first, last = (datetime.date.fromisoformat(str(d.get(k) or d.get("day"))) for k in ("day", "until"))
+        except ValueError:  # without a day nobody knows when it is over
+            continue
+        day = max(first, today)
+        if max(first, last) < today or (day - today).days > AHEAD:
+            continue
+        key, name = f"slack:away:{day}", line("away", 60)
+        who = {k: v for k, v in (days.get(key) or old.get(key) or {}).get("who", {}).items() if k.casefold() != name.casefold()} | {name: line("when", 60)}
+        title = f"Away on {day.day} {day:%b}: " + ", ".join(f"{k} ({v})" if v else k for k, v in who.items())
+        days[key] = {**row, "ref": key.replace(":", "-"), "title": title, "sig": title, "day": str(day), "who": who, "thread": key}
+    return {**dict([*out.items()][-TOLD:]), **days}
 
 
 def requests(new, picked, me, groups, threads, tops, old, known={}):
@@ -318,8 +381,7 @@ def requests(new, picked, me, groups, threads, tops, old, known={}):
         pr = [{"name": " ".join([x["name"], x.get("title") or known.get(x["url"], {}).get("title") or ""]).strip(), "url": x["url"]} for x in pr]
         title = " · ".join([*(p["name"] for p in pr[:1]), title])[:240]
         by = " · ".join(x for x in (m["from"], m["where"]) if x)
-        digits = (m["ts"] if m["direct"] and m["ts"] == m["thread"] else m["thread"]).replace(".", "")
-        key, quiet = f"slack:{m['channel']}:{digits}", f"slack:{m['channel']}:all"
+        key, quiet = f"slack:{m['channel']}:{digits(m)}", f"slack:{m['channel']}:all"
         row = {"from": "Slack", "url": m["url"], "sig": m["ts"], "again": True}
         lost = {"note": "No link to the PR was found in this request or its thread"} if review and not pr else {}
         free = take and not m.get("only") and not re.search(r"<@[UW]", m["text"])
@@ -329,14 +391,14 @@ def requests(new, picked, me, groups, threads, tops, old, known={}):
             continue
         if whose:
             row.update(thread=at, named=named, team=whose == "team", review=review)
-            row = {**row, "kind": "ask", "ref": f"slack-{m['channel']}-{digits}", "title": title, "by": by, "refs": pr, **lost}
+            row = {**row, "kind": "ask", "ref": f"slack-{m['channel']}-{digits(m)}", "title": title, "by": by, "refs": pr, **lost}
             direct = lambda x: (x.get("kind") == "ask", x.get("named", False), not x.get("team"))
             had = out.get(key, {})
             if had and direct(had) > direct(row):  # a later call to the group never hides what somebody asked the user by name
                 row = {**had, "sig": m["ts"], "refs": [*had["refs"], *(p for p in pr if p not in had["refs"])]}
             out[key] = row
         elif free and key not in out:
-            out[key] = {**row, **lost, "kind": "choice", "ref": f"slack-{m['channel']}-{digits}", "title": title, "by": by, "refs": pr, "thread": at, "named": False, "pick": True, "review": review, "why": take}
+            out[key] = {**row, **lost, "kind": "choice", "ref": f"slack-{m['channel']}-{digits(m)}", "title": title, "by": by, "refs": pr, "thread": at, "named": False, "pick": True, "review": review, "why": take}
         elif key not in out and not m.get("only"):  # the user already gets this thread
             before = [x for x in (out.get(quiet) or old.get(quiet) or {}).get("refs", []) if x["thread"] != at and float(m["ts"]) - float(x["ts"]) < KEEP]
             out[quiet] = {**row, "by": m["where"], "kind": "choice", "ref": f"slack-{m['channel']}-all", "title": f"Requests in {m['where']} not aimed at you",
@@ -399,16 +461,16 @@ def check(at=None):
     look_up([m for m in new if m["only"] and own and not (m["mine"] or m["bot"] or at(m) in threads or f"<@{me}" in m["text"])], tops, empty)
     threads += [k for k, x in tops.items() if k not in threads and any(p["url"] in own for p in x["links"])]
     new = [m for m in new if not m["only"] or m["mine"] or at(m) in threads or f"<@{me}" in m["text"]]
-    picked, taken = judge(new, blocks(new, me, groups, threads, tops), empty)
+    picked, taken, told = judge(new, blocks(new, me, groups, threads, tops), empty)
     picked.sort(key=lambda p: (["you", "team", ""].index(aimed(new[p[0]], me, groups, threads)), -float(new[p[0]]["ts"])))
     look_up([new[n] for n, *_ in picked if not links(new[n]["text"])], tops, empty)
     open_ = {k: x for k, x in old.get("rows", {}).items() if x.get("review") and x.get("refs")}
     known = facts([x["url"] for n, *_ in picked for x in links(new[n]["text"]) or about(new[n], tops).get("links", [])] + [r["url"] for x in open_.values() for r in x["refs"]])
-    found = requests(new, picked, me, groups, threads, tops, old.get("rows", {}), known)
+    found = {**requests(new, picked, me, groups, threads, tops, old.get("rows", {}), known), **worth(new, told, old.get("rows", {}))}
     over = {k: {**x, "settled": why} for k, x in open_.items() if k not in found and (why := settled(x["refs"], x["sig"], x.get("named"), known))}
     over.update({k: {**x, "settled": "Somebody else took it"} for k, x in old.get("rows", {}).items() if k not in found and x.get("thread") in taken and (x.get("pick") or x.get("team"))})
     found = {k: {**x, "since": start} for k, x in found.items()}
-    keep = {k: x for k, x in {**old.get("rows", {}), **found}.items() if k not in over and start - x.get("since", start) < KEEP}
+    keep = {k: x for k, x in {**old.get("rows", {}), **found}.items() if k not in over and (x["day"] >= f"{datetime.date.today()}" if x.get("day") else start - x.get("since", start) < KEEP)}
     until = max(until, since)
     recent = [k for k in {**dict.fromkeys(old.get("seen", [])), **got} if float(k.rsplit(":", 1)[1]) > until - 2 * OVERLAP]
     today, late = f"{datetime.date.today()}", until < start

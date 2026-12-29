@@ -11,5 +11,9 @@
   "Channels where only your name counts": "Kênh chỉ tính tin có tên bạn",
   "Their ids, such as C0123. Threads you wrote in or about your own PRs still count.": "Mã kênh, ví dụ C0123. Thread bạn đã viết hoặc nói về PR của bạn vẫn được tính.",
   "Bots to leave out": "Bot cần bỏ qua",
-  "The ids of bots that flood channels, such as U0123. What they write to you is still read.": "Mã của bot gửi quá nhiều tin, ví dụ U0123. Tin bot gửi cho bạn vẫn được đọc."
+  "The ids of bots that flood channels, such as U0123. What they write to you is still read.": "Mã của bot gửi quá nhiều tin, ví dụ U0123. Tin bot gửi cho bạn vẫn được đọc.",
+  "Also tell me news": "Báo thêm tin mới",
+  "Decisions, changes, releases and who is away, in a short list next to your work. The same check finds them.": "Quyết định, thay đổi, bản phát hành và ai vắng mặt, trong một danh sách ngắn cạnh công việc. Vẫn là lần kiểm tra đó, không tốn thêm lượt nào.",
+  "News about": "Tin về",
+  "Topics that always count, such as the name of a product. What you work on counts anyway.": "Chủ đề luôn được tính, ví dụ tên một sản phẩm. Việc bạn đang làm thì vẫn luôn được tính."
 }
