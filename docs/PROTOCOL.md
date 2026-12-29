@@ -8,14 +8,18 @@ An agent needs one skill: running shell commands. All text is UTF-8, all data is
 |---|---|
 | `flncli board put KEY < patch.json` | create or change an item |
 | `flncli board wait [KEY] [--seconds N]` | wait for input, print a JSON list, end. With `--seconds` it prints `[]` when nothing came |
-| `flncli board judge KEY QID pass\|partial\|wrong < feedback.txt` | mark the last answer |
-| `flncli board answer KEY QID < answer.txt` | save an answer given in the chat |
 | `flncli board practice [topic]` | start a practice round and print what to repeat |
 | `flncli board show KEY`, `flncli board list` | read the state |
 | `flncli board today` | what waits for the user, in the order of the page |
 | `flncli board resume` | for the start of a chat: the same list, then what the chat before left unfinished |
 | `flncli board news` | everything the sources have now, also what was there before flncli |
 | `flncli board pre KEY` | checks before others see it: tests, size, base, CI, open comments, old description. Prints the lessons that fit the change and writes the result in `checks` |
+| `flncli board allowed KEY` | is `send` allowed on the page? Prints exactly what, or no (exit code 1). Changes nothing |
+| `flncli board reply KEY < answer.txt` | answer the user in the discussion of the item |
+| `flncli board said KEY "their words" ["your answer"]` | keep what was said in the terminal in that discussion |
+| `flncli board history KEY` | print the discussion |
+| `flncli board explain KEY < notes.json` | explain changed lines: `[{"file", "lines": "10-24", "text"}]`. Prints what is still unexplained |
+| `flncli board tokens` | what each job used in the last seven days |
 | `flncli board sent KEY "what"` | write down what left this computer. Removes `send` |
 | `flncli board learn "line"` | a lasting wish of the user, given to every new chat |
 | `flncli board text RULE < text` | check a text against `text_rules` in `flncli.json` |
@@ -29,7 +33,7 @@ An agent needs one skill: running shell commands. All text is UTF-8, all data is
 
 ```text
 start:   run "flncli board resume", then "flncli board wait" in the background
-event:   handle everything in the list, answer with put or judge, then run wait again
+event:   handle everything in the list, answer with put, then run wait again
 ```
 
 After each event give the turn back: set `turn` to `you` or `others` and `action` to the next step, or the page shows that you are still working.
@@ -51,8 +55,7 @@ After each event give the turn back: set `turn` to `you` or `others` and `action
   "due": "2030-01-31", "urgent": false,
   "pr": ["me/app#13"], "branch": "fix/login",
   "draft": "Text to review, for work that is not code", "source": "The text it was made from",
-  "send": {"to": "Reviewer, on the PR", "text": "Exactly what will be sent"},
-  "guess": {"ask": true},
+  "send": {"do": "Reply on GitHub", "to": "Reviewer, on the PR", "text": "Exactly what will be sent", "why": "They asked for it"},
   "repos": [{"name": "app", "dir": "/path/to/worktree", "base": "origin/main"}],
   "reading": [{"file": "src/login.ts", "look": "what to look at"}],
   "checks": [{"id": "unit", "name": "Unit tests", "ok": true, "note": "120 passed"}],
@@ -60,8 +63,11 @@ After each event give the turn back: set `turn` to `you` or `others` and `action
   "tests": [{"id": "t1", "do": "Wait 5 minutes", "expect": "Still logged in"}],
   "review": [{"id": "r1", "severity": "HIGH", "text": "…", "status": "Fixed"}],
   "notes": ["What you decided, and what you rejected"], "summary": "One paragraph at the end",
-  "challenge": {"total": 5, "current": "q1", "must_know": ["…"], "rules": ["One question at a time"],
-    "items": [{"id": "q1", "area": "subject for the weak points", "card": "only when repeating", "aspect": "Why", "question": "…", "points": ["expected answer, never shown"], "hint": "a file"}]}
+  "challenge": {"total": 5, "current": "q1", "must_know": ["…"], "rules": ["Shown above the questions"],
+    "items": [{"id": "q1", "area": "subject for the weak points", "aspect": "Why", "question": "What does line 13 return for `[]`?",
+      "code": {"path": "app/cart.py", "line": 12, "text": "…"}, "choices": ["`0`", "`None`"], "right": "`0`",
+      "why": "Why, and what is wrong with the others", "remember": "The core detail in one sentence"},
+      {"id": "q2", "card": "ID of a question to repeat as it is"}]}
 }
 ```
 
@@ -76,12 +82,22 @@ After each event give the turn back: set `turn` to `you` or `others` and `action
 | `note` | `true` shows the daily note in this item |
 | `now` | where this is, at most five lines. A new chat continues from it |
 | `after` | PRs or issues this waits for. When all are finished you get an `after` event |
-| `send` | shown before something goes out. The yes is given in the terminal |
-| `guess` | `{"ask": true}`: before the change is shown, the user writes what they think it does. Comes back in `code_review` |
+| `send` | shown before something goes out: `do` (the action), `to`, `text` (exactly what goes out), `why`. The user allows it on the page or says yes in the terminal. A changed text needs a new yes |
+| `did` | `[{"id", "what", "why"}]`: what you did and why. One entry for each action, all three fields needed. The page shows a warning on work without it |
+| `why` | why it is the user's turn |
+| `question` | `{"text", "options": []}`: something only the user can decide. Comes back as `reply` |
+| `daily`, `daily_group` | the item's line in the daily note, and its heading |
+| `skipped` | `true`: the user does not want this item, for example a review. It stays hidden, also when GitHub shows it again, and is never in the daily note. Set it only when the user says so; `null` brings it back |
 | `due` | a date, such as `2030-01-31`. After that day the item is urgent |
 | `turn: "others"` | comes back to the user by itself after the days in Settings |
 | `draft` | shown in the `code` stage when there is no `repos`. The user approves it or writes what to change |
 | `hold` | `true` stops GitHub's state from replacing `turn` and `action` |
+
+### Questions
+
+Every question has choices. A new one needs `question`, `choices`, `right` (exactly one of the choices), `why` and `remember`; one with only `id` and `card` is filled from the card. Send all questions at once.
+The page mixes the choices, marks a click at once and shows `why` and `remember`. This needs no agent. Until then the page does not get the answer. `question`, `choices`, `why` and `remember` are markdown; HTML is shown as plain text.
+A missed question comes back in practice after 1, 3, 7, 16, 35 and 90 days. In the challenge of a PR it is also asked once more at the end.
 
 Always give `url`, so the user can open the source. In `ready`, the state of the PR on GitHub sets `turn` and `action` by itself.
 
@@ -91,17 +107,20 @@ Every event has `key`, `seq`, `at` and `type`.
 
 | `type` | Meaning | More fields | Usual answer |
 |---|---|---|---|
-| `code_review` | the user read the diff or the draft | `ok`, `guess`, `note` (what to change in a draft), `comments: [{id, file, line, side, code, text}]` | fix, then `put` `{"comments": [{"id": "c1", "status": "done", "reply": "…"}]}` |
+| `code_review` | the user read the diff or the draft | `ok`, `note` (what to change in a draft), `comments: [{id, file, line, side, code, text}]` | fix, then `put` `{"comments": [{"id": "c1", "status": "done", "reply": "…"}]}` |
 | `tests_done` | the user tried it | `tests: [{id, result, note}]` | go on, or fix and ask again. `result: null` means not tried |
-| `answer` | an answer to a question | `id`, `text`, `sure` | `judge`, then the next question |
-| `skip_quiz`, `resume_quiz` | in a hurry, or back again | | go on without arguing, or ask the next question |
+| `challenge` | all questions of a PR are answered. A practice sends nothing | `passed` (80% right the first time, and every missed one right in the end), `first_try` such as `7/8`, `missed: [{id, aspect, question, right_in_the_end}]` | go on, or hand over what to read |
+| `skip_quiz` | in a hurry | | go on without arguing. The user can still take the questions later; that sends nothing until `challenge` |
 | `pick` | the user chose a `candidate` | | start it |
 | `close` | the user closed an `action` | `how`: `done` or `skipped` | nothing |
-| `note` | the user wants something done with this item | `text` | do it on this computer, then give the turn back |
+| `allow` | the user allowed `send` | `do`, `to` | `flncli board allowed KEY` right before acting, do exactly what it prints, then `flncli board sent KEY "what, to whom"` |
+| `deny` | don't send it | `do`, `to`, `text` (why, or what to change) | change it, or drop it |
+| `reply` | the answer to `question` | `question`, `text` | go on. It is never a yes to send something |
+| `note` | the user wants something done with this item. The key `chat` is the general chat | `text` | do it on this computer, answer with `flncli board reply KEY < answer.txt`, then give the turn back |
 | `after` | what the item waited for is finished | `refs` | continue |
-| `practice` | the user started a practice | `topic` | write 5 questions |
+| `practice` | the user started a practice | `topic` | write the round: 5 questions, all at once |
 | `news` | the one-minute check found something | `items: [{key, kind, from, ref, title, url, size, try}]`, `hold_new` | handle the batch with a helper of that `size` |
-| `scan` | a scan button in Settings, or a routine | `mode`, `does` | run that mode of the work flow, or do what `does` says |
+| `scan` | the user picked a suggestion in the text box, or a routine | `mode`, `does` | run that mode of the work flow, or do what `does` says |
 
 `news` kinds: `issue` (assigned to the user), `ask` (a person asks something), `choice` (a file or other offer; it waits on the page and wakes nobody), `note` (an update), `review`, `ci`, `conflict`, and any word a source uses. `key` is the item to use; `issue` and `ask` already have one on the page. `try` counts failed fixes: after three, the user is asked instead of you. `hold_new` is there when enough work already waits for the user.
 A finished PR needs its item to have `pr`; without it the PR shows as a separate row.

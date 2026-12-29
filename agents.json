@@ -1,20 +1,25 @@
 {
   "claude": {
-    "chat": ["claude", "--model", "{model}", "--autocompact", "150000", "{session}", "--allowedTools", "{allow}", "--append-system-prompt", "{role}", "{prompt}"],
+    "chat": ["claude", "--model", "{model}", "--autocompact", "150000", "{session}", "--allowedTools", "{allow}", "--agents", "{helpers}", "--append-system-prompt", "{role}", "{prompt}"],
     "new": ["--session-id", "{id}"],
     "resume": ["--resume", "{id}"],
-    "job": ["claude", "-p", "--model", "{model}", "--disallowedTools", "Edit,Write,NotebookEdit", "--append-system-prompt", "{role}", "{prompt}"],
+    "job": ["claude", "-p", "--output-format", "json", "--model", "{model}", "--disallowedTools", "Edit,Write,NotebookEdit,Agent", "--append-system-prompt", "{role}", "{prompt}"],
     "text": ["claude", "-p", "--output-format", "json", "--model", "{model}", "--max-budget-usd", "0.10", "--no-session-persistence", "--tools", "", "--strict-mcp-config", "--setting-sources", "", "--system-prompt", "{role}", "{prompt}"],
     "stdin": true,
     "skill": "/{skill} {words}",
-    "models": {"small": "haiku", "normal": "sonnet", "strong": "opus"}
+    "models": {"small": "haiku", "normal": "sonnet", "strong": "opus"},
+    "helpers": {
+      "flncli-read": {"model": "small", "tools": ["Read", "Grep", "Glob", "Bash"], "description": "Light helper that finds and reads files, logs and command output, and returns only what was asked. Changes nothing."},
+      "flncli-work": {"model": "normal", "tools": ["Read", "Grep", "Glob", "Bash", "Edit", "Write"], "description": "Light helper that makes one change or draft on this computer and tests it. Name a stronger model for hard work."},
+      "flncli-check": {"model": "strong", "tools": ["Read", "Grep", "Glob", "Bash"], "description": "Light helper that reviews a change or checks facts strictly, without knowing your reasons. Changes nothing."}
+    }
   },
   "cursor": {
     "chat": ["cursor-agent", "--model", "{model}", "--add-dir", "{home}", "--add-dir", "{core}", "{session}", "{prompt}"],
     "make_id": ["cursor-agent", "create-chat"],
     "new": ["--resume", "{id}"],
     "resume": ["--resume", "{id}"],
-    "job": ["cursor-agent", "-p", "--mode", "ask", "--trust", "--model", "{model}", "{prompt}"],
+    "job": ["cursor-agent", "-p", "--output-format", "json", "--mode", "ask", "--trust", "--model", "{model}", "{prompt}"],
     "text": ["cursor-agent", "-p", "--output-format", "json", "--mode", "ask", "--trust", "--model", "{model}", "{prompt}"],
     "models": {"small": "composer-2.5", "normal": "auto", "strong": "claude-opus-5-thinking-high"}
   },

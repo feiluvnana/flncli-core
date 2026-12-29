@@ -3,14 +3,15 @@
 import AppKit
 import UserNotifications
 
-struct Item: Decodable { let key, title, sub: String; let urgent: Bool }
-struct Menu: Decodable { let url: String; let you: [Item]; let working: [Item]; let listening: Bool; let notify: Bool; let quiet: Bool; let trouble: String }
+struct Item: Decodable { let key, title, sub, icon: String; let urgent: Bool }
+struct Menu: Decodable { let url: String; let words: [String: String]; let you: [Item]; let working: [Item]; let listening: Bool; let notify: Bool; let quiet: Bool; let trouble: String }
 
 final class App: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate {
     let bar = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     let path = CommandLine.arguments[1]
     var known: [String: String]?   // the first read is not news
     var url = "", trouble = ""
+    var words: [String: String] = [:]   // in the language of the page
 
     func applicationDidFinishLaunching(_ n: Notification) {
         bar.button?.image = NSImage(systemSymbolName: "arrow.triangle.pull", accessibilityDescription: "flncli")
@@ -26,9 +27,10 @@ final class App: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelega
         guard let data = FileManager.default.contents(atPath: path),
               let m = try? JSONDecoder().decode(Menu.self, from: data) else { return }
         url = m.url
+        words = m.words
         bar.button?.title = m.you.isEmpty ? "" : " \(m.you.count)"
-        bar.button?.toolTip = m.you.isEmpty ? "Nothing is waiting for you"
-            : "Your turn:\n" + m.you.prefix(5).map { "\($0.title) · \($0.sub)" }.joined(separator: "\n")
+        bar.button?.toolTip = m.you.isEmpty ? w("Nothing is waiting for you")
+            : w("Your turn") + ":\n" + m.you.prefix(5).map { "\($0.title) · \($0.sub)" }.joined(separator: "\n")
         let menu = NSMenu()
         func head(_ s: String) { menu.addItem(NSMenuItem.sectionHeader(title: s)) }
         func link(_ title: String, _ key: String) {
@@ -44,39 +46,33 @@ final class App: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelega
             r.attributedTitle = line
             r.target = self
             r.representedObject = i.key
-            r.image = NSImage(systemSymbolName: i.urgent ? "exclamationmark.circle.fill" : icon(i.title), accessibilityDescription: i.urgent ? "Urgent" : nil)
+            r.image = NSImage(systemSymbolName: i.urgent ? "exclamationmark.circle.fill" : i.icon, accessibilityDescription: i.urgent ? w("Urgent") : nil)
             menu.addItem(r)
         }
         if !m.trouble.isEmpty { menu.addItem(NSMenuItem(title: "⚠ " + m.trouble, action: nil, keyEquivalent: "")) }
-        head("Your turn (\(m.you.count))")
+        head("\(w("Your turn")) (\(m.you.count))")
         m.you.prefix(7).forEach(row)
-        if m.you.count > 7 { link("\(m.you.count - 7) more…", "") }
-        if !m.working.isEmpty { head("Assistant is working (\(m.working.count))") }
+        if m.you.count > 7 { link("\(m.you.count - 7) \(w("more"))…", "") }
+        if !m.working.isEmpty { head("\(w("Assistant is working")) (\(m.working.count))") }
         menu.addItem(.separator())
-        link("Open the page", "")
-        link("Practice", "practice")
-        if !m.listening { menu.addItem(NSMenuItem(title: "Assistant is off: run flncli", action: nil, keyEquivalent: "")) }
-        menu.addItem(NSMenuItem(title: "Hide this icon", action: #selector(NSApplication.terminate(_:)), keyEquivalent: ""))
+        link(w("Open the page"), "")
+        link(w("Practice"), "practice")
+        if !m.listening { menu.addItem(NSMenuItem(title: w("Assistant is off: open it on the page"), action: nil, keyEquivalent: "")) }
+        menu.addItem(NSMenuItem(title: w("Hide this icon"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: ""))
         bar.menu = menu
-        if !m.trouble.isEmpty && trouble.isEmpty && m.notify && !m.quiet { send("flncli cannot read everything", m.trouble, "settings", loud: false) }
+        if !m.trouble.isEmpty && trouble.isEmpty && m.notify && !m.quiet { send(w("flncli cannot read everything"), m.trouble, "settings", loud: false) }
         if !m.quiet || m.trouble.isEmpty { trouble = m.trouble }  // trouble at night is told in the morning
         if !m.quiet { notify(m.you, on: m.notify) }  // what comes at night is told once in the morning
     }
 
-    func icon(_ what: String) -> String {
-        if what.hasPrefix("Merge") { return "arrow.triangle.merge" }
-        if what.hasPrefix("Review") { return "eye" }
-        if what.hasPrefix("Test") { return "play.circle" }
-        if what.hasPrefix("Fix") { return "wrench" }
-        return what.hasPrefix("Answer") ? "bubble.left" : "circle"
-    }
+    func w(_ english: String) -> String { words[english] ?? english }
 
     func notify(_ you: [Item], on: Bool) {
         let now = Dictionary(you.map { ($0.key, $0.title) }, uniquingKeysWith: { a, _ in a })
         defer { known = now }
         guard on, let old = known else { return }
         let new = you.filter { old[$0.key] == nil }
-        if new.count > 3 { send("\(new.count) new things need you", new.map(\.title).joined(separator: ", "), "", loud: new.contains(where: \.urgent)) }
+        if new.count > 3 { send("\(new.count) \(w("new things need you"))", new.map(\.title).joined(separator: ", "), "", loud: new.contains(where: \.urgent)) }
         else { new.forEach { send($0.title, $0.sub, $0.key, loud: $0.urgent) } }
     }
 

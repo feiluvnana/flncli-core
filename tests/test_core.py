@@ -2,6 +2,7 @@
 import datetime
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -10,28 +11,10 @@ import unittest
 import urllib.error
 import urllib.request
 from pathlib import Path
+from unittest import mock
 
-CORE = Path(__file__).resolve().parents[1]
-sys.dont_write_bytecode = True
-ROOT = Path(tempfile.mkdtemp()).resolve()
-(ROOT / "src.py").write_text('''
-def tickets():
-    """My tickets."""
-    return {"issue:T-1": {"kind": "issue", "from": "Tracker", "ref": "T-1", "title": "First", "url": "https://example.com/1", "sig": "a"}}
-def read(url):
-    return "text of " + url
-SOURCES = {"tickets": tickets}
-''')
-(ROOT / "flncli.json").write_text(json.dumps({
-    "state_dir": "state", "lessons": "lessons.md", "text_rules": {"note": {"start": "Hi", "lines": 2, "never": ["maybe"]}}, "sources": "src.py", "flows": {"study": {"name": "Study", "file": "study.md"}},
-    "agents": {"fake": {"chat": [sys.executable, "{session}", "{prompt}"], "new": [], "resume": ["--again"], "job": [sys.executable, "-c", "print('did it')"],
-                        "text": [sys.executable, "-c", "import sys;print(sys.argv[1].upper())", "{prompt}"], "models": {}}},
-    "work_dir": "work", "settings": {"agent": "fake", "github_on": False}}))
-(ROOT / "work").mkdir()
-(ROOT / "lessons.md").write_text("# L\n## Names\nwhen: **/báo*\nCheck names\n\n## Money\nwhen: **/pay/**, price\nCheck money\n", encoding="utf-8")
-(ROOT / "study.md").write_text("# Study\n\nLearn one thing a day.\n")
-os.environ["FLNCLI_HOME"] = str(ROOT)
-sys.path.insert(0, str(CORE))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from home import CORE, ROOT  # noqa: E402
 import agents  # noqa: E402
 import board  # noqa: E402
 import config  # noqa: E402
@@ -41,8 +24,10 @@ import system  # noqa: E402
 import pre  # noqa: E402
 import ready  # noqa: E402
 import routine  # noqa: E402
+import slack  # noqa: E402
 import watch  # noqa: E402
 
+NAMES = {"GitHub", "Graphviz"}  # the same in every language
 ROW = {"kind": "issue", "from": "x", "ref": "r", "title": "t", "url": "", "sig": "1"}
 
 
@@ -175,17 +160,80 @@ class Page(unittest.TestCase):
         ps = [subprocess.Popen([*system.PYTHON, str(CORE / "board.py"), "start"], stdout=subprocess.PIPE, text=True) for _ in range(3)]
         self.assertEqual(len({p.communicate(timeout=60)[0] for p in ps}), 1)
 
+    def click(self, body, origin=None):
+        """As the page itself does it: with its cookie and its own address."""
+        r = urllib.request.Request(self.url + "/act", json.dumps(body).encode(), {"X-Board-Token": self.token, "Origin": origin or self.url})
+        return json.loads(self.open.open(r, timeout=20).read())
+
     def test_question_goes_round(self):
+        q = {"question": "Why?", "choices": ["Because é", "No reason"], "right": "Because é", "why": "SECRET why", "remember": "SECRET rule"}
         flncli("board", "put", "T-9", given=json.dumps({"title": "Tâche 日本語", "stage": "quiz", "turn": "you", "challenge": {
-            "current": "q1", "items": [{"id": "q1", "question": "Why?", "points": ["SECRET"]}]}}))
+            "current": "q1", "items": [{"id": "q1", **q}, {"id": "q2", **q, "question": "And this?"}]}}))
         self.assertNotIn("SECRET", json.dumps(self.call("/data")))
-        self.call("/act", {"type": "answer", "key": "T-9", "id": "q1", "text": "Because é"})
-        news = json.loads(flncli("board", "wait", "T-9", "--seconds", "20"))
-        self.assertEqual((news[0]["type"], news[0]["text"]), ("answer", "Because é"))
-        self.assertEqual(json.loads(flncli("board", "wait", "T-9", "--seconds", "1")), [])
-        flncli("board", "judge", "T-9", "q1", "wrong", given="Look again")
-        self.assertEqual([w["question"] for w in practice.weak()], ["Why?"])
-        self.assertEqual(self.call("/stats")["days"][datetime.date.today().isoformat()]["answered"], 1)
+        self.call("/act", {"type": "answer", "key": "T-9", "id": "q1", "pick": "No reason"})
+        shown = self.item("T-9")["challenge"]["items"]
+        self.assertEqual((shown[0]["verdict"], shown[0]["right"], shown[0]["remember"]), ("wrong", "Because é", "SECRET rule"))
+        self.assertNotIn("why", shown[1])
+        self.assertIn("Why?", [w["question"] for w in practice.weak()])
+        self.assertEqual(board.load(board.SD / "T-9.json").get("inbox", []), [])  # marked here, so no agent is asked
+        self.assertGreaterEqual(self.call("/stats")["days"][datetime.date.today().isoformat()]["answered"], 1)
+
+    def test_only_a_click_on_the_page_allows(self):
+        put = lambda **x: flncli("board", "put", "Y-1", given=json.dumps(x))
+        may = lambda: board.allowed("Y-1")
+        put(title="Reply", stage="action", turn="you", send={"do": "Post a comment", "to": "Ann", "text": "Hello", "why": "She asked"})
+        self.assertIsNone(may())
+        first = self.item("Y-1")["send"]["mark"]
+        for body, more in (({"type": "allow", "mark": "0" * 64}, {}), ({"type": "allow", "mark": first}, {"origin": "http://evil.example"})):
+            with self.assertRaises(urllib.error.HTTPError):
+                self.click({"key": "Y-1", **body}, **more)
+        with self.assertRaises(urllib.error.HTTPError):  # the token alone is not the page
+            self.call("/act", {"type": "allow", "key": "Y-1", "mark": first})
+        self.assertIsNone(may())
+        self.click({"type": "allow", "key": "Y-1", "mark": first})
+        self.assertEqual((may() or {}).get("text"), "Hello")
+        self.assertIn("exactly this", flncli("board", "allowed", "Y-1"))
+        put(send={"text": "Hello, and more"})  # another text needs another yes
+        self.assertIsNone(may())
+        put(send={"text": "Hello"})
+        self.assertIsNone(may())
+        self.click({"type": "deny", "key": "Y-1", "mark": self.item("Y-1")["send"]["mark"], "text": "Shorter"})
+        self.assertNotIn("send", self.item("Y-1"))
+        told = [e["type"] for e in json.loads(flncli("board", "wait", "Y-1", "--seconds", "5"))]
+        self.assertEqual(told, ["allow", "deny"])
+        kinds = [x["kind"] for x in self.call("/history?Y-1")]
+        for k in ("allow", "deny"):
+            self.assertIn(k, kinds)
+
+    def test_a_question_and_the_talk_about_an_item(self):
+        flncli("board", "put", "Y-2", given=json.dumps({"title": "Plan", "stage": "action", "turn": "you", "question": {"text": "Which day?", "options": ["Monday", "Friday"]}}))
+        self.call("/act", {"type": "reply", "key": "Y-2", "text": "Friday"})
+        self.assertNotIn("question", self.item("Y-2"))
+        self.assertEqual(json.loads(flncli("board", "wait", "Y-2", "--seconds", "5"))[0]["type"], "reply")
+        flncli("board", "said", "Y-2", "Make it short", "Done, one page")
+        talk = json.dumps(self.call("/history?Y-2"))
+        for part in ("Which day?", "Friday", "Make it short", "Done, one page"):
+            self.assertIn(part, talk)
+        self.assertEqual(self.call("/history?NOTHING-1"), [])
+
+    def test_a_note_about_nothing_goes_to_the_chat(self):
+        self.assertEqual(self.call("/act", {"type": "note", "key": "chat", "text": "Plan my week"})["key"], "chat")
+        self.assertEqual(json.loads(flncli("board", "wait", "chat", "--seconds", "5"))[0]["text"], "Plan my week")
+        self.assertNotIn("chat", [i["key"] for i in self.call("/data")["items"]])
+
+    def test_missing_explanations_are_shown(self):
+        flncli("board", "put", "W-1", given=json.dumps({"title": "Fix", "stage": "review", "turn": "claude", "draft": "A text"}))
+        self.assertTrue(self.item("W-1")["unexplained"])
+        flncli("board", "put", "W-1", given=json.dumps({"did": [{"id": "1", "what": "Changed the sum", "why": "It was wrong for zero"}]}))
+        self.assertFalse(self.item("W-1")["unexplained"])
+        for bad in ("text", ["text"], [{"id": "2", "what": "No reason given"}]):
+            with self.assertRaises(AssertionError, msg=str(bad)):
+                flncli("board", "put", "W-1", given=json.dumps({"did": bad}))
+        self.assertEqual(self.item("W-1")["title"], "Fix")
+
+    def test_the_page_speaks_the_chosen_language(self):
+        self.assertIn("<title>flncli</title>", self.open.open(self.url).read().decode())
+        self.assertEqual(self.call("/data")["lang"].get("Settings"), "Cài đặt")
 
     def test_diff_has_committed_changed_and_new_files(self):
         (ROOT / "repo").mkdir()
@@ -343,6 +391,52 @@ class Parts(unittest.TestCase):
         pr.update(turn="you", action="Approved. Merge it", decision="APPROVED")
         self.assertEqual((see()["action"], see()["later"]), ("Approved. Merge it", ""))
 
+    def test_a_skipped_review_stays_hidden(self):
+        gh = board.Github()
+        gh.data["asked"] = [{"ref": "you/lib#7", "title": "Review me", "url": "https://github.com/you/lib/pull/7", "since": "2026-01-01", "size": 3, "author": "ann"}]
+        shown = lambda: [p["ref"] for p in board.snapshot(gh)["asked"]]
+        self.assertEqual(shown(), ["you/lib#7"])
+        key = board.skip(gh, "ask:you/lib#7")
+        self.assertEqual(shown(), [])
+        self.assertFalse(board.load(board.SD / f"{key}.json").get("inbox"))  # it costs no tokens
+        with board.locked(key) as c:
+            c["updated"] = "2020-01-01T00:00:00+00:00"
+        for f in (board.SD / "backup").glob("*.zip"):
+            f.unlink()
+        board.housekeeping()
+        self.assertEqual(shown(), [])
+        with board.locked(key) as c:
+            del c["skipped"]  # as 1.0.0 wrote it
+        self.assertEqual(shown(), [])
+        with board.locked(key) as c:  # a review that was done comes back when GitHub asks again
+            c.update(action="Reviewed")
+        self.assertTrue(board.load(board.SD / f"{key}.json"))
+        self.assertEqual(shown(), [] if board.load(board.SD / f"{key}.json").get("skipped") else ["you/lib#7"])
+        flncli("board", "put", key, given='{"skipped": true}')
+        self.assertEqual(shown(), [])
+        (board.SD / f"{key}.json").unlink()
+
+    def test_give_a_review_to_the_agent(self):
+        gh = board.Github()
+        gh.data["asked"] = [{"ref": "you/lib#8", "title": "Look", "url": "https://github.com/you/lib/pull/8", "since": "2026-01-01", "size": 3, "author": "ann"}]
+        key = board.ask_agent(gh, "ask:you/lib#8", board.REVIEW)
+        news = json.loads(flncli("board", "wait", key, "--seconds", "5"))
+        self.assertEqual(news[0]["text"], board.REVIEW)
+        (board.SD / f"{key}.json").unlink()
+
+    def test_daily_note_with_written_lines_only(self):
+        row = lambda key, **x: {"key": key, "title": "Long title", "stage": "code", "turn": "you", "later": False, **x}
+        rows = [row("A-1", daily="Fix the sum", daily_group="Shop"), row("A-2"), row("A-3", daily="Call Ann"),
+                row("A-4", stage="done", skipped=True, daily="Skipped work"), row("routine-1", stage="done", daily="Water the plants")]
+        ends = [{"key": k, "title": "x", "day": datetime.date.today().isoformat()} for k in ("A-4", "routine-1")]
+        conf = {"today": "Plan", "line": "• {title}", "group": "• {title}", "sub": "    ◦ {title}", "done": "", "waiting": "", "only_written": True}
+        with mock.patch.object(stats, "summary", lambda: {"record": ends}):
+            with mock.patch.dict(config.CFG, {"daily": conf}):
+                self.assertEqual(board.daily(rows, board.Github()), "Plan\n• Shop\n    ◦ Fix the sum\n• Call Ann")
+            with mock.patch.dict(config.CFG, {"daily": {**conf, "only_written": False}}):
+                self.assertNotIn("Skipped work", board.daily(rows, board.Github()))
+                self.assertNotIn("plants", board.daily(rows, board.Github()))
+
     def test_older_items_stay_readable(self):
         path = board.SD / "OLD-1.json"
         path.write_text(json.dumps({"key": "OLD-1", "title": "x", "due": "2030-01-01T17:00", "after": ["api#7"], "repos": [{"dir": "/x"}], "seq": 1, "inbox": [{"seq": 1, "at": "2030", "type": "note", "text": "hi"}]}))
@@ -454,6 +548,30 @@ class Parts(unittest.TestCase):
         self.assertEqual(config._languages(["हिन्दी", "zh-CN", "Português (Brasil)", "Tiếng Việt", "日本語"])[0], "हिन्दी")
         with self.assertRaises(ValueError):
             config._languages(["English", "x; rm"])
+
+    def test_every_text_has_vietnamese(self):
+        words = json.loads((CORE / "lang" / "vi.json").read_text(encoding="utf-8"))
+        for en, vi in words.items():
+            self.assertLessEqual(set(re.findall(r"\{\d\}", vi)), set(re.findall(r"\{\d\}", en)), en)
+        page = re.sub(r"<(style|svg)[^>]*>.*?</\1>", "", (CORE / "board.html").read_text(encoding="utf-8"), flags=re.S)
+        texts = {t.strip() for t in re.findall(r">(?!String\()([A-Z][^<>${}`\\=]{2,}?)<", page)} | set(re.findall(r'(?:placeholder|aria-label|title)="([A-Z][^"${}]+)"', page)) | set(board.MENU)
+        self.assertEqual([t for t in sorted(texts) if t not in words and t not in NAMES], [])
+        node = {"title": "A", "url": "u", "createdAt": "2026-01-01T00:00:00Z", "updatedAt": "2026-01-01T00:00:00Z", "comments": {"nodes": []}, "reviews": {"nodes": []}, "commits": {"nodes": []}}
+        for threads in (0, 1, 2):
+            for decision in ("APPROVED", "CHANGES_REQUESTED", None):
+                for merge in ("CONFLICTING", "MERGEABLE"):
+                    for state in ("BLOCKED", "BEHIND", "CLEAN"):
+                        for draft in (True, False):
+                            p = board.Github.pr({**node, "reviewThreads": {"nodes": [{"isResolved": False}] * threads}, "mergeable": merge, "isDraft": draft, "reviewDecision": decision, "mergeStateStatus": state}, "a/b#1", "me")
+                            for text in (p["action"], p["why"]):
+                                self.assertNotEqual(board.say(text, words), text)
+        self.assertEqual(board.say("Written by the user", words), "Written by the user")
+
+    def test_slack_searches_everything(self):
+        self.assertEqual(len(slack.searches(9e5)) + 1, len(slack.searches(9e5, ["S1"])))
+        first = slack.searches(9e5, [], ["U9"])
+        self.assertIn("-from:<@U9>", first[0]["filters"])
+        self.assertFalse(any("U9" in json.dumps(x) for x in first[1:]))  # what a listed bot writes to the user is still read
 
     def test_nothing_talks_to_an_unlisted_place(self):
         """A new network call in the core must also be written in board.talks()."""

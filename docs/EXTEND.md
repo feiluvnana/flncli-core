@@ -4,10 +4,12 @@
 
 The core is the program, the same for everyone. Your flncli folder is your setup: `flncli.json`, `flows/`, `sources.py`, `learned.md`, scripts, `state/`.
 
-- Would another person with other work want this change? Then make it in the core, run `python3 tests/test_core.py` there, update its docs and commit it there. If it is only about one user, change only their folder
+- Would another person with other work want this change? Then make it in the core, run `python3 -m unittest discover -s tests` there, update its docs and commit it there. If it is only about one user, change only their folder
 - Never copy core code into the user's folder, and never work around a missing core feature there
 - The core may be public. Never put names, companies, links, tickets or paths of a user in it. Ask before pushing it
-- `flncli check` shows whether the setup works and whether the core has changes that are not committed or pushed
+- flncli also improves itself: when it opens the assistant and there is something new (a crash, a wish about flncli, unused parts, a jump in tokens), at most once a day, a helper follows `flows/improve.md`. The check is `improve.py` and costs no tokens. Changes show on the page; nothing is pushed. `"improve": false` in `flncli.json` turns it off.
+
+`flncli check` shows whether the setup works and whether the core has changes that are not committed or pushed
 
 ## Add an agent
 
@@ -26,6 +28,7 @@ One entry in `agents.json`, or under `agents` in your `flncli.json`:
 - `chat` opens the normal screen, `job` does one task and prints it, `text` answers from the given text without changing anything
 - `{role}` is for standing instructions. Without it they go in front of `{prompt}`
 - `{allow}` becomes a permission list in Claude Code's format: read your flncli folder and the core, and run `flncli board`. Everything else keeps the agent's normal questions
+- `{helpers}` becomes the entry's `helpers` in Claude Code's `--agents` format: small helpers with few tools, which start with far fewer tokens than a general one. `model` is a size. Without `helpers`, leave it out
 - `{model}` must follow its option. When a size has no model, both are left out
 - `"stdin": true` gives the prompt of `text` through standard input. `{prompt}` must be last
 - `"skill": "/{skill} {words}"` if the agent has skills. Otherwise it is told to read the skill's file
@@ -71,7 +74,7 @@ It runs every minute, so keep it fast and read only. After two minutes without a
 "daily": {"done": "Yesterday", "today": "Today", "waiting": "", "line": "- {title}"}
 ```
 
-`at`: `daily`, `weekdays`, `mon,thu`, `first workday`, `last workday`, `day 25`, a date, or `thu every 2 weeks from 2030-01-10`, then an optional time. `within` is the number of hours after which it is no longer useful. `note: true` shows the daily note in the task. `show` only lists it under "Coming up". `to: "assistant"` starts that mode. `daily` is the form of the note on the Today page; an empty heading leaves that part out.
+`at`: `daily`, `weekdays`, `mon,thu`, `first workday`, `last workday`, `day 25`, a date, or `thu every 2 weeks from 2030-01-10`, then an optional time. `within` is the number of hours after which it is no longer useful. `note: true` shows the daily note in the task. `show` only lists it under "Coming up". `to: "assistant"` starts that mode. `daily` is the form of the note on the Today page; an empty heading leaves that part out. `group` and `sub` are the forms of a heading (`daily_group`) and of the lines below it, and `"only_written": true` lists only items that have a `daily` line.
 
 ## Lessons and limits
 

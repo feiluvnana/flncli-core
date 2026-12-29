@@ -13,6 +13,7 @@ import re
 import subprocess
 
 import config
+import explain
 
 LIMITS = {"code_lines": 500, "open_days": 5, "need_tests_from": 20, **config.CFG.get("limits", {})}
 TEST = re.compile(r"(^|/)(tests?|__tests__|spec|integration_test)/|[._-](test|spec)\.\w+$|(^|/)test_[^/]*$")
@@ -120,6 +121,10 @@ def checks(item, prs):
         add(f"base-{n}", f"{name}: has the newest base", c["behind"] == 0, f"{c['behind']} commits behind {e['base']}" if c["behind"] else "")
         if c["open"]:
             add(f"open-{n}", f"{name}: everything is committed", False, f"{c['open']} files not committed")
+        missing = explain.left(explain.patch(e), [x for x in item.get("explain") or [] if x["repo"] == e["dir"]])
+        add(f"explain-{n}", f"{name}: every changed line is explained", not missing, "; ".join(missing)[:600])
+    gaps = explain.gaps(item)
+    add("explained", "What was done is explained", not gaps, "; ".join(f"{g} ({explain.WHERE[g]})" for g in gaps))
     refs = item.get("pr") or []
     for p in [p for p in prs if p["ref"] in ([refs] if isinstance(refs, str) else refs)]:
         ref = p["ref"].split("/")[-1]

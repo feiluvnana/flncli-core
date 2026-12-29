@@ -47,19 +47,17 @@ sequenceDiagram
   participant F as State file
   participant P as Page
   participant Y as You
-  A->>F: flncli board put KEY (question, turn = you)
+  A->>F: flncli board put KEY (question with options, turn = you)
   P->>F: reads every 4 seconds
   P->>Y: shows the question, the icon notifies you
-  Y->>P: types an answer, Send
+  Y->>P: picks an option or types an answer
   P->>F: saves it and adds an event to the inbox
   F-->>A: flncli board wait prints the event and ends
-  A->>F: flncli board judge KEY q1 wrong (feedback)
-  Note over F: a miss is also stored for Practice
-  A->>F: puts a hint or the next question
+  A->>F: goes on with the work and puts what it did, and why
   A->>A: runs flncli board wait again
 ```
 
-Code comments, test results and buttons travel the same way.
+Code comments, test results and buttons travel the same way. Practice and challenge questions do not: the page marks them itself (see Practice). What both sides said stays in the discussion of the item (`history.py`).
 
 ## The one-minute check
 
@@ -80,14 +78,14 @@ GitHub can be turned off in Settings. It is one query a minute. It costs about 1
 
 | What | When |
 |---|---|
-| Something you put away with "Later" | at the time you chose, or when something new happens to it |
-| Work that waits for others | after the days in Settings, with a text to copy. "I reminded them" lets it wait again, "They answered" gives it to your assistant, "Drop it" closes it |
+| Something you put off until a day | on that day, or when something new happens to it |
+| Work that waits for others | after the days in Settings, with a text to copy. "I reminded them" lets it wait again, "They answered" gives it to your assistant, "Not needed" closes it. Both are in the menu of the item |
 | Your PR that nobody reviews | after the days in Settings, with a reminder to copy |
 | Work that waits for another PR (`after`) | when that one is merged or closed |
 | Routines | on their day and time |
 | Questions you missed | see Practice |
 
-Closing works the same way: a merged PR and a closed issue leave the list by themselves. "Put back" undoes it, and then it stays until you close it.
+Closing works the same way: a merged PR and a closed issue leave the list by themselves. "Put back" undoes it, and then it stays until you close it. A review you skipped stays away for good, also when the PR changes, until you put it back.
 
 ## Before others see your work
 
@@ -99,10 +97,16 @@ Closing works the same way: a merged PR and a closed issue leave the list by the
 |---|---|
 | the page, the icon, notifications | the chat in your terminal and its helpers |
 | the one-minute check of GitHub and your sources | the Slack check, if turned on (Haiku, through Claude) |
-| diffs, statistics, which question comes back | Recap and Translate, only when you click |
+| diffs, statistics, which question comes back | Recap, only when you click |
 | | `flncli run` |
 
 Sizes keep cost down: `small` for reading and drafts, `normal` for most work, `strong` for hard code and reviews. `agents.json` says which model each size means.
+
+Every call reads the whole chat again, so a chat that starts small stays cheap. A general helper loads all your tools, skills and connections first. The light helpers in `agents.json` (`flncli-read`, `flncli-work`, `flncli-check`) have only the few tools they need. `flncli board tokens` shows what each job used in the last seven days, how big chats and helpers were at the start, and how often one got too long and was summarized.
+
+## Improving itself
+
+`improve.py` reads, without a model: crashes (`.board.log` and uncaught errors of commands, only the type and the line in flncli), new lines of `learned.md`, what the user wrote on the page about flncli, unused parts of the page, tokens by job (start size, cache reads, summarizing, trend), size and age of stored data, failing checks, jobs without result and repeated events. When there is something new, the next `flncli` adds one sentence to the assistant's first message, at most once a day. One helper then follows `flows/improve.md`, and `flncli improve done` puts what changed and why on the page.
 
 ## Flows
 
@@ -117,25 +121,41 @@ The core knows no workflow. A **flow** is a set of instructions plus a tab:
 | Tab | For |
 |---|---|
 | Work | **Today** (what to do first, what only needs your yes, what is ready to check, what is coming, your daily note), everything that waits for you, and what your assistant is doing |
-| Practice | questions, and your weak points |
-| Statistics | work done, answers, tokens, a record you can copy, and what left this computer |
-| Settings | scans you start yourself, all settings, and **About flncli**: every tab, flow, connection and agent you have now |
+| Practice | questions, your weak points, and past practice with every answer explained |
+| Settings | all settings, **Statistics** (work done, answers, tokens, what you use in flncli, what left this computer) and **About flncli**: every tab, flow, connection and agent you have now |
 | your own flows | one tab each |
 
 ## Practice
 
-`practice.py` keeps each question you missed, in practice or in a PR challenge. A pass moves it one step: 1, 3, 7, 16, 35, then 90 days. A miss puts it back to tomorrow. Getting it right just after a miss does not count as learned, and it moves at most one step a day. You can say that you are sure: a sure answer that is wrong comes first. "Drop" stops a question for good.
+Every question has choices. The page mixes them, marks your click at once and shows why, and the one detail to remember. No model is needed for that. `practice.py` keeps each question you missed, in practice or in a PR challenge. A pass moves it one step: 1, 3, 7, 16, 35, then 90 days. A miss puts it back to tomorrow. Getting it right just after a miss does not count as learned, and it moves at most one step a day. You can stop a question for good in the list of weak points.
+
+## Explanations
+
+Each item says what the assistant did and why (`did`), why it is your turn (`why`), and what each changed line does (`flncli board explain`, `explain.py`). Notes belong to the text of the lines, not to their numbers. When the code changes, an old note is marked and the new lines count as unexplained. The page shows what is missing.
+
+## Language
+
+The page, the icon and the notifications are in Vietnamese or English (Settings). The program is written in English; `lang/vi.json` holds the translation. A text that is missing there stays English, and a test fails.
+
+## Slack
+
+`slack.py` searches every channel, group and chat you are in for messages since the last check, page by page, and a small model sorts them. The mark moves only as far as everything was read, so nothing between two checks is lost, and the page says when it is behind. Add the ids of your user groups to `slack_groups` in `flncli.json` so that their mentions count. Bots in `slack_bots` are read only where they name you or write to you directly.
+
+## Without a terminal
+
+The page can do everything that needs you: start, allow, refuse, answer, review, change settings, restart and stop. Two things stay in a terminal window: the chat of the agent itself, and the permission prompts of that agent. "Open the assistant" on the page opens that window. When flncli is stopped, a double-click on its start file brings the page back; the page shows where the file is.
 
 ## Safety
 
 - The page listens on `127.0.0.1` only. It checks the `Host` header and a random token made at each start, so another website can't use it
 - The first time, a browser needs the key that `flncli web` and the icon put in the address. It is kept in a cookie. So other users of the same computer can't read your work, and the data folder is closed to them
 - Everything shown is escaped, and the page can load nothing from outside
-- Input on the page is **never** approval to push, post or merge. The agent must ask in the terminal
+- Nothing is pushed, posted or merged without your yes: **Allow** on the page, or a yes in the terminal. Allow covers one item and exactly the text you saw. It ends when the text changes, after some hours, or when the page restarts, and no file or command can create one. Nothing else on the page is a yes
 - Settings can't change paths or commands, so the page can't make the computer run something new
-- Text from issues and messages is treated as data. Recap and Translate run with no tools (Claude) or in the agent's read-only mode, in an empty folder
+- Text from issues and messages is treated as data. Recaps run with no tools (Claude) or in the agent's read-only mode, in an empty folder
 - Settings, About lists every place your computer talks to
 - The Slack check runs in an empty folder, can only search, and shows only links that Slack really returned
+- A program that already runs as you on this computer can do what you can do, also press Allow. flncli can't protect you from that
 - flncli stores no passwords. It uses the logins of `gh` and your agent
 
 ## Files
@@ -149,6 +169,10 @@ The core knows no workflow. A **flow** is a set of instructions plus a tab:
 | `watch.py`, `ready.py` | the one-minute check, and sources that need no script |
 | `pre.py` | checks and lessons before others see your work |
 | `routine.py` | what comes back by the calendar |
+| `slack.py` | the Slack check |
+| `explain.py`, `history.py` | what each change does, and the discussion of an item |
+| `tidy.py`, `improve.py` | clean up old data, and what flncli could do better |
+| `lang/` | the page in other languages |
 | `recap.py`, `practice.py`, `stats.py` | what their names say |
 | `system.py` | every difference between macOS, Windows and Linux |
 | `menubar.swift`, `tray.ps1` | the icon on macOS and Windows |
@@ -169,7 +193,7 @@ The core knows no workflow. A **flow** is a set of instructions plus a tab:
 | `hunt/watch.json` | what the check saw last time |
 | `practice/cards.json` | questions and when they return |
 | `stats/log.jsonl` | one line for each thing that happened |
-| `recaps/` | saved recaps and translations |
+| `recaps/` | saved recaps |
 | `archive/` | items finished more than 30 days ago |
 | `backup/` | one zip a day, the newest 14. To go back, stop flncli and unpack one in your flncli folder |
 | `.board.log` | errors of the server |
@@ -182,7 +206,7 @@ Every change of stage and every click that matters writes one line to `stats/log
 
 | You see | Do |
 |---|---|
-| "Your assistant is off" | run `flncli`. What you sent is saved |
+| "Your assistant is off" | click "Open the assistant" on the page, or run `flncli`. What you sent is saved |
 | "The page server is not running" | `flncli web` |
 | "Open this page from flncli" | run `flncli web` once in this browser |
 | "No progress for 45 minutes" | look in the terminal: your agent may wait for a permission, or its limit is reached |

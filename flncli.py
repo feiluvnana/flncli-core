@@ -15,6 +15,8 @@
 
   flncli setup [folder]       your agent asks about your work and writes your setup (default ~/flncli). Again: change it
   flncli check                test your setup
+  flncli improve [done FILE]  what flncli found to improve in itself | close that run
+  flncli tidy                 move stale data to the archive, and list what may be out of date
   flncli install | update     put flncli on your PATH and build the icon | get the newest core
   flncli use <folder>         switch to another setup
   flncli board ...            the commands an agent uses to update the page
@@ -25,6 +27,7 @@
   --no-open     don't open the browser
 """
 import datetime
+import json
 import os
 import re
 import shutil
@@ -143,7 +146,8 @@ def main():
     if cmd in ("-h", "--help", "help"):
         return print(__doc__)
     if cmd == "--version":
-        return print(subprocess.run(["git", "-C", str(HOME), "log", "-1", "--format=flncli %h, %cs"], capture_output=True, text=True).stdout.strip() or "flncli")
+        at = subprocess.run(["git", "-C", str(HOME), "log", "-1", "--format= (%h, %cs)"], capture_output=True, text=True).stdout.rstrip()
+        return print(f"flncli {system.VERSION}{at}")
     flags = {"--new", "--no-open", "--model", "--agent", "--due", "--assistant"}
     if cmd != "board" and (wrong := [a for a in args if a.startswith("--") and a not in flags]) and cmd != "run":
         sys.exit(f"Unknown option: {wrong[0]}. See flncli --help")
@@ -171,7 +175,9 @@ def main():
     global agents
     import agents
     import board
+    import improve
     import stats
+    import tidy
     if cmd == "check":
         sys.exit(check())
     if cmd == "board":
@@ -195,6 +201,17 @@ def main():
     if cmd == "add":
         due, assistant = take(args, "--due", True), take(args, "--assistant")
         print("Added: " + board.add_task(" ".join(args[1:]), due or "", not assistant))
+    elif cmd == "tidy":
+        print(tidy.report())
+    elif cmd == "improve":
+        if args[1:2] != ["done"]:
+            return print(improve.report())
+        try:
+            text = Path(args[2]).read_text(encoding="utf-8-sig") if args[2:] else sys.stdin.read()
+            improve.done(json.loads(text))
+        except (OSError, ValueError) as e:
+            sys.exit(f"Error: {e}")
+        print("ok")
     elif cmd == "web":
         open_page(board, show)
     elif cmd in ("list", "stop"):
@@ -207,8 +224,17 @@ def main():
         size = rest.pop(0) if rest and rest[0] in agents.SIZES else "small"
         if not rest:
             sys.exit('Say what to do. Example: flncli run small "draft a reply to the review on PR 12"')
-        line = agents.command(agents.pick(chosen), "job", " ".join(rest), DRAFT_ONLY, model or size)
-        sys.exit(subprocess.run(system.program(line), cwd=config.WORK, stdin=subprocess.DEVNULL).returncode)
+        name = agents.pick(chosen)
+        line, known = agents.command(name, "job", " ".join(rest), DRAFT_ONLY, model or size), "json" in agents.ALL[name]["job"]
+        p = subprocess.run(system.program(line), cwd=config.WORK, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE if known else None, text=True)
+        if known:  # log what it used, then print only the answer
+            try:
+                d = json.loads(p.stdout)
+                stats.usage(name, agents.model(name, model or size), d, "run")
+                print(str(d.get("result") or "").strip() or p.stdout)
+            except ValueError:
+                print(p.stdout)
+        sys.exit(p.returncode)
     elif cmd in cfg.get("commands", {}):  # your own scripts
         sys.exit(subprocess.run(system.program([*cfg["commands"][cmd], *args[1:]]), cwd=config.ROOT).returncode)
     elif not cmd or cmd in flows or cmd in flows["work"].get("modes", []) or re.search(r"[:/#_-]|\s", cmd) and not cmd.startswith("-"):
@@ -219,13 +245,17 @@ def main():
         open_page(board, show, "" if flow == "work" else flow)
         ids, resumed = session(board.SD, config.WORK, new, name)
         sizes = ", ".join(f"{k} = {v}" for k, v in agents.ALL[name]["models"].items()) or "use your own default for all"
-        role = (HOME / "assistant.md").read_text().replace("{flows}", "\n".join(f"- `{k}`: {f.get('file') or 'the skill ' + f['skill']}" for k, f in flows.items())).replace("{models}", sizes).replace("{core}", str(HOME)).replace("{home}", str(config.ROOT))
+        role = (HOME / "assistant.md").read_text().replace("{flows}", "\n".join(f"- `{k}`: {f.get('file') or 'the skill ' + f['skill']}" for k, f in flows.items())).replace("{models}", sizes).replace("{helpers}", agents.helper_names(name)).replace("{languages}", ", ".join(config.setting("languages"))).replace("{core}", str(HOME)).replace("{home}", str(config.ROOT))
         role += f"\n## What the user taught you\n\n{board.learned()}" if board.learned().strip() else ""
         words = " ".join(args) or (flows[flow].get("default", "") if cmd == flow else cmd)
         prompt = agents.ask(name, flow, words)
         stats.log("chat", agent=name, id=ids[-1] if ids else "", flow=flow)
         if resumed and not args and flow == "work":
             prompt = "I opened flncli again. Start listening to the page again, and tell me briefly what is my turn now"
+        if improve.start():
+            prompt += "\n\n" + improve.ASK
+        if tidy.start():
+            prompt += "\n\n" + tidy.ASK
         line = agents.command(name, "chat", prompt, role, model or config.setting("assistant_model"), ids)
         if not config.WORK.is_dir():
             sys.exit(f"{config.WORK} does not exist. Correct work_dir in {config.ROOT / config.NAME}")
@@ -236,4 +266,12 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except Exception as e:  # a bug: keep where it happened, so flncli can improve itself
+        try:
+            import improve
+            improve.crash(e)
+        except Exception:
+            pass
+        raise

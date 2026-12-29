@@ -2,6 +2,7 @@
 import contextlib
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -10,6 +11,7 @@ import time
 import webbrowser
 from pathlib import Path
 
+VERSION = "1.0.1"
 WINDOWS, MAC = os.name == "nt", sys.platform == "darwin"
 HOME = Path(__file__).resolve().parent
 PYTHON = [sys.executable, "-X", "utf8"]  # Windows would otherwise read and write files in an old encoding
@@ -98,6 +100,34 @@ def reveal(path):
         subprocess.Popen(["explorer", f"/select,{path}"])
     else:
         subprocess.run(["open", "-R", str(path)] if MAC else ["xdg-open", str(path.parent)], check=False)
+
+
+def launcher(folder):
+    """A file to double-click: it opens a terminal window with the page and the assistant, so nobody has to type a command."""
+    py, prog = sys.executable, HOME / "flncli.py"
+    if WINDOWS:
+        path, text = folder / "Start flncli.cmd", f'@set "FLNCLI_HOME={folder}"\r\n@"{py}" -X utf8 "{prog}"\r\n@if errorlevel 1 pause\r\n'
+    else:
+        path = folder / ("Start flncli.command" if MAC else "start-flncli.sh")
+        text = f"#!/bin/sh\nFLNCLI_HOME={shlex.quote(str(folder))} exec {shlex.quote(py)} {shlex.quote(str(prog))}\n"
+    if not path.exists() or path.read_bytes() != text.encode():
+        path.write_bytes(text.encode())
+        path.chmod(0o755)
+    return path
+
+
+def terminal(path):
+    """Run the launcher in a new terminal window. Other systems than Mac and Windows have no common way, so the known terminals are tried."""
+    if MAC:
+        subprocess.run(["open", str(path)], check=True)
+    elif WINDOWS:
+        os.startfile(path)
+    else:
+        for t in (["x-terminal-emulator", "-e"], ["gnome-terminal", "--"], ["konsole", "-e"], ["xterm", "-e"]):
+            if shutil.which(t[0]):
+                background([*t, str(path)], subprocess.DEVNULL)
+                return
+        raise ValueError(f"no terminal program found. Run {path}")
 
 
 def install():

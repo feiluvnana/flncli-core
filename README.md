@@ -37,7 +37,7 @@ The icon uses only what the system has: Swift from Xcode's command line tools on
 - **Takes work through your stages**: you check, you try, the assistant checks strictly, you answer questions about it, it goes out after your yes
 - **Brings things back**: put away for later, no answer, no review, waiting for another PR, calendar routines
 - **Checks before others do**: tests, size, old base, open comments, and your own lessons that fit the change
-- **Makes you better**: practice questions, weak points, "I was sure" and wrong
+- **Makes you better**: multiple-choice questions about your own work, checked on this computer, and your weak points
 - **Continues**: a new chat picks up where the last one stopped
 - **Nothing leaves your computer without your yes**, and Statistics shows what did
 
@@ -83,5 +83,7 @@ Your agent writes it. `{}` is enough to start.
 ## Test
 
 ```bash
-python3 tests/test_core.py
+python3 -m unittest discover -s tests
 ```
+
+The icons are [Octicons](https://github.com/primer/octicons) by GitHub, under the MIT License. The notice is in `board.html`.

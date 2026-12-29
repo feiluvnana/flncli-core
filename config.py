@@ -86,13 +86,27 @@ def _languages(v):
     return out
 
 
+def interfaces():
+    """{code: name} of the languages the page itself can speak. English needs no file; each other one is lang/<code>.json"""
+    out = {"en": "English"}
+    for f in sorted((HOME / "lang").glob("*.json")):
+        out[f.stem] = json.loads(f.read_text(encoding="utf-8")).get("English", f.stem)
+    return out
+
+
+def _interface(v):
+    if v not in interfaces():
+        raise ValueError(f"the page speaks: {', '.join(interfaces())}")
+    return v
+
+
 # What the Settings tab may change. Paths and commands are left out on purpose: the page must not be able to run something new
-SETTINGS = {"agent": _word, "assistant_model": _word, "languages": _languages, "check_seconds": _number(60, 3600),
+SETTINGS = {"agent": _word, "assistant_model": _word, "languages": _languages, "interface": _interface, "usage_on": _yes_no, "check_seconds": _number(60, 3600),
             "slack_on": _yes_no, "slack_minutes": _number(5, 240), "slack_from": _number(0, 23), "slack_to": _number(1, 24), "notify": _yes_no,
             "github_on": _yes_no,
             "nudge_days": _number(0, 60), "review_days": _number(0, 60), "review_limit": _number(1, 20),
             "quiet_from": _number(0, 24), "quiet_to": _number(0, 24)}
-DEFAULTS = {"agent": "claude", "assistant_model": "normal", "languages": ["English"], "check_seconds": 60,
+DEFAULTS = {"agent": "claude", "assistant_model": "normal", "languages": ["Vietnamese", "English"], "interface": CFG.get("interface", "vi"), "usage_on": True, "check_seconds": 60,
             "slack_on": False, "slack_minutes": 10, "slack_from": 9, "slack_to": 20, "notify": True, "github_on": True,
             "nudge_days": 3, "review_days": 1, "review_limit": 3, "quiet_from": 21, "quiet_to": 8}
 
