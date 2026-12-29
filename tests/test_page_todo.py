@@ -83,9 +83,20 @@ class Todo(unittest.TestCase):
     def test_a_title_is_not_said_twice(self):
         title, hint = "Mai asks for a review of the export when there is time", "Read the message, then do what it asks"
         for action, again in ((title, True), (title[:30], True), (title[:30] + "…", True), ("Answer Mai", False)):
-            page = draw(title=title, action=action)
+            page = draw(title=title, action=action, url="https://example.com/m")
             self.assertEqual((hint in page, Folded(page).seen.count(action) > 1), (again, False), action)
         self.assertNotIn(hint, draw(title=title, action=title, stage="code"))
+        own = Folded(draw(title="Pay the bill", action="Pay the bill", **{"from": "You"})).seen  # nobody wrote a message
+        self.assertNotIn(hint, own)
+        self.assertIn('Do it, then press "I did this"', own)
+        self.assertIn("\nI did this\n", own)  # the button that it names
+
+    def test_a_due_date_and_a_later_day_are_two_fields(self):
+        page = draw(due="2030-01-08")
+        self.assertRegex(page, r'<span>Due</span> <input type="date" id="dueday"[^>]*value="2030-01-08"')
+        self.assertRegex(page, r'<span>Put off until</span> <input type="date" id="laterday"')
+        for more in ({"auto": True}, {"run": {"flow": "x", "buttons": []}}, {"stage": "done", "turn": "done"}):
+            self.assertNotIn('id="dueday"', draw(**more), more)
 
     def test_every_look_of_the_status_has_a_picture(self):
         for more in ({}, {"turn": "claude"}, {"turn": "others"}, {"stage": "done"}, {"stage": "candidate"}, {"fyi": True, "turn": "others"}, {"stage": "done", "skipped": True}, {"later": "2099-01-01", "turn": "others"}):

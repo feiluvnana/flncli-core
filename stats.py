@@ -253,6 +253,8 @@ def summary():
             c["chats"] += 1
             if x.get("agent") == "claude":
                 chats.add(x["id"])
+        elif k == "stage" and x.get("trial"):
+            pass  # a workflow that was only tried
         elif k == "stage":
             c["started"] += x["to"] == "code"
             if x["to"] == "done" and (x.get("was") != "candidate" or x.get("how") == "Skipped"):

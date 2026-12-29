@@ -6,9 +6,9 @@
   "always": true,
   "settings": {
     "guard": {"type": "yes_no", "label": "Ask before something leaves this computer", "help": "When a command or a connection may send something and you allowed nothing on this page, you are asked in the terminal. It is a seat belt: a script can get past it. Counts from the next chat.", "default": true},
-    "max_helpers": {"type": "number", "label": "Helpers at the same time, at most", "help": "The rest waits its turn. Counts from the next chat.", "min": 1, "max": 16, "default": 4},
+    "max_helpers": {"type": "number", "label": "Helpers at the same time, at most", "help": "A helper is a second AI chat that does one step of one task. The rest waits its turn. Counts from the next chat.", "min": 1, "max": 16, "default": 4},
     "fresh": {"type": "yes_no", "label": "Begin a fresh chat by itself", "help": "When the chat is long and nothing runs or waits, a new one goes on from this page. Claude on Mac and Linux only.", "default": true},
-    "fresh_tokens": {"type": "number", "label": "A chat is long from (tokens)", "min": 50000, "max": 900000, "default": 80000},
+    "fresh_tokens": {"type": "number", "label": "A chat is long from (tokens)", "help": "Tokens are small pieces of text. About four letters are one.", "min": 50000, "max": 900000, "default": 80000},
     "helpers": {"type": "json", "label": "Your own helpers", "help": "More kinds of light helpers, for example one with a single connection, or other tools and models for the ones that are there.", "file_only": true, "default": {}, "was": "helpers"}
   }
 }

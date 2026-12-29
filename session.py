@@ -23,6 +23,7 @@ TYPED = 10 * 60  # seconds without a key press
 SILENT = 2 * 60  # seconds without a new line in the chat
 APART = 30 * 60  # seconds between two fresh chats
 KILLED = 12 * 3600  # seconds without a sign after which a helper that never said its last word does not run any more
+ENDS = () if system.WINDOWS else (signal.SIGTERM, signal.SIGHUP)
 CLEAN = "\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l\x1b[?1004l\x1b[?2004l\x1b[<u\x1b[>4;0m\x1b[?25h\x1b[0m"  # mouse, focus, paste and keyboard modes off, cursor on
 
 
@@ -106,6 +107,7 @@ def start(line, more):
         try:
             for s in (signal.SIGINT, signal.SIGQUIT, signal.SIGTERM, signal.SIGHUP, signal.SIGCHLD, signal.SIGTSTP):
                 signal.signal(s, signal.SIG_DFL)
+            signal.pthread_sigmask(signal.SIG_UNBLOCK, ENDS)
             os.execvpe(args[0], args, {**os.environ, **more, system.CHAT: str(os.getpid())})  # the page sees by this when the chat ended
         except OSError as e:
             print(f"{args[0]}: {e.strerror}", file=sys.stderr, flush=True)
@@ -148,9 +150,11 @@ def run(line, chat, name, args):
     signal.set_wakeup_fd(out, warn_on_full_buffer=False)
     for s in (signal.SIGCHLD, signal.SIGINT, signal.SIGQUIT):  # the first only ends the pause below. The others come from the keyboard: the agent gets them too and decides
         signal.signal(s, lambda *a: None)
+    signal.pthread_sigmask(signal.SIG_BLOCK, ENDS)  # one that comes right now waits until the agent can get it
     pid, begun = start(line, agents.environment(name)), time.time()
-    for s in (signal.SIGTERM, signal.SIGHUP):  # meant for the program that the user started, so for the agent
+    for s in ENDS:  # meant for the program that the user started, so for the agent
         signal.signal(s, lambda n, _: _send(pid, n))
+    signal.pthread_sigmask(signal.SIG_UNBLOCK, ENDS)
     while True:
         done, status = os.waitpid(pid, os.WNOHANG | os.WUNTRACED)
         if done and os.WIFSTOPPED(status):  # Ctrl-Z: the shell must see this process stop

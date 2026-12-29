@@ -292,6 +292,18 @@ def apply(entry_id, text, what, why):
         return _log(change, "edit", entry_id, path, before, text, what, why)
 
 
+def learned(text):
+    """What the user wrote into learned.md on the page. It is one more change in the list."""
+    with _lock():
+        config.LEARNED.touch()
+        path, change = config.LEARNED.resolve(), _new_change()
+        before = _text(path)
+        system.save(config.LEARNED, text)
+        if before is not None and before != text:
+            _keep(change, "before", before)
+            _log(change, "edit", next((e["id"] for e in entries() if e["path"] == path), "learned"), path, before, text, "What your assistant should always remember", "", by="you", page=True)
+
+
 def create(group, name, text, what, why):
     what, why = _words(what, why)
     if group not in ("flows", "agent", "skills"):

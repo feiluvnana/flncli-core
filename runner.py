@@ -606,7 +606,7 @@ class Runner:
             self.once[key] = copy
         title = ("Trial: " if trial else "") + (f"{d['name']}: {about}" if about else d["name"])
         with self.locked(key, "you" if by == "you" else "flncli", "add") as s:
-            s.update(title=small(" ".join(title.split()))[:200], **{"from": "Workflow"}, stage="action", turn="claude", action="Starting", steps=False, run={"flow": id_, "step": "", "state": "", "buttons": []})
+            s.update(title=small(" ".join(title.split()))[:200], **{"from": "Workflow"}, stage="action", turn="claude", action="Starting", steps=False, run={"flow": id_, "step": "", "state": "", "buttons": [], **({"trial": True} if trial else {})})
         system.save(path(key) / "run.json", json.dumps({"key": key, "flow": id_, "name": d["name"], "hash": copy, "made": now(), "by": by, "state": "open", "values": values, **({"day": day} if day else {}), **({"trial": True} if trial else {}), "steps": {}}, ensure_ascii=False, indent=1))  # last: from now on the loop sees it
         stats.log("workflow", flow=id_, how="started", by=by)
         self.wake.set()
