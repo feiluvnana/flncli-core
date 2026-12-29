@@ -1121,24 +1121,20 @@ def flow_act(gh, b):
     kind, id_ = b["type"], str(b.get("id") or "")
     if kind == "flow_on":
         workflows.turn_on(id_, b.get("hash"))
+        gh.runner.looked = 0  # look at its times now: what the page says about it must be true at once
     elif kind == "flow_off":
         workflows.turn_off(id_)
     elif kind == "flow_run":
         values = b.get("values") if isinstance(b.get("values"), dict) else {}
-        return gh.runner.start(id_, "you", {str(k): said(v) for k, v in values.items()}, once=str(b.get("hash") or ""), trial=b.get("trial") is True)
+        return gh.runner.start(id_, "you", {str(k): said(v) for k, v in values.items()}, hash_=str(b.get("hash") or ""), trial=b.get("trial") is True)
     elif kind == "flow_always":
         workflows.always(id_, str(b.get("step")), str(b.get("hash")), b.get("yes") is not False)
     elif kind == "flow_step":
         key = str(b["key"])
         if not KEY_RE.match(key):
             raise ValueError("unknown item")
-        if b.get("how") == "turn_on":  # on the item of a run that waits for it: exactly the files of this run, for this time
-            r = runner.load(key)
-            if not r or b.get("hash") != r["hash"]:
-                raise ValueError("this workflow changed. Read it again")
-            gh.runner.once[key] = r["hash"]
-        else:
-            gh.runner.act(key, str(b.get("step")), str(b.get("how")), str(b.get("choice") or ""), said(b.get("text")))
+        values = b.get("values") if isinstance(b.get("values"), dict) else {}
+        gh.runner.act(key, str(b.get("step")), str(b.get("how")), str(b.get("choice") or ""), said(b.get("text")), {str(k): said(v) for k, v in values.items()})
         gh.runner.wake.set()
         return key
     else:
@@ -1147,33 +1143,26 @@ def flow_act(gh, b):
     return id_
 
 
-FLOW_HELP = """flow list                     every workflow: is it on, when it runs next, what is wrong
-flow show ID                  one workflow with its steps, commands and last runs
-flow check ID                 test the definition. Runs nothing
-flow new ID "Name"            a first workflow.json to change
-flow start ID [name=value]    a run now. Commands wait until the user turned the workflow on
-flow done KEY STEP            hand back a step that was given to you. Values as JSON on standard input
-flow fail KEY STEP "why"      it cannot be done
-flow again KEY STEP           a script of yours is corrected: run that step again
+FLOW_HELP = """workflow list                     every workflow: is it on, when it runs next, what is wrong
+workflow show ID                  one workflow with its steps, commands and last runs
+workflow check ID                 test the definition. Runs nothing
+workflow start ID [name=value]    a run now. Commands wait until the user turned the workflow on
+workflow done KEY STEP            hand back a step that was given to you. Values as JSON on standard input
+workflow fail KEY STEP "why"      it cannot be done
+workflow again KEY STEP           a script of yours is corrected: run that step again
 How to write one: docs/WORKFLOWS.md. Only the user can turn one on, on the page."""
 
 
 def flow_command(args, given_):
     what, *rest = args or ["help"]
-    need = {"list": 0, "show": 1, "check": 1, "new": 2, "done": 2, "fail": 3, "again": 2}.get(what)
+    need = {"list": 0, "show": 1, "check": 1, "done": 2, "fail": 3, "again": 2}.get(what)
     if what == "help" or need is None and what != "start" or need not in (None, len(rest)) or what == "start" and not rest:
         return FLOW_HELP
     if what in ("done", "fail", "again") and not KEY_RE.match(rest[0]):
         raise ValueError("unknown item")
     states = {"on": "on", "off": "off", "new": "not turned on yet", "changed": "changed, so it must be turned on again", "broken": "cannot run"}
     if what == "list":
-        return "\n".join(f"{w['id']} | {states[w['on']]} | {'; '.join(w['when']) or 'by hand'}{' | next ' + w['next'] if w['next'] else ''} | {w['name']}" + (f" | {w['bad'][0]}" if w["bad"] else "") for w in runner.listing()) or "No workflow yet. `flncli board flow new ID \"Name\"` makes one"
-    if what == "new":
-        where = workflows.folder(rest[0])
-        if (where / workflows.FILE).exists():
-            raise ValueError(f"{rest[0]} is there already")
-        system.save(where / workflows.FILE, workflows.template(rest[1]))
-        return f"{where / workflows.FILE}\nChange it, then run `flncli board flow check {rest[0]}`"
+        return "\n".join(f"{w['id']} | {states[w['on']]} | {'; '.join(w['when']) or 'by hand'}{' | next ' + w['next'] if w['next'] else ''} | {w['name']}" + (f" | {w['bad'][0]}" if w["bad"] else "") for w in runner.listing()) or "No workflow yet. docs/WORKFLOWS.md says how to write one"
     if what in ("show", "check"):
         w = workflows.describe(rest[0])
         out = [f"FIX   {x}" for x in w["bad"]] + [f"LOOK  {x}" for x in w["warn"]]
@@ -1372,7 +1361,7 @@ def snapshot(gh):
             "agents": agents.installed(), "checks": {**{k: {} for k in gh.sources}, **gh.seen, **({"github": {"at": gh.at, "error": gh.error} if gh.error or gh.at else {}} if config.setting("github_on") else {})},
             "modules": loader.listing(), "checklists": config.given("checklists", {}), "coming": routine.coming(), "project": str(config.ROOT), "learned": learned(), "lang": phrases(), "interface": config.setting("interface"), "interfaces": config.interfaces(), "locale": config.setting("interface"), "uses": list(stats.USES) if config.setting("usage_on") else [],
             "quizzes": [{**{k: v for k, v in c.items() if k != "challenge"}, "group": "done", "archived": True, "tally": stages.tally(c), "recap": recap.get(c["key"])} for c in put_away() is not None and quizzes and ARCHIVED["quizzes"] or []],
-            "workflows": runner.listing(gh.rows), "asked": asked, "github_at": gh.at, "github_error": gh.error}
+            "workflows": runner.listing(gh.rows), "routines": [{"at": x.get("at", ""), "title": x.get("title", "")} for x in config.CFG.get("routines", []) if isinstance(x, dict)], "asked": asked, "github_at": gh.at, "github_error": gh.error}
 
 
 def handler(port, links, gh, owner):
@@ -2087,7 +2076,7 @@ def news():
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("cmd", choices=["start", "stop", "restart", "serve", "put", "wait", "show", "list", "news", "sent", "learn", "today", "resume", "pre", "text", "explain", "allowed", "tokens", "usage", "said", "reply", "history", "offers", "flow"])
+    ap.add_argument("cmd", choices=["start", "stop", "restart", "serve", "put", "wait", "show", "list", "news", "sent", "learn", "today", "resume", "pre", "text", "explain", "allowed", "tokens", "usage", "said", "reply", "history", "offers", "workflow"])
     ap.add_argument("--file", help="read the input from this file instead of standard input")
     ap.add_argument("args", nargs="*")
     ap.add_argument("--all", action="store_true", help="show: also what was read, marked and explained before")
@@ -2096,7 +2085,7 @@ def main():
     ap.add_argument("--now", action="store_true", help="restart: also when a yes of the user is not used yet. That yes is lost")
     a = ap.parse_args()
     need = {"put": 1, "show": 1, "sent": 2, "learn": 1, "pre": 1, "text": 1, "explain": 1, "allowed": 1, "said": 2, "reply": 1, "history": 1}.get(a.cmd, 0)
-    if len(a.args) != need and a.cmd != "flow" and not (a.cmd == "said" and len(a.args) == 3 or a.cmd == "wait" and len(a.args) == 1):
+    if len(a.args) != need and a.cmd != "workflow" and not (a.cmd == "said" and len(a.args) == 3 or a.cmd == "wait" and len(a.args) == 1):
         ap.error(f"{a.cmd} takes {need} arguments")
     talk = ""
     if a.args and a.args[0].startswith(f"{CHAT}:"):  # one of the chats
@@ -2142,7 +2131,7 @@ def main():
             finally:
                 gh.runner.restart()
                 services.end()
-        elif a.cmd == "flow":
+        elif a.cmd == "workflow":
             print(flow_command(a.args, given))
         elif a.cmd == "put":
             patch = json.loads(given(), strict=False)  # a shell may turn \n into a real line break
