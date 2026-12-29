@@ -136,6 +136,7 @@ Every finished item gets questions. They never block it: put them, and go on wit
 
 Every question has choices. It needs `question`, `choices`, `right` (exactly one of the choices), `why` and `remember`. Send all questions at once.
 The page mixes the choices, marks a click at once and shows `why` and `remember`. This needs no agent. Until then the page does not get the answer. `question`, `choices`, `why` and `remember` are markdown; HTML is shown as plain text.
+A set about a project the user works on is an item of `kind` `quiz`. flncli makes it, with `project` (`name`, `dir`, `place`), and it is on no list but Challenge. You put only `title` and `challenge` there. Each of its questions also needs `proof`: `[{"path", "line", "text"}]`, the lines in that repository that prove the answer. flncli looks them up, and the page shows where they stand after the click.
 A missed question is not asked again by itself. The user can take all of them again, or only the missed ones; `rounds` keeps how it went before, and you get no event. Answered questions stay on the item; `"challenge": null` removes only the open ones.
 
 ### The test environment
@@ -176,7 +177,7 @@ Every event has `key`, `seq`, `at` and `type`.
 | `challenge` | all questions of an item are answered | `passed` (80% right), `right` such as `7/8`, `missed: [{id, aspect, question}]` | nothing has to happen. You may hand over what to read |
 | `skip_quiz` | the user goes on and answers later | | go on. The questions stay open, not passed |
 | `judge` | a find is not offered yet, because nobody has said whether it is worth doing. Comes once, without `seq`, with the next other event | `title`, `text` | one helper for all of them, with `flows/worth.md` |
-| `quiz_wanted` | an item is finished and has no questions. Comes once, without `seq`. `resume` lists it until it has some | `title`, `text` | let one helper write them (`flows/challenge.md`), or put `"no_questions": true` |
+| `quiz_wanted` | an item is finished and has no questions, or flncli chose a place in a project to ask about (its `text` names the repository and the file). Comes once, without `seq`. `resume` lists it until it has some | `title`, `text`, `asked`: the user pressed the button for it | let one helper write them (`flows/challenge.md`), or put `"no_questions": true` |
 | `pick` | the user chose a `candidate` | | start it |
 | `close` | the user ended an item | `how`: `done` (they did it) or `skipped` (they do not want it) | `done`: nothing. `skipped`: do not do it. Stop helpers that work on it, spend no more tokens on it, do not bring it back or suggest it again. It is not done, so never report it as done |
 | `reopen` | the user took back a skip of something you worked on | | go on where it stopped |

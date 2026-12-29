@@ -3,17 +3,27 @@
 Every question has choices. The page marks a click here at once, so no model reads an answer. An answered question stays on
 its task with the explanation. A missed one is not asked again. One that is not answered stays open for as long as the user
 likes, also when the task is finished or in the archive. The user can take all of them again, or only the missed ones.
+
+Now and then there is also a set about a project the user works on (topics.py chooses the place). It is an item of the kind `quiz`
+that is finished from the start, so it is on no list but Challenge, and everything else here works for it as for a task.
 """
 import datetime
 import random
+from pathlib import Path
 
+import loader
 import stats
+import worth
 
 MARKS = ("pass", "partial", "wrong")  # "partial" comes only from written answers, before 1.0.1
-ANSWER = ("points", "right", "why", "remember")  # what the page only gets once a question is settled
+ANSWER = ("points", "right", "why", "remember", "proof")  # what the page only gets once a question is settled
 WORK = ("did", "repos", "branch", "pr", "review", "tests", "draft")  # what a task has when there is something to ask about
 DAYS = 7  # how long after its end a task still gets questions
 NEEDED = ("question", "choices", "right", "why", "remember")
+
+
+PROJECT = "quiz"  # the kind of a set about a project
+OPEN = 2  # with so many sets about projects still open, no new one comes by itself
 
 
 def _items(item):
@@ -32,10 +42,61 @@ def left(item):
 
 def wanted(item):
     """A finished piece of work without any question. The assistant writes some then, for whenever the user looks at it again. `no_questions`: there is nothing to ask."""
+    if item.get("kind") == PROJECT:  # nobody is woken for one outside work hours, unless the user pressed the button
+        return unwritten(item) and bool(item.get("asked") or projects() and loader.working())
     if item.get("stage") != "done" or item.get("skipped") or item.get("dropped") or item.get("fyi") or item.get("run") or item.get("kind") or item.get("from") == "Routine" or item.get("no_questions") or _items(item):
         return False
-    since = (datetime.datetime.now().astimezone() - datetime.timedelta(days=DAYS)).isoformat(timespec="seconds")
-    return any(item.get(k) for k in WORK) and str(item.get("updated") or "") > since
+    return any(item.get(k) for k in WORK) and _new(item)
+
+
+def _new(item):
+    return str(item.get("updated") or "") > (datetime.datetime.now().astimezone() - datetime.timedelta(days=DAYS)).isoformat(timespec="seconds")
+
+
+def unwritten(item):
+    """A set about a project that has a place, and no questions yet."""
+    return item.get("kind") == PROJECT and not _items(item) and not item.get("no_questions") and _new(item)
+
+
+def projects():
+    """Does the user want questions about the projects too?"""
+    try:
+        return loader.has("challenge") and bool(loader.setting("challenge.projects"))
+    except LookupError:  # another module took the place of this one
+        return False
+
+
+def job(item, about_task):
+    """What a `quiz_wanted` event asks for."""
+    p = item.get("project")
+    if item.get("kind") != PROJECT or not p:
+        return about_task
+    before = "; ".join(p.get("before") or [])
+    return (f"For one light helper that only reads (`small`). Its job, which it does itself and gives to nobody else: write 3 questions about a project the user works on, and put them on this same item, with the part \"About a project\" of flows/challenge.md. "
+            f"Repository: {p['dir']}. Start at: {p['place']}" + (f". Asked before there, so choose something else: {before}" if before else ""))
+
+
+def proven(items, project):
+    """Refuse a question about a project whose answer, or whose shown code, is not in the repository."""
+    root = Path(project["dir"]).resolve()
+    flat = lambda t: " ".join(t.split())
+    for q in items:
+        if not isinstance(proof := q.get("proof"), list) or not proof:
+            raise ValueError(f'question {q["id"]} needs proof: [{{"path", "line", "text"}}], the lines that prove the right answer')
+        for p in proof:
+            if not isinstance(p, dict) or not isinstance(p.get("path"), str) or type(p.get("line")) is not int or not isinstance(p.get("text"), str):
+                raise ValueError(f'question {q["id"]}: a proof is {{"path": "app/cart.py", "line": 12, "text": "the line as it stands there"}}')
+            if not (f := (root / p["path"]).resolve()).is_relative_to(root):
+                raise ValueError(f"question {q['id']}: {p['path']} is not in {root}")
+            if bad := worth.quoted(f, p["line"], p["text"]):
+                raise ValueError(f"question {q['id']}: {bad}")
+        if code := q.get("code"):
+            try:
+                there = {flat(x) for x in (root / str(code.get("path"))).read_text(encoding="utf-8").splitlines()}
+            except (OSError, ValueError):
+                raise ValueError(f"question {q['id']}: {code.get('path')} cannot be read. Give the path in the repository") from None
+            if odd := [x for x in code["text"].splitlines() if "..." not in x and "…" not in x and flat(x) not in there]:
+                raise ValueError(f"question {q['id']}: this line of `code` is not in {code['path']}: {odd[0].strip()[:120]}")
 
 
 def view(item):

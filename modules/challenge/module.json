@@ -1,6 +1,9 @@
 {
   "title": "Challenge",
-  "about": "Questions about your tasks: the code, the business rules and the specification. They come with every finished task and stay until you answer. No task waits for them.",
+  "about": "Questions about your tasks and, now and then, about the projects you work on. They stay until you answer. No task waits for them.",
   "icon": "book",
-  "on": true
+  "on": true,
+  "settings": {
+    "projects": {"type": "yes_no", "label": "Also ask about the projects I work on", "help": "3 questions on one topic of a repository you work in: at most one set a workday, and none by itself while two are open. A small helper reads the code and writes them.", "default": true}
+  }
 }

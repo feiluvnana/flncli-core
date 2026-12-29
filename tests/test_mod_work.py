@@ -41,13 +41,13 @@ class Modules(unittest.TestCase):
     def test_all_are_on_and_empty_without_any_setting(self):
         self.use({})
         self.assertEqual({n: loader.state(n) for n in NAMES}, {n: ("on", "") for n in NAMES})
-        self.assertEqual(self.values(), {"work.review_limit": 0, "work.nudge_days": 3, "work.checklists": {}, "work.text_rules": {}, "memory.places": {}})
+        self.assertEqual(self.values(), {"work.review_limit": 0, "work.nudge_days": 3, "work.checklists": {}, "work.text_rules": {}, "memory.places": {}, "challenge.projects": True})
 
     def test_the_old_keys_still_work_and_the_file_stays_as_it_is(self):
         self.use(OLD)
         before = self.file.read_bytes()
         self.assertEqual(self.values(), {"work.review_limit": 7, "work.nudge_days": 0, "work.checklists": OLD["checklists"], "work.text_rules": OLD["text_rules"],
-                                         "memory.places": OLD["memory"]})
+                                         "memory.places": OLD["memory"], "challenge.projects": True})
         self.assertEqual(memory.sources("agent"), [config.ROOT / "notes"])
         self.assertEqual(pre.words("reply", "Hello\nit is done"), [])
         self.assertEqual(len(pre.words("reply", "Maybe\na\nb")), 3)

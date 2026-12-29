@@ -68,15 +68,20 @@ def _proof(p):
         return ""
     if not all(p.get(k) for k in ("file", "line", "text")) or not isinstance(p["line"], int):
         return "a proof is a `url` with https, or `file` (full path), `line` and `text` (the line as it stands there)"
-    path, flat = Path(str(p["file"])).expanduser(), lambda t: " ".join(str(t).split())
+    return quoted(p["file"], p["line"], p["text"])
+
+
+def quoted(file, line, text):
+    """What is wrong with this quote of a file, or an empty text. A few lines off is fine: files change."""
+    path, flat = Path(str(file)).expanduser(), lambda t: " ".join(str(t).split())
     try:
         lines = path.read_text(encoding="utf-8").splitlines() if path.is_absolute() else None
     except (OSError, ValueError):
         lines = None
     if lines is None:
-        return f"{p['file']} cannot be read. Give the full path"
-    near = flat("\n".join(lines[max(0, p["line"] - 6):p["line"] + 5 + str(p["text"]).count("\n")]))
-    return "" if flat(p["text"]) and flat(p["text"]) in near else f"the text is not at {p['file']}:{p['line']}. Read the file again. A proof nobody can find is none"
+        return f"{file} cannot be read. Give the full path"
+    near = flat("\n".join(lines[max(0, line - 6):line + 5 + str(text).count("\n")]))
+    return "" if flat(text) and flat(text) in near else f"the text is not at {file}:{line}. Read the file again. A proof nobody can find is none"
 
 
 def wrong(w):

@@ -1,4 +1,6 @@
 {
   "Challenge": "Thử thách",
-  "Questions about your tasks: the code, the business rules and the specification. They come with every finished task and stay until you answer. No task waits for them.": "Câu hỏi về các việc của bạn: code, nghiệp vụ và đặc tả. Việc nào xong cũng có câu hỏi, và câu hỏi nằm đó đến khi bạn trả lời. Không việc nào phải chờ câu hỏi."
+  "Questions about your tasks and, now and then, about the projects you work on. They stay until you answer. No task waits for them.": "Câu hỏi về các việc của bạn, thỉnh thoảng cả về dự án bạn đang làm. Câu hỏi nằm đó đến khi bạn trả lời. Không việc nào phải chờ câu hỏi.",
+  "Also ask about the projects I work on": "Hỏi cả về dự án tôi đang làm",
+  "3 questions on one topic of a repository you work in: at most one set a workday, and none by itself while two are open. A small helper reads the code and writes them.": "3 câu về một chủ đề trong repository bạn đang làm: mỗi ngày làm việc nhiều nhất một bộ, và không tự thêm khi còn hai bộ chưa xong. Một trợ lý phụ nhỏ đọc code và viết câu hỏi."
 }

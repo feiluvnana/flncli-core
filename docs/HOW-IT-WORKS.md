@@ -154,6 +154,14 @@ A challenge is a few questions about the task you work on: its rules, its spec, 
 
 Every question has choices. The page mixes them, marks your click at once and shows why, and the one detail to remember. No model is needed for that. The answered questions stay on their task (`challenge.py`), and you can take them again, all or only the missed ones. Questions from before 1.0.1 are kept in `state/archive/practice/`.
 
+**About the project.** Now and then there is also a set of 3 questions on one topic of a project you work on: how something works from end to end, which rule holds, why it is built that way. Challenge shows it as "About the project", next to "About your tasks", and it works the same way.
+
+- **When:** at most one new set a workday, in your work hours, while a chat is open, and only when fewer than two such sets are open. "Ask me something" in the Challenge tab asks for one at once. Settings, Tools, Challenge turns it off
+- **About what:** code chooses, without a model (`topics.py`). A repository in your work folder counts once for each of your items and PRs in it. The file to start at is taken by chance from what changed in the last 120 days, one time in three from the documents. The same file never comes twice, because the key of a set is made from it
+- **Who writes it:** one light helper reads there, at most 8 files, and changes nothing. Every answer must name the lines that prove it, and flncli refuses one that is not in the file. The page shows where they stand
+- **What it costs:** about 27,000 new tokens, 116,000 read again from the cache and 11,000 written, by the small model (average of six real sets), and two short turns of your chat. The request waits for the next real event like other questions, three hours at most
+- The code is read as it is in your checkout now, so it may be that of a branch
+
 ## Explanations
 
 Each item says what the assistant did and why (`did`), why it is your turn (`why`), and what each code change does and what it is for, right at the change (`flncli board explain`, `explain.py`). Code with an unexplained change or review finding is not handed to the user. Notes belong to the text of the lines, not to their numbers. When the code changes, an old note is marked and the new lines count as unexplained. The page shows what is missing.
@@ -241,6 +249,7 @@ The page can do everything that needs you: start, allow, refuse, answer, review,
 | `tidy.py`, `improve.py` | clean up old data, and what flncli could do better |
 | `lang/` | the page in other languages |
 | `recap.py`, `challenge.py`, `stats.py` | what their names say |
+| `topics.py` | which place in which repository the next questions about a project start at |
 | `insights.py` | what the usage record says, counted without a model |
 | `services.py` | the test environment: starts and stops the commands of an item after a click |
 | `progress.py` | what runs right now, from real state: sent, being worked on, ended unfinished, no news, or the assistant is off |
