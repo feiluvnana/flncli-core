@@ -1048,7 +1048,7 @@ def yes_lost():
                 s.pop("open_from", None)
 
 
-def ask_agent(gh, key, text, **more):
+def ask_agent(gh, key, text, chat=None, **more):
     """The user wants the assistant to do something about any row, also one that has no item yet, or about nothing on the page: `chat`."""
     if key == CHAT and not loader.has("chat"):
         raise ValueError(OFF)
@@ -1071,6 +1071,12 @@ def ask_agent(gh, key, text, **more):
             s["stage"] = "code"
         for k in ("later", "skipped"):
             s.pop(k, None)
+        if key == CHAT:
+            id_, fresh = chats.place(chat, now())
+            other = id_ != s.get("talk") or time.time() - (SD / f"{CHAT}.json").stat().st_mtime > 3600  # the assistant may not know what was said there
+            more = {**more, "chat": id_, "reply_with": f"flncli board reply {CHAT}:{id_}", **({"new": "A new chat about something else. Do not mix it with the other chats"} if fresh else {"earlier": chats.before(id_)} if other else {})}
+            s["talk"] = id_
+            s["pending"] = {**(s.get("pending") or {}), id_: now()}
         add_event(s, type="note", text=text, **more)
         s.update(turn="claude", action="Reading your message" if key == CHAT else ASKED)
     return key
@@ -1262,7 +1268,11 @@ def snapshot(gh):
     items.sort(key=lambda c: (not c.get("urgent"), bool(c.get("low")), str(c.get("due") or "9"), str(c.get("since") or "9")))
     chat = next((c for c in items if c["key"] == CHAT), {})
     items = [c for c in items if c["key"] != CHAT or not talk and (c.get("send") or c.get("question"))]  # what waits for the user's yes never disappears
-    return {"items": items, "chat": {k: chat.get(k) if talk else None for k in ("turn", "action", "updated", "running", "send", "question")}, "check": gh.running, "scan": progress.scan(load(SD / "news.json"), progress.took(BUSY), listening, busy),
+    if talk and chat.get("turn") == "you" and "answers" not in chat and (first := chats.sessions()[:1]):  # from before one could go on with any chat
+        chat["answers"] = [first[0]["id"]]
+    if chat.get("send") or chat.get("question"):
+        chat["talk"] = chat.get("ask_in") or chat.get("talk")
+    return {"items": items, "chat": {k: chat.get(k) if talk else None for k in ("turn", "action", "updated", "running", "send", "question", "talk", "pending", "answers")}, "check": gh.running, "scan": progress.scan(load(SD / "news.json"), progress.took(BUSY), listening, busy),
             "flows": [{"id": k, "name": f["name"], "steps": f.get("steps"), "modes": f.get("modes") or []} for k, f in config.flows().items()], "listening": listening or busy, "busy": busy and not listening, "trouble": gh.trouble, "languages": config.setting("languages"), "settings": {k: config.setting(k) for k in config.SETTINGS},
             "agents": agents.installed(), "checks": {**{k: {} for k in gh.sources}, **gh.seen, **({"github": {"at": gh.at, "error": gh.error} if gh.error or gh.at else {}} if config.setting("github_on") else {})},
             "modules": loader.listing(), "checklists": config.given("checklists", {}), "coming": routine.coming(), "project": str(config.ROOT), "learned": learned(), "lang": phrases(), "interface": config.setting("interface"), "interfaces": config.interfaces(), "locale": config.setting("interface"), "uses": list(stats.USES) if config.setting("usage_on") else [],
@@ -1466,7 +1476,8 @@ def handler(port, links, gh, owner):
                     text = said(b["text"])
                     if not text:
                         raise ValueError("write what your assistant should do")
-                    return self.send(200, json.dumps({"key": ask_agent(gh, str(b["key"]), text)}))
+                    key = ask_agent(gh, str(b["key"]), text, chat=str(b.get("chat") or ""))
+                    return self.send(200, json.dumps({"key": key, **({"chat": load(SD / f"{CHAT}.json").get("talk")} if key == CHAT else {})}))
                 if b.get("type") == "memory_ask":  # the chat shows what the user wrote, the assistant also gets how to do it
                     text = said(b.get("text"))
                     return self.send(200, json.dumps(memory.ask(text, str(b.get("id") or ""), str(b.get("action") or ""),
@@ -1522,6 +1533,8 @@ def handler(port, links, gh, owner):
                     (SD / f"{c['key']}.json").unlink()  # only the skip made this item, so the row of the request comes back
                     return self.send(200, "{}")
                 with locked(b["key"], "you", str(b["type"])) as s:
+                    if s["key"] == CHAT and b["type"] in ("allow", "deny", "reply") and s.get("ask_in"):
+                        s["talk"] = s["ask_in"]  # it goes on where it was asked
                     if b["type"] in ("allow", "deny"):
                         if not s.get("send") or b.get("mark") != mark(s):
                             raise ValueError("this text changed. Read it again")
@@ -1544,7 +1557,8 @@ def handler(port, links, gh, owner):
                         add_event(s, type="reply", question=s.pop("question")["text"], text=text)
                         s.update(turn="claude", action="Reading your answer")
                     elif b["type"] == "seen" and s["key"] == CHAT:
-                        if s.get("turn") == "you" and not s.get("send") and not s.get("question"):
+                        s["answers"] = [x for x in s.get("answers") or [] if b.get("chat") and x != b["chat"]]
+                        if s.get("turn") == "you" and not s.get("send") and not s.get("question") and not s["answers"]:
                             s["turn"] = "others"
                     elif b["type"] == "seen" and s.get("fyi"):  # no event: nobody has to know
                         if s.get("stage") != "done" and s.get("turn") != "claude":
@@ -1959,6 +1973,11 @@ def main():
     need = {"put": 1, "show": 1, "sent": 2, "learn": 1, "pre": 1, "text": 1, "explain": 1, "allowed": 1, "said": 2, "reply": 1, "history": 1}.get(a.cmd, 0)
     if len(a.args) != need and not (a.cmd == "said" and len(a.args) == 3 or a.cmd == "wait" and len(a.args) == 1):
         ap.error(f"{a.cmd} takes {need} arguments")
+    talk = ""
+    if a.args and a.args[0].startswith(f"{CHAT}:"):  # one of the chats
+        a.args[0], talk = CHAT, a.args[0].partition(":")[2]
+        if talk not in [s["id"] for s in chats.sessions()]:
+            sys.exit(f"Error: no such chat: {talk}")
     global given
     if a.file:
         said_ = Path(a.file).read_text(encoding="utf-8-sig").strip()
@@ -2010,6 +2029,14 @@ def main():
                 del patch["challenge"]
             if patch.get("kind") == "fyi":  # the word of a source. An item of that kind would be in no tab
                 patch.update(kind=None, fyi=True)
+            if a.args[0] == CHAT and (c := load(SD / f"{CHAT}.json")):
+                at = talk or c.get("talk")
+                if patch.get("send") or patch.get("question"):
+                    patch["ask_in"] = at
+                if patch.get("turn", "claude") != "claude":
+                    patch["pending"] = {k: v for k, v in (c.get("pending") or {}).items() if k != at} or None
+                if talk:
+                    patch["talk"] = talk
             here, away = SD / f"{a.args[0]}.json", SD / "archive" / f"{a.args[0]}.json"
             if not here.exists() and "skipped" in patch and not patch["skipped"] and load(away).get("skipped"):
                 os.replace(away, here)  # the user asks for it again, so it must not hide itself
@@ -2146,7 +2173,7 @@ def main():
             print("ok. The item now waits for others. If you have more to do on it, put \"turn\": \"claude\"" if over else "ok. The item still says that you work on it: finish it, or hand it back with `put`" if mine else "ok")
         elif a.cmd == "said":
             c, (said_, *reply) = read(a.args[0]), a.args[1:]
-            history.add(c, [{"at": now(), "by": who, "kind": kind, "text": x.strip(), "terminal": True} for who, kind, x in zip(("you", "agent"), ("said", "replied"), (said_, *reply)) if x.strip()])
+            history.add(c, [{"at": now(), "by": who, "kind": kind, "text": x.strip(), "terminal": True, **({"chat": talk} if talk else {})} for who, kind, x in zip(("you", "agent"), ("said", "replied"), (said_, *reply)) if x.strip()])
             print("ok")
         elif a.cmd == "reply":
             text = given()
@@ -2156,14 +2183,19 @@ def main():
                 raise ValueError("this item keeps no discussion. Put the answer in the feedback of the question")
             with locked(a.args[0]) as s:
                 if s["key"] == CHAT:
-                    s.update(turn="you", action="Read the answer of your assistant")
+                    wait_ = s.get("pending") or {}
+                    talk = talk or next(iter(sorted(wait_, key=wait_.get)), "") or s.get("talk") or ""
+                    if not any(e.get("chat") == talk for e in unread(s)):  # else the user wrote once more
+                        wait_.pop(talk, None)
+                    s["pending"], s["answers"] = wait_, [*(x for x in s.get("answers") or [] if x != talk), *([talk] if talk else [])]
+                    s.update(turn="claude", action="Reading your message") if wait_ else s.update(turn="you", action="Read the answer of your assistant")
                 else:
                     give_back(s)
-            history.add(read(a.args[0]), [{"at": now(), "by": "agent", "kind": "replied", "text": text}])
+            history.add(read(a.args[0]), [{"at": now(), "by": "agent", "kind": "replied", "text": text, **({"chat": talk} if talk else {})}])
             print("ok")
         elif a.cmd == "history":
             for x in history.read(read(a.args[0])):
-                print(f"{x['at'][:16]} {x['by']}: {x['kind']} " + " | ".join(str(v) for k, v in x.items() if k not in ("at", "by", "kind", "gap", "terminal"))[:300])
+                print(f"{x['at'][:16]} {x['by']}: {x['kind']} " + " | ".join(str(v) for k, v in x.items() if k not in ("at", "by", "kind", "gap", "terminal", "chat"))[:300])
         elif a.cmd == "show":
             c = read(a.args[0])
             print("{" + ",\n".join(f"{json.dumps(k)}: {json.dumps(v, ensure_ascii=False)}" for k, v in (c if a.all else brief(c)).items()) + "}")

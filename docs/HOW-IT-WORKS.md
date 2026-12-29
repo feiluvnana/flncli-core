@@ -39,6 +39,8 @@ flowchart LR
 
 Every `flncli` starts a new chat, because a long one makes every message cost more and forgets more. Nothing is lost: each item has a short note on where it is (`now`), an event counts as read only after it was printed, and `resume` hands both to the next chat. What you want to be remembered always is in `learned.md`; you can edit it in Settings.
 
+The Chat tab is something else: talk with the assistant that is about no item. You can start a new one there, and open any older one and go on with it. The assistant is told which chat a message is from and what was said there before, and its answer goes back to that chat (`chats.py`).
+
 ## One question, from start to end
 
 ```mermaid

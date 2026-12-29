@@ -170,20 +170,35 @@ class Pages(unittest.TestCase):
         self.assertEqual(run(f"return['','  ','what i must','Call Mai\\n'].map(t=>filled(t,{json.dumps(say)}))", ALL), [say, say, say, f"Call Mai\n{say}"])
 
     def test_past_chats_are_in_the_list_like_on_every_other_tab(self):
-        chats = [{"id": "c1", "topic": "Now", "at": "2030-01-02T10:00", "count": 3, "open": True}, {"id": "c2", "topic": "About the cart", "at": "2030-01-01T10:00", "count": 1}]
-        page, left = run(f"sel='chat';CHATS={json.dumps(chats)};return[detail(),mod().list()]", ALL)
-        self.assertNotIn("About the cart", page)
-        self.assertRegex(left, r'(?s)data-k="chat" aria-current="true".*Past chats.*data-k="chat:c2".*About the cart.*1 message<')
-        self.assertNotIn("chat:c1", left)
+        chats = [{"id": "c1", "topic": "Now", "at": "2030-01-02T10:00", "last": "2030-01-02T10:00", "count": 3, "open": True}, {"id": "c2", "topic": "About the cart", "at": "2030-01-01T10:00", "last": "2030-01-01T10:00", "count": 1}]
+        page, left = run(f"sel='chat:c2';CHATS={json.dumps(chats)};TALK[sel]=[{{by:'you',kind:'note',text:'Fix it',at:'2030'}}];return[detail(),mod().list()]", ALL, chat={"turn": "you", "answers": ["c1"]})
+        self.assertRegex(left, r'(?s)data-k="chat:new" aria-current="false".*New chat.*data-k="chat:c1".*New answer.*data-k="chat:c2" aria-current="true".*About the cart.*1 message<')
+        self.assertIn("About the cart", page)
+        self.assertIn('data-to="chat:c2"', page)  # an older chat goes on where it stopped
+        new = run(f"sel='chat:new';CHATS={json.dumps(chats)};return detail()", ALL)
+        self.assertIn('data-to="chat:new"', new)
+        self.assertNotIn("Fix it", new)
+        gone = run(f"sel='chat:c9';CHATS={json.dumps(chats)};TALK[sel]=[];return detail()", ALL)
+        self.assertNotIn("data-to", gone)
         self.assertEqual(run("return ['chat','memory','challenge','overview','today'].filter(k=>{sel=k;return !mod().list()})", ALL), [])
         self.assertNotRegex(PAGE, r"data-mod=chat\]")  # one header and one layout for every tab
+
+    def test_the_tab_opens_the_chat_that_needs_the_user(self):
+        chats = [{"id": i, "topic": i, "at": "2030-01-02T10:00", "last": "2030-01-02T10:00", "count": 1, "open": i == "c1"} for i in ("c1", "c2", "c3")]
+        send = {"do": "Reply", "to": "Mai", "text": "Hello there"}
+        for chat, want in (({}, "c1"), ({"turn": "you", "answers": ["c3"]}, "c3"), ({"turn": "claude", "talk": "c2"}, "c2"), ({"turn": "you", "talk": "c2", "answers": ["c3"], "send": send}, "c2"), ({"talk": "c8"}, "c1")):
+            self.assertEqual(run(f"CHATS={json.dumps(chats)};return nowChat()", ALL, chat=chat), want)
+        ended = [{**c, "open": False} for c in chats]
+        self.assertEqual(run(f"CHATS={json.dumps(ended)};return nowChat()", ALL), "")
+        box = lambda sel: "Hello there" in run(f"sel='{sel}';CHATS={json.dumps(chats)};TALK[sel]=[];return detail()", ALL, chat={"turn": "you", "talk": "c2", "send": send})
+        self.assertEqual([box("chat:c2"), box("chat:c1"), box("chat:new")], [True, False, False])  # what waits for a yes is shown once, where it was asked
 
     def test_what_is_off_is_not_asked_for(self):
         code = "const got={};for(const k of ['chat','chat:c1','memory','mem:x','challenge','quiz:W-1','today']){sel=k;asked.length=0;DN=null;await pullTalk();await pullDaily();got[k]=[sel,asked.map(p=>p.split('?')[0])]}return got"
         gone = run(code, off("chat", "memory", "challenge", "daily"))
         self.assertEqual({tuple(map(str, x)) for x in gone.values()}, {("today", "[]")})
         there = run(code, ALL)
-        self.assertEqual(there["chat"][1], ["/chats", "/daily"])
+        self.assertEqual(there["chat"], ["chat:new", ["/chats", "/daily"]])
         self.assertEqual(there["mem:x"], ["mem:x", ["/memory", "/memory/entry", "/daily"]])
         self.assertEqual(there["quiz:W-1"][0], "quiz:W-1")
         self.assertEqual([run("return todayPage().includes('Your daily note')", m) for m in (ALL, off("daily"))], [True, False])
@@ -233,10 +248,10 @@ class Pages(unittest.TestCase):
         self.assertEqual(box.count("Hello"), 1)  # one view, and nothing to open first
         self.assertNotRegex(box, r'<details[^>]*>(?:(?!</details>).)*Hello(?s:.)*</details>')
 
-    def click(self, before, after, button, wait=0, sel="W-1"):
+    def click(self, before, after, button, wait=0, sel="W-1", field=""):
         """What a click sends after the page was drawn with one item and then with another."""
         code = f"""sel={json.dumps(sel)};let at=1e6;Date.now=()=>at;globalThis.setTimeout=()=>0;const sent=[];const put=x=>{{D.items=x?[x]:[];D.chat=x||{{}};return detail()}};put({json.dumps(before)});at+=9000;put({json.dumps(after)});at+={wait};
-          fetch=async(p,o)=>{{if(o?.body)sent.push(JSON.parse(o.body));throw new Error("no server")}};const b={{id:"",dataset:{json.dumps(button)},closest:q=>q==="button"?b:null}};await Promise.all(clicks.map(f=>f({{target:b}})));return sent.filter(x=>x.type!=="used").map(x=>[x.type,x.action??x.mark])"""
+          fetch=async(p,o)=>{{if(o?.body)sent.push(JSON.parse(o.body));throw new Error("no server")}};const b={{id:"",dataset:{json.dumps(button)},closest:q=>q==="button"?b:null}};await Promise.all(clicks.map(f=>f({{target:b}})));return sent.filter(x=>x.type!=="used").map(x=>[x.type,{json.dumps(field)}?x[{json.dumps(field)}]:x.action??x.mark])"""
         return run(code, ALL)
 
     def test_a_click_right_after_a_change_does_not_count(self):
@@ -252,11 +267,12 @@ class Pages(unittest.TestCase):
         self.assertEqual(self.click(None, was, go), ran)  # the first drawing
         self.assertEqual(self.click(was, item(("app", [{**action("on"), "state": "running"}])), {"svc": "app", "halt": "on"}), [["service_stop", "on"]])
         send = lambda m: {"key": "W-1", "title": "Fix", "stage": "ready", "turn": "you", "label": None, "tally": {"total": 0}, "send": {"do": "a", "to": "b", "text": m, "mark": m, "allowed": False}}
-        for sel in ("W-1", "chat"):
-            one, two = ({**send(m), "key": sel} for m in ("m1", "m2"))
+        for sel, key in (("W-1", "W-1"), ("chat:new", "chat")):
+            one, two = ({**send(m), "key": key} for m in ("m1", "m2"))
             self.assertEqual(self.click(one, two, {"allow": "m2"}, sel=sel), [])
             self.assertEqual(self.click(one, two, {"allow": "m2"}, wait=1600, sel=sel), [["allow", "m2"]])
             self.assertEqual(self.click(one, one, {"allow": "m1"}, sel=sel), [["allow", "m1"]])
+            self.assertEqual(self.click(one, one, {"allow": "m1"}, sel=sel, field="key"), [["allow", key]])  # a chat is a part of one item
 
     def test_the_focus_on_stop_does_not_come_back_on_run(self):
         """A redraw looks for a button with all data attributes of the one that had the focus."""

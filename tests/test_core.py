@@ -542,6 +542,38 @@ class Page(unittest.TestCase):
         self.assertIn("Friday is free", json.dumps(self.call(f"/chat?{first['id']}")))
         self.assertEqual(self.call("/chat?../../flncli"), [])
 
+    def test_two_chats_at_once_each_get_their_own_answer(self):
+        ask = lambda text, chat: self.call("/act", {"type": "note", "key": "chat", "chat": chat, "text": text})["chat"]
+        texts = lambda i: [x["text"] for x in self.call(f"/chat?{i}")]
+        a, b = ask("Plan my week", "new"), ask("What is a mutex?", "new")
+        self.assertNotEqual(a, b)
+        got = {e["chat"]: e for e in json.loads(flncli("board", "wait", "chat", "--seconds", "5")) if e.get("chat") in (a, b)}
+        self.assertIn("new", got[a])
+        self.assertEqual(got[a]["reply_with"], f"flncli board reply chat:{a}")
+        flncli("board", "reply", f"chat:{a}", given="Monday first")
+        chat = self.call("/data")["chat"]
+        self.assertEqual((chat["turn"], list(chat["pending"]), a in chat["answers"]), ("claude", [b], True))  # the other one still waits
+        flncli("board", "reply", "chat", given="A lock")  # an assistant that names no chat answers the one that waits
+        self.assertEqual((texts(a), texts(b)), (["Plan my week", "Monday first"], ["What is a mutex?", "A lock"]))
+        self.assertEqual(self.call("/data")["chat"]["turn"], "you")
+        self.call("/act", {"type": "seen", "key": "chat", "chat": b})
+        chat = self.call("/data")["chat"]
+        self.assertEqual((a in chat["answers"], b in chat["answers"]), (True, False))
+        self.call("/act", {"type": "seen", "key": "chat", "chat": a})
+        self.assertEqual(ask("And Tuesday?", a), a)
+        last = json.loads(flncli("board", "wait", "chat", "--seconds", "5"))[-1]
+        self.assertEqual((last["earlier"], "new" in last), (["you: Plan my week", "agent: Monday first"], False))  # it was in another chat in between
+        self.assertNotIn("earlier", json.dumps(self.call(f"/chat?{a}")))
+        flncli("board", "put", f"chat:{a}", given=json.dumps({"turn": "you", "question": {"text": "Which day?"}}))
+        ask("Thanks", b)
+        self.assertEqual(self.call("/data")["chat"]["talk"], a)  # the question stays where it was asked
+        self.call("/act", {"type": "reply", "key": "chat", "text": "Friday"})
+        self.assertEqual(texts(a)[-1], "Friday")
+        with self.assertRaises(urllib.error.HTTPError):
+            ask("Hello", "20000101-000000")
+        with self.assertRaises(AssertionError):
+            flncli("board", "reply", "chat:20000101-000000", given="x")
+
     def test_the_memory_page_reads_asks_and_undoes(self):
         page = self.call("/memory")
         entry = next(e for g in page["groups"] for e in g["entries"] if g["id"] == "lessons" and e["editable"])

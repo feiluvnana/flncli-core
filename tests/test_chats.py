@@ -80,6 +80,28 @@ class Chats(unittest.TestCase):
         self.write(f"chats/{first.name}", line("01T09:00:00", "a"))
         self.assertEqual(chats._new_file(line("01T09:00:00", "b")).stem, f"{first.stem}-2")
 
+    def test_a_message_goes_to_the_chat_it_was_written_in(self):
+        old, new = chats._new_file(line("01T09:00:00", "")).stem, chats._new_file(line("01T10:00:00", "")).stem
+        self.chat(line("01T09:00:00", "one"), line("01T10:00:00", "two", chat=new), line("02T10:00:00", "one more", chat=old),
+                  line("02T10:01:00", "to two", by="agent", kind="replied", chat=new), line("02T10:02:00", "from the terminal", kind="said"))
+        texts = lambda i: [x["text"] for x in chats.read(i)]
+        self.assertEqual(texts(new), ["two", "to two", "from the terminal"])
+        self.assertEqual(texts(old), ["one", "one more"])
+        self.assertEqual(chats.sync(), 0)
+        self.assertEqual(chats.sessions()[0]["id"], new)  # the one used last comes first
+        self.assertEqual(chats.before(new, n=1), ["you: from the terminal"])
+
+    def test_where_a_message_goes(self):
+        now = datetime.datetime.now().astimezone()
+        self.chat(line("01T09:00:00", "old"), {"at": now.isoformat(timespec="seconds"), "by": "you", "kind": "note", "text": "now"})
+        [open_, old] = [s["id"] for s in chats.sessions()]
+        at = (now + datetime.timedelta(minutes=1)).isoformat(timespec="seconds")
+        self.assertEqual((chats.place("", at), chats.place(old, at)), ((open_, False), (old, False)))
+        id_, fresh = chats.place("new", at)
+        self.assertTrue(fresh and id_ not in (open_, old))
+        for bad in ("20000101-000000", "../history/chat"):
+            self.assertRaises(ValueError, chats.place, bad, at)
+
     def test_unknown_or_unsafe_id(self):
         self.chat(line("01T09:00:00", "hi"))
         self.assertEqual(chats.read("../history/chat"), [])

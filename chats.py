@@ -1,8 +1,9 @@
-"""Past sessions of the chat with the assistant: state/chats/<id>.jsonl, one file for each session.
+"""The chats with the assistant: state/chats/<id>.jsonl, one file for each. The user goes on with any of them, or starts a new one.
 
 The messages are the lines of the item `chat` (history.py). `sync` copies the ones not stored yet, so it both imports what was
-there before and keeps what comes later. The history and its archive are only read. A new session starts when the user writes
-after GAP hours of silence, so a late answer stays with its question.
+there before and keeps what comes later. The history and its archive are only read. A line with `chat` belongs to that session.
+One without it, such as from the terminal, goes to the session used last, or starts a new one when the user writes after GAP
+hours of silence. So a late answer stays with its question.
 """
 import collections
 import datetime
@@ -77,10 +78,11 @@ def sync():
                 have[same] -= 1
             elif x["kind"] != "seen":  # opening the page is not a message
                 new.append(x)
-        path = files[-1] if files else None
-        last = (_lines(path) or [None])[-1] if path else None
+        last, path = max(((x[-1], p) for p in files if (x := _lines(p))), key=lambda e: _time(e[0]), default=(None, None))
         for x in sorted(new, key=_time):
-            if not last or x["by"] == "you" and x["kind"] in ("note", "said") and _silent(last, _time(x)):
+            if ID.fullmatch(str(x.get("chat") or "")):
+                path = _dir() / f"{x['chat']}.jsonl"
+            elif not last or x["by"] == "you" and x["kind"] in ("note", "said") and _silent(last, _time(x)):
                 path = _new_file(x)
             before = path.read_text(encoding="utf-8") if path.exists() else ""
             if before and not before.endswith("\n"):
@@ -100,14 +102,31 @@ def _topic(lines):
 
 
 def sessions():
-    """All sessions, newest first: {"id", "at", "last", "topic", "count", "open"}. `open`: the next message goes into it."""
+    """All sessions, the one used last first: {"id", "at", "last", "topic", "count", "open"}. `open`: a message without a chat goes into it."""
     sync()
     out = []
-    for path in reversed(_files()):
-        if lines := _lines(path):
-            out.append({"id": path.stem, "at": lines[0].get("at", ""), "last": lines[-1].get("at", ""), "topic": _topic(lines), "count": len(lines),
-                        "open": not out and not _silent(lines[-1], datetime.datetime.now().astimezone())})
+    for path, lines in sorted(((p, x) for p in reversed(_files()) if (x := _lines(p))), key=lambda e: _time(e[1][-1]), reverse=True):
+        out.append({"id": path.stem, "at": lines[0].get("at", ""), "last": lines[-1].get("at", ""), "topic": _topic(lines), "count": len(lines),
+                    "open": not out and not _silent(lines[-1], datetime.datetime.now().astimezone())})
     return out
+
+
+def place(chat, at):
+    """The id of the session where a message of the user goes, and whether it is a new one. `chat`: an id, "new", or nothing for the one in use."""
+    found = sessions()
+    if chat and chat != "new":
+        if chat not in [s["id"] for s in found]:
+            raise ValueError("this chat is not there any more")
+        return chat, False
+    if not chat and found and found[0]["open"]:
+        return found[0]["id"], False
+    return _new_file({"at": at}).stem, True
+
+
+def before(session, n=6, cut=400):
+    """The last messages of a session in short, for an assistant that may not know them."""
+    said = [(x["by"], " ".join(str(x.get("text") or "").split())) for x in read(session)]
+    return [f"{by}: {t if len(t) <= cut else t[:cut] + ' [...]'}" for by, t in said if t][-n:]
 
 
 def read(session):

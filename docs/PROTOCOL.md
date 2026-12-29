@@ -168,7 +168,7 @@ Every event has `key`, `seq`, `at` and `type`.
 | `allow` | the user allowed `send` | `do`, `to` | `flncli board allowed KEY` right before acting, do exactly what it prints, then `flncli board sent KEY "what, to whom"` |
 | `deny` | don't send it | `do`, `to`, `text` (why, or what to change) | change it, or drop it |
 | `reply` | the answer to `question` | `question`, `text` | go on. It is never a yes to send something |
-| `note` | the user wants something done with this item. The key `chat` is the general chat | `text` | do it on this computer, answer with `flncli board reply KEY < answer.txt`, then give the turn back |
+| `note` | the user wants something done with this item. The key `chat` is for talk about no item, in several chats | `text`; in a chat also `chat` (its id), `reply_with`, `earlier` (its last messages) or `new` | do it on this computer, answer with `flncli board reply KEY < answer.txt`, then give the turn back. In a chat, answer with `reply_with`: `flncli board reply chat:ID`. `put chat:ID` puts a `question` or `send` there |
 | `unanswered` | you read a note of this item long ago, and it still shows that you work on it | `title`, `text` | finish it, then `flncli board reply KEY` |
 | `unfinished` | the helper of this item ended, and it still says that you work on it. Comes once for each thing the user sent, never while a helper runs | `title`, `text` | look at the page and at the target first, then finish it or hand it back, and set `turn` |
 | `improve` | flncli found something to improve in itself. Comes only together with another event | `text` | do what `text` says, after the rest |

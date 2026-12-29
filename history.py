@@ -40,7 +40,7 @@ def changes(was, item, by, act=""):
     for e in item.get("inbox") or []:
         if e.get("seq", 0) > was.get("seq", 0):
             about = item.get("send") if e["type"] == "allow" else was.get("send") if e["type"] == "deny" else None  # the exact words which the user allowed or refused
-            more = {k: v for k, v in e.items() if k not in ("seq", "at", "type", "check")}
+            more = {k: v for k, v in e.items() if k not in ("seq", "at", "type", "check", "new", "earlier", "reply_with")}
             if about:
                 more = {**{k: about.get(k) for k in SEND}, "note": more.get("text")}
             add(e["type"], "flncli" if e["type"] in ("after", "challenge") else "you", e.get("at") or at, **more)
@@ -87,7 +87,11 @@ def record(was, item, by, act=""):
     """Add what changed. The first time, also what the item knew before there was a history."""
     if item.get("kind") in NOT:
         return
-    add(was, changes(was, item, by, act))
+    lines = changes(was, item, by, act)
+    if item["key"] == "chat" and item.get("talk"):  # chats.py puts each line into its own chat
+        for x in lines:
+            x.setdefault("chat", item["talk"])
+    add(was, lines)
 
 
 def add(item, lines):
