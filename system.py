@@ -65,9 +65,9 @@ def save(path, text):
             time.sleep(0.02)
 
 
-def background(args, log):
-    more = {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.CREATE_NO_WINDOW} if WINDOWS else {"start_new_session": True}
-    return subprocess.Popen(args, stdout=log, stderr=log, stdin=subprocess.DEVNULL, **more)
+def background(args, log, **more):
+    apart = {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.CREATE_NO_WINDOW} if WINDOWS else {"start_new_session": True}
+    return subprocess.Popen(args, **{"stdout": log, "stderr": log, "stdin": subprocess.DEVNULL, **apart, **more})
 
 
 def program(args):

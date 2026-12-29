@@ -1,5 +1,7 @@
 """Runs on Windows, macOS and Linux with the standard library only. No agent and no GitHub login needed."""
+import ast
 import datetime
+import inspect
 import json
 import os
 import re
@@ -7,6 +9,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 import urllib.error
@@ -50,7 +53,7 @@ def git(*args):
 class Page(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.url = f"http://127.0.0.1:{board.start(8790)}"
+        cls.url = f"http://127.0.0.1:{board.start(int(os.environ.get("FLNCLI_TEST_PORT", 8790)))}"
         cls.open = urllib.request.build_opener(urllib.request.HTTPCookieProcessor())  # like a browser: the key becomes a cookie
         cls.token = cls.open.open(board.address(int(cls.url.rsplit(":", 1)[1]))).read().decode().split('TOKEN="')[1].split('"')[0]
 
@@ -214,8 +217,39 @@ class Page(unittest.TestCase):
         self.call("/act", {"type": "nudge", "key": "W-1", "how": "reminded"})  # waits again, the work is not closed
         self.assertEqual((self.item("W-1")["turn"], self.item("W-1")["stage"]), ("others", "ready"))
         self.assertNotIn("nudge", self.item("W-1"))
+        path.write_text(json.dumps({**c, "since": "2020-01-01T09:00:00+00:00"}))
+        self.assertIn("nudge", self.item("W-1"))
+        self.call("/act", {"type": "nudge", "key": "W-1", "how": "skipped"})  # only the reminder goes, and nothing says that one was sent
+        c = self.item("W-1")
+        self.assertEqual((c["turn"], c["stage"], c.get("nudge"), c.get("sent"), c.get("skipped")), ("others", "ready", None, None, None))
         self.call("/act", {"type": "nudge", "key": "W-1", "how": "answered"})
         self.assertEqual(self.item("W-1")["turn"], "claude")
+
+    def test_a_skipped_step_is_over_but_not_done(self):
+        put = lambda *ids: flncli("board", "put", "W-3", given=json.dumps({"title": "x", "stage": "ready", "turn": "claude", "action": "Working", "todo": [{"id": i, "text": f"Step {i}", "day": "2030-01-08"} for i in ids]}))
+        put("a", "b")
+        self.assertEqual(self.item("W-3")["group"], "you")
+        self.call("/act", {"type": "todo", "key": "W-3", "id": "a", "how": "skipped"})
+        self.call("/act", {"type": "todo", "key": "W-3", "id": "b"})
+        put("a", "b")  # the same steps again bring neither back
+        c = self.item("W-3")
+        self.assertEqual([(bool(t.get("done")), bool(t.get("skipped"))) for t in c["todo"]], [(False, True), (True, False)])
+        self.assertEqual((c["group"], c["stage"], c.get("skipped")), ("claude", "ready", None))
+        self.assertEqual([(x["kind"], x["what"]) for x in self.call("/history?W-3") if x["kind"].startswith("todo_")], [("todo_skipped", "Step a"), ("todo_done", "Step b")])
+        with self.assertRaises(urllib.error.HTTPError):
+            self.call("/act", {"type": "todo", "key": "W-3", "id": "a"})
+
+    def test_a_given_task_is_no_permission(self):
+        put = lambda **c: flncli("board", "put", "W-4", given=json.dumps(c))
+        put(title="Answer Mai", stage="action", turn="you", action="Answer her")
+        self.assertEqual(self.call("/act", {"type": "give", "key": "W-4"}), {"key": "W-4"})
+        self.assertEqual((self.item("W-4")["stage"], self.item("W-4")["turn"]), ("code", "claude"))
+        told = json.loads(flncli("board", "wait", "W-4", "--seconds", "5"))
+        self.assertEqual([(e["type"], e["text"]) for e in told], [("note", board.GIVE)])
+        put(turn="you", send={"do": "Post a comment", "to": "Mai", "text": "Hello", "why": "She asked"})
+        self.call("/act", {"type": "give", "key": "W-4"})  # also when a text already waits for the yes
+        self.assertFalse(self.item("W-4")["send"]["allowed"])
+        self.assertIsNone(board.allowed("W-4"))
 
     def test_put_off_is_not_waiting_and_comes_back(self):
         put = lambda **c: flncli("board", "put", "W-2", given=json.dumps(c))
@@ -251,6 +285,41 @@ class Page(unittest.TestCase):
         flncli("board", "reply", "W-3", given="A form")
         self.assertEqual(state()[:2], ["done", "done"])
 
+    def test_a_skip_by_the_assistant_stays_until_the_user_asks(self):
+        put = lambda **c: flncli("board", "put", "SK-1", given=json.dumps(c))
+        put(title="Old idea", stage="test", turn="you", action="Try it")
+        self.call("/act", {"type": "note", "key": "SK-1", "text": "Skip this one"})
+        put(skipped=True)
+        self.assertEqual(self.item("SK-1")["group"], "skipped")
+        for bad in ({"stage": "code"}, {"stage": "action", "turn": "you"}):
+            with self.assertRaisesRegex(AssertionError, "The user skipped this"):
+                put(**bad)
+        put(now="Nothing to do")
+        self.assertEqual(self.item("SK-1")["group"], "skipped")
+        put(skipped=None)
+        self.assertEqual([self.item("SK-1").get(k) for k in ("stage", "turn", "action", "skipped", "was")], ["test", "you", "Try it", None, None])
+        put(skipped=True)
+        put(skipped=None, stage="action", action="Decide")
+        self.assertEqual([self.item("SK-1").get(k) for k in ("stage", "turn", "action")], ["action", "you", "Decide"])
+        put(skipped=True)
+        self.call("/act", {"type": "reopen", "key": "SK-1"})  # the button on the page does the same
+        self.assertEqual([self.item("SK-1").get(k) for k in ("stage", "turn", "action")], ["action", "you", "Decide"])
+
+    def test_a_note_that_was_read_and_forgotten_is_named(self):
+        flncli("board", "put", "FG-1", given=json.dumps({"title": "Good to know", "stage": "action", "turn": "you", "action": "Read it", "fyi": True}))
+        self.call("/act", {"type": "note", "key": "FG-1", "text": "Is it still true?"})
+        path = ROOT / "state" / "FG-1.json"
+        flncli("board", "wait", "FG-1", "--seconds", "5")
+        self.assertIn("flncli board reply FG-1", flncli("board", "resume"))
+        c = json.loads(path.read_text())
+        self.assertFalse(board.unanswered(c))  # a chat works on it
+        path.write_text(json.dumps({**c, "updated": "2020-01-01T09:00:00+00:00", "seen_at": "2020-01-01T09:00:00+00:00"}))
+        told = lambda: [e["key"] for e in json.loads(flncli("board", "wait", "--seconds", "2")) if e["type"] == "unanswered"]
+        self.assertEqual(told(), ["FG-1"])
+        self.assertEqual(told(), [])  # said once, not in a circle
+        flncli("board", "reply", "FG-1", given="Yes")
+        self.assertEqual([self.item("FG-1")[k] for k in ("stage", "turn", "action")], ["action", "you", "Read it"])
+
     def test_sent_is_remembered(self):
         flncli("board", "put", "W-4", given=json.dumps({"title": "x", "stage": "ready", "turn": "others", "action": "Waiting", "waits_for": "Mai", "url": "https://github.com/example/shop/pull/7"}))
         self.assertFalse(self.item("W-4").get("sent"))
@@ -258,6 +327,8 @@ class Page(unittest.TestCase):
         self.assertTrue(self.item("W-4")["sent"])
 
     def test_the_newest_chat_listens(self):
+        while json.loads(flncli("board", "wait", "--seconds", "1")):  # what other tests left unread
+            pass
         old = subprocess.Popen([*system.PYTHON, str(CORE / "board.py"), "wait", "--seconds", "30"], stdout=subprocess.PIPE, text=True)
         time.sleep(0.7)
         flncli("board", "wait", "--seconds", "1")
@@ -456,6 +527,25 @@ class Page(unittest.TestCase):
         put(now="Still open")  # a small update of an item that is already shown is never refused
         with self.assertRaises(AssertionError):
             put(turn="you")
+
+    def test_a_long_new_file_and_a_big_removal_can_be_explained(self):
+        repo = ROOT / "long"
+        repo.mkdir()
+        run = lambda *a: subprocess.run(["git", "-C", str(repo), "-c", "user.name=a", "-c", "user.email=a@example.com", *a], check=True, capture_output=True)
+        run("init", "-b", "main")
+        (repo / "old.py").write_text("".join(f"old_{n}\n" for n in range(25)))
+        run("add", ".")
+        run("commit", "-m", "a")
+        (repo / "old.py").write_text("short\n")
+        (repo / "new.py").write_text("".join(f"line_{n % 50}\n" for n in range(1000)))  # the same code comes again and again
+        flncli("board", "put", "X-2", given=json.dumps({"title": "Long", "stage": "code", "turn": "claude", "repos": [{"name": "r", "dir": str(repo), "base": "main"}]}))
+        tell = lambda rows: flncli("board", "explain", "X-2", given=json.dumps([{"what": f"Part {i}", "why": "Needed", **x} for i, x in enumerate(rows)]))
+        with self.assertRaisesRegex(AssertionError, "at most 10 lines"):
+            tell([{"file": "new.py", "lines": "1-11"}])
+        self.assertIn("removed 1-25", tell([{"file": "old.py", "lines": "1"}]))  # the new line does not have to carry all that it replaces
+        out = tell([*({"file": "new.py", "lines": f"{n}-{n + 9}"} for n in range(1, 1000, 10)), *({"file": "old.py", "side": "old", "lines": f"{n}-{n + 9}"} for n in (1, 11, 21))])
+        self.assertIn("ok", out)
+        flncli("board", "put", "X-2", given='{"turn": "you"}')
 
     def test_draft_without_code(self):
         flncli("board", "put", "T-5", given=json.dumps({"title": "Essay", "stage": "code", "turn": "you", "draft": "Dear all"}))
@@ -668,6 +758,14 @@ class Parts(unittest.TestCase):
         self.assertIn("nudge", see())
         system.save(board.REMINDED, json.dumps({"me/p#1": board.now()}))
         self.assertEqual((see()["turn"], see().get("nudge")), ("others", None))
+        system.save(board.REMINDED, "{}")
+        page = board.Server(("127.0.0.1", 0), board.handler(0, "k", gh, "v"))
+        port = page.server_address[1]
+        page.RequestHandlerClass = board.handler(port, "k", gh, "v")
+        threading.Thread(target=page.serve_forever, daemon=True).start()
+        urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{port}/act", b'{"type": "nudge", "key": "me/p#1", "how": "skipped"}', {"X-Board-Token": "k"}), timeout=20).close()
+        page.shutdown(), page.server_close()
+        self.assertEqual((see()["turn"], see()["stage"], see().get("nudge")), ("others", "ready", None))  # a skipped reminder leaves the PR open
         pr.update(turn="you", action="Approved. Merge it", decision="APPROVED")
         self.assertEqual((see()["action"], see()["later"]), ("Approved. Merge it", ""))
 
@@ -722,6 +820,51 @@ class Parts(unittest.TestCase):
         path.write_text(json.dumps({"key": "OLD-1", "title": "x", "due": "2030-01-01T17:00", "after": ["api#7"], "repos": [{"dir": "/x"}], "seq": 1, "inbox": [{"seq": 1, "at": "2030", "type": "note", "text": "hi"}]}))
         self.assertEqual(board.load(path)["title"], "x")
         self.assertEqual([e["text"] for e in board.wait(["OLD-1"], 3)], ["hi"])
+
+    def test_a_skip_by_put_drops_its_news_and_hides_the_users_own_pr(self):
+        gh, url = board.Github(), "https://github.com/me/shop/pull/5"
+        gh.data["open"] = [{"ref": "me/shop#5", "title": "Mine", "url": url, "turn": "you", "action": "Finish this draft", "ci": None, "since": board.now(), "at": board.now(), "reviews": 0, "requested": 0, "threads": 0, "draft": True, "decision": None, "conflict": False}]
+        shown = lambda: "me/shop#5" in [i["key"] for i in board.snapshot(gh)["items"]]
+        self.assertTrue(shown())
+        flncli("board", "put", "SK-5", given=json.dumps({"title": "Mine", "stage": "action", "turn": "you", "url": url}))
+        with board.locked("news") as s:
+            s["kind"] = "news"
+            board.add_event(s, type="news", items=[{**ROW, "kind": "ci", "ref": "me/shop#5", "url": url, "title": "It fails"}])
+        queued = lambda: [x["title"] for e in board.unread(board.load(board.SD / "news.json")) for x in e.get("items", [])]
+        self.assertIn("It fails", queued())
+        flncli("board", "put", "SK-5", given='{"skipped": true}')
+        self.assertNotIn("It fails", queued())
+        self.assertFalse(shown())
+        flncli("board", "put", "SK-5", given='{"skipped": null}')
+        self.assertEqual(board.load(board.SD / "SK-5.json")["stage"], "action")
+        (board.SD / "SK-5.json").unlink()
+
+    def test_an_open_chat_is_asked_to_improve_but_never_woken(self):
+        gh, asked = board.Github(), []
+        of = lambda: [e for e in board.unread(board.load(board.SD / "news.json")) if e["type"] == "improve"]
+        board.wait([], 0.1)
+        with board.locked("news") as s:
+            s.update(kind="news", seen=s.get("seq", 0))
+        with mock.patch.object(board.improve, "start", lambda: asked.append(1) or True):
+            board.LISTEN.unlink(missing_ok=True)
+            gh.improve()
+            self.assertEqual((asked, of()), ([], []))  # no chat is open, so the next `flncli` asks
+            board.LISTEN.write_text("x")
+            gh.improve(), gh.improve()
+            self.assertEqual((len(asked), len(of())), (1, 1))
+            board.LISTEN.write_text("x")
+            gh.improved = 0
+            gh.improve()  # nobody read the first one yet
+            self.assertEqual((len(asked), len(of())), (1, 1))
+        news = lambda: board.wait(["news"], 0.5)
+        self.assertEqual(news(), [])
+        with board.locked("news") as s:
+            board.add_event(s, type="scan", mode="all")
+        got = news()
+        self.assertEqual([e["type"] for e in got], ["improve", "scan"])
+        self.assertIn("improve.md", got[0]["text"])
+        board.taken(got)
+        self.assertEqual(of(), [])
 
     def test_a_skipped_routine_comes_back_clean(self):
         row = {"title": "Write the note", "day": "2030-01-08", "at": "daily 08:00"}
@@ -880,10 +1023,13 @@ class Parts(unittest.TestCase):
             said = set(re.findall(r'"([A-Z][a-z]*(?:[ ,\'.][^"${}<>=\\]*)?)"', source))
             built = r"`([A-Z][a-z]+ [^`<>=]*)`" if source is page else r'f"([^"]*[a-z]{3}[^"]*)"'
             if source is page:
-                built += r"|>([A-Z][^<>`]*\$\{[^{}<>`]*\}[^<>`]*)<"
-            said |= {re.sub(r"\$?\{[^{}]*\}", "7", t) for m in re.finditer(built, source) for t in m.groups() if t}
+                built += r"|>([A-Z](?:\$\{[^{}`]*\}|[^<>`$])*\$\{[^{}`]*\}(?:\$\{[^{}`]*\}|[^<>`$])*)<"
+            plural = lambda t, end: re.sub(r'\$\{[^{}]*\?"s":""\}', end, t)
+            said |= {re.sub(r"\$?\{[^{}]*\}", "7", plural(t, end)) for end in ("", "s") for m in re.finditer(built, source) for t in m.groups() if t}
             said = {t + "7" * t.endswith(" ") for t in said if not re.match(r"M[\d.]", t)}  # "Back " + day; not the path of an icon
             self.assertEqual([t for t in sorted(said) if t not in NAMES | KEYS and not any(k.fullmatch(t.strip()) for k in known)], [], source[:60])
+        places = ast.parse(inspect.getsource(board.talks)).body[0].body[1:]  # without its docstring
+        self.assertEqual([n.value for p in places for n in ast.walk(p) if isinstance(n, ast.Constant) and " " in str(n.value) and n.value not in words], [])
         node = {"title": "A", "url": "u", "createdAt": "2026-01-01T00:00:00Z", "updatedAt": "2026-01-01T00:00:00Z", "comments": {"nodes": []}, "reviews": {"nodes": []}, "commits": {"nodes": []}}
         for threads in (0, 1, 2):
             for decision in ("APPROVED", "CHANGES_REQUESTED", None):
@@ -1072,7 +1218,7 @@ class Parts(unittest.TestCase):
     def test_nothing_talks_to_an_unlisted_place(self):
         """A new network call in the core must also be written in board.talks()."""
         found = {f.name for f in CORE.glob("*.py") if any(w in f.read_text(encoding="utf-8") for w in ("urlopen", "http.client", "import requests", "socket.", "smtplib"))}
-        self.assertEqual(found, {"board.py", "ready.py"})
+        self.assertEqual(found, {"board.py", "ready.py", "services.py"})
         self.assertNotIn("http", (CORE / "menubar.swift").read_text(encoding="utf-8").replace("http://127.0.0.1", ""))
 
     def test_links_from_messages_are_checked(self):

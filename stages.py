@@ -4,6 +4,7 @@ One rule: say only what is recorded. A step without a record says nothing, and a
 import re
 
 import challenge
+import loader
 
 STEPS = (("code", "You check the work"), ("test", "You try it"), ("review", "Your assistant checks it"),
          ("quiz", "Questions, so you know it well"), ("ready", "Deliver"))
@@ -11,8 +12,9 @@ STATES = {"OPEN": ("", "pr", "Open"), "MERGED": ("done", "check", "Merged"), "CL
 
 
 def tally(c):
-    """The questions of one challenge. The same question asked again (q1, then q1b, or "again": "q1") counts once."""
-    ch = c.get("challenge") or {}
+    """The questions of one challenge. The same question asked again (q1, then q1b, or "again": "q1") counts once.
+    Nothing while the module Challenge is off."""
+    ch = loader.on("challenge") and c.get("challenge") or {}
     items = [q for q in ch.get("items") or [] if q.get("id")]
     ids, tries = {q["id"] for q in items}, {}
     for q in items:
@@ -53,6 +55,8 @@ def _review(c, past):
 def steps(c, names=None):
     """[{"id", "name", "state", "text"}] with the states past, skipped, now and next. None when the item has no steps."""
     names = [tuple(s[:2]) for s in names or STEPS]
+    if not loader.on("challenge") and c.get("stage") != "quiz":  # an item that stands there keeps its place until it moves on
+        names = [s for s in names if s[0] != "quiz"]
     at, done = next((n for n, s in enumerate(names) if s[0] == c.get("stage")), -1), c.get("stage") == "done"
     if c.get("steps") is False or c.get("auto") or at < 0 and not (done and c.get("pr")) or c.get("skipped"):
         return None

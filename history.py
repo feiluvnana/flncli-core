@@ -48,7 +48,8 @@ def changes(was, item, by, act=""):
     for x in new(was, item, "did"):
         add("did", "agent", what=x.get("what"), why=x.get("why"))
     for x in new(was, item, "todo"):
-        add("todo_done" if x.get("done") else "todo", "you" if x.get("done") else by, what=x.get("text"))
+        end = "done" if x.get("done") else "skipped" if x.get("skipped") else ""
+        add(f"todo_{end}" if end else "todo", "you" if end else by, what=x.get("text"))
     for x in new(was, item, "comments"):
         if x.get("reply") and x["reply"] != next((c.get("reply") for c in was.get("comments") or [] if c.get("id") == x.get("id")), None):
             add("answered", "agent", question=x.get("text"), file=x.get("file"), text=x["reply"])

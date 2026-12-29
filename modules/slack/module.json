@@ -1,0 +1,15 @@
+{
+  "title": "Slack",
+  "about": "Reads every new message in your chats and channels, and shows the ones that need you. A small Claude model does it. Needs the Slack connection of your claude.ai account.",
+  "icon": "chat",
+  "on": false,
+  "on_was": "settings.slack_on",
+  "programs": ["claude"],
+  "talks": [["Slack", "through your claude.ai connection. Search only"], ["claude", "a small model gets the new messages"], ["GitHub", "through gh and your login. Read only"]],
+  "settings": {
+    "minutes": {"type": "number", "label": "Read Slack every (minutes)", "help": "Nothing between two checks is missed, so a longer time only saves tokens. It is read in your work hours only.", "min": 5, "max": 240, "default": 10, "was": "settings.slack_minutes"},
+    "groups": {"type": "list", "label": "Your Slack groups", "help": "Their ids, such as S0123. A request to such a group that names nobody is lower than one to you.", "default": [], "was": "slack_groups"},
+    "named_only": {"type": "list", "label": "Channels where only your name counts", "help": "Their ids, such as C0123. Threads you wrote in or about your own PRs still count.", "default": [], "was": "slack_named_only"},
+    "bots": {"type": "list", "label": "Bots to leave out", "help": "The ids of bots that flood channels, such as U0123. What they write to you is still read.", "default": [], "was": "slack_bots"}
+  }
+}

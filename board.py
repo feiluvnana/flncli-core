@@ -57,6 +57,7 @@ import progress  # noqa: E402
 import recap  # noqa: E402
 import routine  # noqa: E402
 import same  # noqa: E402
+import services  # noqa: E402
 import slack  # noqa: E402
 import stages  # noqa: E402
 import stats  # noqa: E402
@@ -209,6 +210,8 @@ def unfit(c):
         out["after"] = 'after must be a list such as ["owner/repo#1"]'
     if isinstance(c.get("env"), dict) and not all(texts(c["env"].get(k, [])) for k in ("urls", "notes")):
         out["env"] = "env.urls and env.notes must be lists of texts"
+    if "services" in c and (bad := services.wrong(c["services"])):
+        out["services"] = bad
     if isinstance(c.get("challenge"), dict) and not (isinstance(q := c["challenge"].get("items", []), list) and all(isinstance(x, dict) and "id" in x for x in q)):
         out["challenge"] = "challenge.items must be a list of objects with an id"
     elif isinstance(c.get("challenge"), dict):
@@ -331,7 +334,7 @@ def snooze(key, until):
         system.save(LATER, json.dumps(rows))
 
 
-REMINDED = SD / "hunt" / "reminded.json"  # {PR: when the user reminded its reviewers}
+REMINDED = SD / "hunt" / "reminded.json"  # {PR: when the user reminded its reviewers, or skipped the reminder}
 
 
 def reminded():
@@ -442,6 +445,14 @@ def hidden(items):
     return {x for c in items if c and (c.get("stage") != "done" or c.get("skipped")) for x in (c.get("url"), *same.mains(c))} - {None, ""}
 
 
+def put_back(s):
+    """An item that was closed or skipped is again where it was. True when it was skipped."""
+    if s.pop("closed_by", "") == "flncli":  # the user overrules it, so it is not closed again
+        s["kept"] = True
+    s.update({"stage": "action", "turn": "you", "action": s["title"][:90], **{k: v for k, v in s.pop("was", {}).items() if v}})
+    return bool(s.pop("skipped", None))
+
+
 def finish(key, why):
     """Close an item, and remember where it was, for `Put back`."""
     with locked(key) as s:
@@ -478,6 +489,7 @@ class Github:
         self.env, self.wake, self.seen = None, threading.Event(), {}
         self.fails, self.sources, self.ready, self.rows, self.slow, self.stuck, self.trouble = {}, {}, False, {}, {}, set(), ""
         self.running = None
+        self.improved = 0  # when the last look for something to improve was
         self.allowed = {}  # {item: (mark of the text, when)}: what the user allowed to send, on the page
         self.data, self.error, self.at = {k: [] for k in ("open", "merged", "merged_on", "asked", "issues", "closed")}, None, None
 
@@ -608,6 +620,7 @@ class Github:
             tidy.run()
         except Exception as e:  # stale data staying a little longer must not stop the round
             improve.crash(e)
+        self.improve()
         try:
             snap = snapshot(self)
             recap.auto(snap["items"] + [{**p, "key": "ask:" + p["ref"]} for p in snap["asked"]], self.env)
@@ -615,6 +628,16 @@ class Github:
             improve.crash(e)
         taken = hidden(map(load, SD.glob("*.json")))
         system.save(watch.ROWS, json.dumps({"at": now(), "rows": self.rows, "asked": [x for x in self.data["asked"] if not {x["url"], x["ref"]} & taken], "open": self.data["open"]}, ensure_ascii=False))
+
+    def improve(self):
+        """A chat that stays open for days gets the request which `flncli` gives a new one. It wakes nobody: `wait` prints it with the next real event."""
+        if age(LISTEN) > 10 or time.time() - self.improved < 3600:
+            return
+        self.improved = time.time()
+        if not any(e["type"] == "improve" for e in unread(load(SD / "news.json"))) and improve.start():
+            with locked("news") as s:
+                s["kind"] = "news"
+                add_event(s, type="improve", text=improve.ASK)
 
     def limited(self, name, read_source, seconds=120):
         """A source that hangs must not stop the others."""
@@ -920,6 +943,11 @@ def give_back(s):
         s.update({"turn": "you", "action": "", **back})
 
 
+def unanswered(c):
+    """A chat read the user's note long ago, and then neither answered nor changed the item."""
+    return "back" in c and not groups.put_off(c) and (progress.of(c, True, False) or {}).get("state") == "stopped"
+
+
 def ask_agent(gh, key, text, **more):
     """The user wants the assistant to do something about any row, also one that has no item yet, or about nothing on the page: `chat`."""
     if key == CHAT and not loader.has("chat"):
@@ -950,6 +978,8 @@ def ask_agent(gh, key, text, **more):
 
 REVIEW = ("Review this PR for me. Only read: post nothing, change nothing on GitHub, and do not approve it. Put your findings in `review`, "
           "and in `did` what you checked and why. Then give it back with \"turn\": \"you\"")
+GIVE = ("Do this task for me, as far as you can on this computer. This is not a yes to send, post, push or change anything anywhere else: "
+        "put that in `send` and wait for my yes. Then give it back with \"turn\": \"you\"")
 
 
 def skip(gh, key):
@@ -1040,6 +1070,8 @@ def snapshot(gh):
         refs = c.get("pr") or []
         refs = [refs] if isinstance(refs, str) else refs
         linked.update(refs)
+        if groups.group(c) == "skipped":  # it may know the user's own PR by its link only
+            linked.add(same.ref_of(c.get("url")))
         c["prs"] = [prs[r] for r in refs if r in prs]
         c.setdefault("turn", "you")
         c["unexplained"] = explain.gaps(c)
@@ -1189,7 +1221,11 @@ def handler(port, token, gh, owner):
                 c = load(SD / f"{key}.json") if KEY_RE.match(key := self.path[9:]) else {}
                 return self.send(200, json.dumps({"mark": mark(c) if c and gh.allows(c) else ""}))
             if self.path == "/data" and self.allowed():
-                return self.send(200, json.dumps(snapshot(gh), ensure_ascii=False))
+                snap = snapshot(gh)
+                for c in snap["items"]:
+                    if c.get("services"):  # only the page gets the state and the output
+                        c["services"] = services.view(c)
+                return self.send(200, json.dumps(snap, ensure_ascii=False))
             url = urllib.parse.urlsplit(self.path)
             if url.path == "/diff" and self.allowed():
                 q = urllib.parse.parse_qs(url.query)
@@ -1219,7 +1255,7 @@ def handler(port, token, gh, owner):
                 return self.send(400, json.dumps({"error": "too long"}))
             try:
                 b = json.loads(self.rfile.read(size))
-                if b.get("type") in ("restart", "stop", "assistant", "module") and not self.own_page():
+                if b.get("type") in ("restart", "stop", "assistant", "module", "service_run", "service_stop") and not self.own_page():
                     return self.send(403, json.dumps({"error": "only this page can do it"}))
                 if (part := PARTS.get(b.get("type"))) and not loader.has(part):
                     raise ValueError(OFF)
@@ -1236,6 +1272,15 @@ def handler(port, token, gh, owner):
                     return self.send(200, "{}")
                 if b.get("type") == "clear_usage":
                     stats.clear_used()
+                    return self.send(200, "{}")
+                if b.get("type") in ("service_run", "service_stop"):
+                    key, *ids = (str(b[k]) for k in ("key", "service", "action"))
+                    if not KEY_RE.match(key):
+                        raise ValueError("unknown item")
+                    if b["type"] == "service_run":
+                        services.run(key, lambda: load(SD / f"{key}.json"), *ids, b.get("hash"))
+                    else:
+                        services.stop(key, *ids)
                     return self.send(200, "{}")
                 if b.get("type") == "assistant":
                     system.terminal(system.launcher(config.ROOT))
@@ -1271,6 +1316,8 @@ def handler(port, token, gh, owner):
                     return self.send(200, "{}")
                 if b.get("type") == "review":
                     return self.send(200, json.dumps({"key": ask_agent(gh, str(b["key"]), REVIEW)}))
+                if b.get("type") == "give":
+                    return self.send(200, json.dumps({"key": ask_agent(gh, str(b["key"]), GIVE)}))
                 if b.get("type") == "skip":
                     return self.send(200, json.dumps({"key": skip(gh, str(b["key"]))}))
                 if b.get("type") == "reveal":
@@ -1296,7 +1343,7 @@ def handler(port, token, gh, owner):
                     known = {**{i["key"]: i for i in snap["items"]}, **{f"ask:{p['ref']}": p for p in snap["asked"]}}
                     recap.start(b["key"], known[b["key"]], b["kind"], b["lang"], gh.env)
                     return self.send(200, "{}")
-                if b.get("type") == "nudge" and b.get("how") == "reminded":
+                if b.get("type") == "nudge" and b.get("how") in ("reminded", "skipped"):
                     refs = [p["ref"] for i in snapshot(gh)["items"] if i["key"] == b["key"] for p in i.get("prs") or []]
                     if refs:  # the PR stays in the list, so an approval still shows at once
                         with system.lock(SD / ".lock"):
@@ -1359,13 +1406,15 @@ def handler(port, token, gh, owner):
                         s["was"] = {k: s.get(k) for k in ("stage", "turn", "action")}
                         s.update(stage="done", turn="done", action="Skipped" if b["how"] == "skipped" else "You did this")
                     elif b["type"] == "todo":
-                        step = next((t for t in s.get("todo") or [] if t.get("id") == b.get("id") and not t.get("done")), None)
+                        step = next((t for t in s.get("todo") or [] if t.get("id") == b.get("id") and not t.get("done") and not t.get("skipped")), None)
                         if not step:
                             raise ValueError("no such step")
-                        step["done"] = now()
+                        step["skipped" if b.get("how") == "skipped" else "done"] = now()
                     elif b["type"] == "nudge" and s.get("stage") != "done":
                         if b["how"] == "reminded":
                             s.update(turn="others", since=now(), sent=now())
+                        elif b["how"] == "skipped":  # only this reminder. The item stays, and nothing was sent
+                            s.update(turn="others", since=now())
                         elif b["how"] == "answered":
                             text = said(b.get("text"))
                             add_event(s, type="note", text="They answered." + (f" {text}" if text else " Look at the source and continue"))
@@ -1376,11 +1425,7 @@ def handler(port, token, gh, owner):
                         s.update(due=date(b["due"])) if b["due"] else s.pop("due", None)
                     elif b["type"] == "reopen" and s.get("stage") == "done":
                         stats.log("reopen", key=b["key"])
-                        was_skipped = s.pop("skipped", None)
-                        if s.pop("closed_by", "") == "flncli":  # the user overrules it, so it is not closed again
-                            s["kept"] = True
-                        s.update({"stage": "action", "turn": "you", "action": s["title"][:90], **{k: v for k, v in s.pop("was", {}).items() if v}})
-                        if was_skipped and s["turn"] == "claude":  # it was told to stop
+                        if put_back(s) and s["turn"] == "claude":  # it was told to stop
                             add_event(s, type="reopen")
                     elif b["type"] == "comment":
                         text = said(b["text"])
@@ -1431,7 +1476,7 @@ def handler(port, token, gh, owner):
 
 def talks():
     """Everything outside this computer that flncli reaches. A test fails when new code talks to a place that is not here."""
-    out = [["This computer only", "the page, at 127.0.0.1"]]
+    out = [["This computer only", "the page, at 127.0.0.1, and a look whether the port of a test environment answers"]]
     if config.setting("github_on"):
         out.append(["GitHub", "through gh and your login. Read only"])
     out += [[n, "the AI service of this agent gets what the chat and its jobs contain"] for n, ok in agents.installed().items() if ok]
@@ -1577,7 +1622,7 @@ def given():
 def wait(keys, seconds):
     """Every event is printed once, by one chat. A chat that starts to listen later takes over."""
     BUSY.unlink(missing_ok=True)
-    me, end, known, new = secrets.token_hex(8), time.time() + seconds if seconds else float("inf"), {}, []
+    me, end, known, new, asked = secrets.token_hex(8), time.time() + seconds if seconds else float("inf"), {}, [], {}
     if not keys:
         SD.mkdir(parents=True, exist_ok=True)
         LISTEN.write_text(me)
@@ -1595,12 +1640,18 @@ def wait(keys, seconds):
             try:
                 at = path.stat().st_mtime_ns
             except OSError:
+                asked.pop(path.stem, None)
                 continue
             if known.get(path) == at:  # read a file again only when it changed
                 continue
             known[path] = at
-            new += [{"key": path.stem, **e} for e in unread(load(path))]
-        if new:
+            c = load(path)
+            new = [e for e in new if e["key"] != path.stem] + [{"key": path.stem, **e} for e in unread(c)]
+            asked[path.stem] = c
+        if not keys:  # `taken` writes down that a chat was told, so it is told again only after another silence
+            new += [{"key": k, "seq": c.get("seen", 0), "at": now(), "type": "unanswered", "title": c.get("title"),
+                     "text": f"You read a note of the user here and it still says that you work on it. Finish it, then answer with `flncli board reply {k}`, which gives it back"} for k, c in asked.items() if unanswered(c)]
+        if any(e["type"] != "improve" for e in new):  # that one can wait until the chat is awake anyway
             return sorted(new, key=lambda e: e["at"])
         time.sleep(1)
     return []
@@ -1644,7 +1695,7 @@ def resume():
     """What a new chat needs to continue: unfinished work of the chat before it, with what the user last sent."""
     n = 0
     for c in map(load, sorted(SD.glob("*.json"))):
-        if c.get("turn") != "claude" or c.get("stage") == "done" or groups.group(c) in ("later", "fyi"):
+        if c.get("turn") != "claude" or c.get("stage") == "done" or groups.put_off(c) or c.get("fyi") and "back" not in c:
             continue
         n += 1
         print(f"## {c['key']} | {c.get('stage')} | {c.get('action')} | last change {c.get('updated')}")
@@ -1652,6 +1703,8 @@ def resume():
         read_ = [e for e in c.get("inbox", []) if c.get("open_from", 9e9) <= e["seq"] <= c.get("seen", 0)]
         if read_:
             print("A chat read this and may not have finished it: " + json.dumps(read_[-10:], ensure_ascii=False))
+        if "back" in c:
+            print(f"The user wrote a note here. Answer with `flncli board reply {c['key']}`, which gives the item back")
     old = load(SD / "news.json")
     day = (datetime.datetime.now().astimezone() - datetime.timedelta(days=1)).isoformat()
     left = [e for e in old.get("inbox", []) if old.get("open_from", 9e9) <= e["seq"] <= old.get("seen", 0) and e["at"] > day]
@@ -1724,7 +1777,11 @@ def main():
             (SD / ".menu-state").unlink(missing_ok=True)  # from the last run, so it may be wrong now
             threading.Thread(target=gh.loop, daemon=True).start()
             threading.Thread(target=menu_loop, args=(a.port, gh), daemon=True).start()
-            Server(("127.0.0.1", a.port), handler(a.port, secrets.token_urlsafe(24), gh, a.args[0])).serve_forever()
+            services.begin()
+            try:
+                Server(("127.0.0.1", a.port), handler(a.port, secrets.token_urlsafe(24), gh, a.args[0])).serve_forever()
+            finally:
+                services.end()
         elif a.cmd == "put":
             patch = json.loads(given(), strict=False)  # a shell may turn \n into a real line break
             if not isinstance(patch, dict):
@@ -1740,6 +1797,12 @@ def main():
                 del patch["challenge"]
             twin = None if (SD / f"{a.args[0]}.json").exists() else same.find({**patch, "key": a.args[0]}, [load(p) for p in SD.glob("*.json")])
             with locked(a.args[0], "agent") as s:
+                if s.get("stage") == "done" and s.get("action") == "Skipped":
+                    s["skipped"] = True  # from before 1.0.1, which had no field for it
+                gone = s.get("stage") == "done" and s.get("skipped")
+                if gone and "skipped" in patch and not patch["skipped"]:
+                    put_back(s)
+                    gone = False
                 if isinstance(ch := patch.get("challenge"), dict) and ch.get("items") and not unfit(patch).get("challenge"):
                     challenge.complete(ch["items"], (s.get("challenge") or {}).get("items"))
                 if "challenge" in patch and not patch["challenge"]:
@@ -1751,8 +1814,12 @@ def main():
                         raise ValueError('nothing saved. send needs do: the action the user allows, such as "Reply on GitHub", "Push the branch and open a PR" or "Set the status to Done"')
                     new["id"] = secrets.token_hex(6)  # another text, so an earlier yes no longer fits
                 if patch.get("skipped"):
+                    if (last := merged.pop("back", None) or s).get("stage", "done") != "done":  # the user may have said it in a note
+                        merged["was"] = {k: last.get(k) for k in ("stage", "turn", "action")}
                     merged.update(stage="done", turn="done", action="Skipped")
                 elif merged.get("stage") != "done":
+                    if gone:
+                        raise ValueError('nothing saved. The user skipped this, so it stays away. Only when the user asks for it again, send "skipped": null as well')
                     merged.pop("skipped", None)
                 if patch.get("turn"):
                     merged.pop("back", None)  # the assistant decided whose turn it is
@@ -1772,6 +1839,8 @@ def main():
                 if s.get("turn") != "claude":
                     s.pop("open_from", None)
                 missing = explain.gaps(s) if s.get("turn") != "claude" else []
+            if patch.get("skipped"):
+                drop_news()
             print("\n".join(["ok", *(["LOOK  Challenge is off: no question was saved. Go on without questions and without the stage quiz"] if off else []), *([f"LOOK  {twin['key']} is already about this ({'finished' if twin.get('stage') == 'done' else 'open'}). Put it there: one item for one piece of work"] if twin else []), *(f"LOOK  not explained: {g} ({explain.WHERE[g]})" for g in missing)]))
         elif a.cmd == "explain":
             new = json.loads(given() or "[]", strict=False)

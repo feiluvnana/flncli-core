@@ -1,7 +1,7 @@
 """Is there a reason to look at flncli itself? Only files on this computer are read; no model is called here.
 
-`flncli` asks when it opens the assistant. Only when there is something new, at most once a day, the assistant starts one helper
-that follows flows/improve.md. `flncli improve` prints what was found, `flncli improve done` closes the run.
+`flncli` asks when it opens the assistant, and the page asks a chat that stays open. Only when there is something new, at most once
+a day, the assistant starts one helper that follows flows/improve.md. `flncli improve` prints what was found, `flncli improve done` closes the run.
 """
 import datetime
 import hashlib
@@ -9,6 +9,7 @@ import json
 import re
 
 import config
+import loader
 import stats
 import system
 import watch
@@ -253,9 +254,9 @@ def collect():
 
 
 def start():
-    """Should the assistant be asked now? Yes at most once a day, and only with something new. "improve": false in flncli.json turns it off."""
+    """Should the assistant be asked now? Yes at most once a day, and only with something new. Never with the module `improve` off."""
     state = _load()
-    if not config.CFG.get("improve", True) or state.get("asked", "") > (_now() - datetime.timedelta(hours=HOURS)).isoformat(timespec="seconds"):
+    if not loader.on("improve") or state.get("asked", "") > (_now() - datetime.timedelta(hours=HOURS)).isoformat(timespec="seconds"):
         return False
     try:
         if not collect()["reasons"]:

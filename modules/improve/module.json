@@ -1,0 +1,7 @@
+{
+  "title": "Improve flncli",
+  "about": "Lets your assistant fix and simplify flncli itself, at most once a day and only when something new was found. You see what changed and why.",
+  "icon": "bulb",
+  "on": true,
+  "on_was": "improve"
+}

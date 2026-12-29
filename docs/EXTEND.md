@@ -7,7 +7,7 @@ The core is the program, the same for everyone. Your flncli folder is your setup
 - Would another person with other work want this change? Then make it in the core, run `python3 -m unittest discover -s tests` there, update its docs and commit it there. If it is only about one user, change only their folder
 - Never copy core code into the user's folder, and never work around a missing core feature there
 - The core may be public. Never put names, companies, links, tickets or paths of a user in it. Ask before pushing it
-- flncli also improves itself: when it opens the assistant and there is something new (a crash, a wish about flncli, unused parts, a jump in tokens), at most once a day, a helper follows `flows/improve.md`. The check is `improve.py` and costs no tokens. Changes show on the page; nothing is pushed. `"improve": false` in `flncli.json` turns it off.
+- flncli also improves itself: when it opens the assistant, or a chat stays open, and there is something new (a crash, a wish about flncli, unused parts, a jump in tokens), at most once a day, a helper follows `flows/improve.md`. The check is `improve.py` and costs no tokens. Changes show on the page; nothing is pushed. `"improve": false` in `flncli.json` turns it off.
 
 `flncli check` shows whether the setup works and whether the core has changes that are not committed or pushed
 
@@ -70,9 +70,11 @@ It runs every minute, so keep it fast and read only. After two minutes without a
              {"at": "last workday 14:00", "title": "Close the timesheet", "how": ["…"]},
              {"at": "mon 09:00", "title": "Plan the week", "to": "assistant", "mode": "morning"},
              {"at": "2030-01-15", "title": "Deadline of the project", "show": true}],
-"days_off": ["2030-01-01", "2030-02-04..2030-02-10"],
+"modules": {"hours": {"days_off": ["2030-01-01", "2030-02-04..2030-02-10"]}},
 "daily": {"done": "Yesterday", "today": "Today", "waiting": "", "line": "- {title}"}
 ```
+
+Holidays belong to the `hours` module, like the working days and hours (`days`, `from`, `to`). They can be set on the page. A `days_off` outside `modules`, from an older setup, still works until the module has its own.
 
 `at`: `daily`, `weekdays`, `mon,thu`, `first workday`, `last workday`, `day 25`, a date, or `thu every 2 weeks from 2030-01-10`, then an optional time. `within` is the number of hours after which it is no longer useful. `note: true` shows the daily note in the task. `show` only lists it under "Coming up". `to: "assistant"` starts that mode. `daily` is the form of the note on the Today page; an empty heading leaves that part out. `group` and `sub` are the forms of a heading (`daily_group`) and of the lines below it, and `"only_written": true` lists only items that have a `daily` line.
 
@@ -96,7 +98,7 @@ To write a module of your own: [MODULE-API.md](MODULE-API.md).
 
 `"lessons": "lessons.md"` names a file with one section for each lesson. A line `when: **/login/**, showDialog` says when it fits: a changed file, or a word in the added lines. `pre` and the page show only those.
 `"checklists": {"repo name": ["…"]}` shows beside the changes of that repository.
-`"limits": {"code_lines": 500, "open_days": 5, "need_tests_from": 20}` are the limits of `pre`.
+`"limits": {"code_lines": 500, "open_days": 5, "need_tests_from": 20}` are the limits of `pre`. `"explain_lines": 10` is how many changed lines one explanation may cover.
 `"text_rules": {"reply": {"start": "Hi", "lines": 5, "chars": 600, "must": [], "never": ["maybe"]}}` are for `board text`.
 `"reminder": "Could you review {title}? {url}"` is the text offered when nobody reviews, `"follow_up"` the one when nobody answers.
 
