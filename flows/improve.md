@@ -16,7 +16,7 @@ Start **one** `flncli-work` helper (size `normal`) with: "Read <core>/flows/impr
    - **Tokens:** find the job with the highest cost. A high start means too much is loaded before work (instructions, flows, output of commands); often full or much cache read means chats that carry too much
    - **Data:** large or stale items and history: fix what writes or keeps too much. Don't delete the user's data by hand
    - **Failing checks, jobs without result, fixes tried twice, repeated events:** find why the program fails or repeats, such as a missing limit, retry or filter
-3. Keep each change small. Read the first section of `<core>/docs/EXTEND.md` first. There may be uncommitted work in the core: build on it, never revert, stash or commit it
+3. Stay inside the limit of one run: at most three changes, about 100 changed lines, and ten files opened, of long ones only the part you need. What does not fit is left for another day: name it in your answer. Keep each change small. Read the first section of `<core>/docs/EXTEND.md` first. There may be uncommitted work in the core: build on it, never revert, stash or commit it
 4. Add or update a test, then run `python3 -m unittest discover -s tests` in the core. If it fails because of your change, fix it or take your change back by editing
 5. Write a JSON list to a new temporary file and run `flncli improve done FILE`: `[{"what": "one line", "why": "one line", "removed": true}]`, in the user's language. Every removed part is its own line with `removed` and the reason. When you changed nothing, send `[]`
 6. Answer the assistant in at most five lines: what changed, and what you left

@@ -486,6 +486,7 @@ class Github:
         self.env, self.wake, self.seen = None, threading.Event(), {}
         self.fails, self.sources, self.ready, self.rows, self.slow, self.stuck, self.trouble = {}, {}, False, {}, {}, set(), ""
         self.running = None
+        self.improved = 0  # when the last look for something to improve was
         self.allowed = {}  # {item: (mark of the text, when)}: what the user allowed to send, on the page
         self.data, self.error, self.at = {k: [] for k in ("open", "merged", "merged_on", "asked", "issues", "closed")}, None, None
 
@@ -610,6 +611,7 @@ class Github:
             tidy.run()
         except Exception as e:  # stale data staying a little longer must not stop the round
             improve.crash(e)
+        self.improve()
         try:
             snap = snapshot(self)
             recap.auto(snap["items"] + [{**p, "key": "ask:" + p["ref"]} for p in snap["asked"]], self.env)
@@ -617,6 +619,16 @@ class Github:
             improve.crash(e)
         taken = hidden(map(load, SD.glob("*.json")))
         system.save(watch.ROWS, json.dumps({"at": now(), "rows": self.rows, "asked": [x for x in self.data["asked"] if not {x["url"], x["ref"]} & taken], "open": self.data["open"]}, ensure_ascii=False))
+
+    def improve(self):
+        """A chat that stays open for days gets the request which `flncli` gives a new one. It wakes nobody: `wait` prints it with the next real event."""
+        if age(LISTEN) > 10 or time.time() - self.improved < 3600:
+            return
+        self.improved = time.time()
+        if not any(e["type"] == "improve" for e in unread(load(SD / "news.json"))) and improve.start():
+            with locked("news") as s:
+                s["kind"] = "news"
+                add_event(s, type="improve", text=improve.ASK)
 
     def limited(self, name, read_source, seconds=120):
         """A source that hangs must not stop the others."""
@@ -1748,6 +1760,8 @@ def main():
                         raise ValueError('nothing saved. send needs do: the action the user allows, such as "Reply on GitHub", "Push the branch and open a PR" or "Set the status to Done"')
                     new["id"] = secrets.token_hex(6)  # another text, so an earlier yes no longer fits
                 if patch.get("skipped"):
+                    if (last := merged.pop("back", None) or s).get("stage", "done") != "done":  # the user may have said it in a note
+                        merged["was"] = {k: last.get(k) for k in ("stage", "turn", "action")}
                     merged.update(stage="done", turn="done", action="Skipped")
                 elif merged.get("stage") != "done":
                     if gone:

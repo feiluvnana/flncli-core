@@ -715,6 +715,33 @@ class Parts(unittest.TestCase):
         self.assertEqual(board.load(board.SD / "SK-5.json")["stage"], "action")
         (board.SD / "SK-5.json").unlink()
 
+    def test_an_open_chat_is_asked_to_improve_but_never_woken(self):
+        gh, asked = board.Github(), []
+        of = lambda: [e for e in board.unread(board.load(board.SD / "news.json")) if e["type"] == "improve"]
+        board.wait([], 0.1)
+        with board.locked("news") as s:
+            s.update(kind="news", seen=s.get("seq", 0))
+        with mock.patch.object(board.improve, "start", lambda: asked.append(1) or True):
+            board.LISTEN.unlink(missing_ok=True)
+            gh.improve()
+            self.assertEqual((asked, of()), ([], []))  # no chat is open, so the next `flncli` asks
+            board.LISTEN.write_text("x")
+            gh.improve(), gh.improve()
+            self.assertEqual((len(asked), len(of())), (1, 1))
+            board.LISTEN.write_text("x")
+            gh.improved = 0
+            gh.improve()  # nobody read the first one yet
+            self.assertEqual((len(asked), len(of())), (1, 1))
+        news = lambda: board.wait(["news"], 0.5)
+        self.assertEqual(news(), [])
+        with board.locked("news") as s:
+            board.add_event(s, type="scan", mode="all")
+        got = news()
+        self.assertEqual([e["type"] for e in got], ["improve", "scan"])
+        self.assertIn("improve.md", got[0]["text"])
+        board.taken(got)
+        self.assertEqual(of(), [])
+
     def test_a_skipped_routine_comes_back_clean(self):
         row = {"title": "Write the note", "day": "2030-01-08", "at": "daily 08:00"}
         key = routine.key(row)

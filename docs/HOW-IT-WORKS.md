@@ -107,7 +107,7 @@ Every call reads the whole chat again, so a chat that starts small stays cheap. 
 
 ## Improving itself
 
-`improve.py` reads, without a model: crashes (`.board.log` and uncaught errors of commands, only the type and the line in flncli), new lines of `learned.md`, what the user wrote on the page about flncli, unused parts of the page, tokens by job (start size, cache reads, summarizing, trend), size and age of stored data, failing checks, jobs without result and repeated events. When there is something new, the next `flncli` adds one sentence to the assistant's first message, at most once a day. One helper then follows `flows/improve.md`, and `flncli improve done` puts what changed and why on the page.
+`improve.py` reads, without a model: crashes (`.board.log` and uncaught errors of commands, only the type and the line in flncli), new lines of `learned.md`, what the user wrote on the page about flncli, unused parts of the page, tokens by job (start size, cache reads, summarizing, trend), size and age of stored data, failing checks, jobs without result and repeated events. When there is something new, the next `flncli` adds one sentence to the assistant's first message, at most once a day. A chat that stays open for days gets the same sentence with the next event it reads; it is never woken for it. One helper then follows `flows/improve.md`, and `flncli improve done` puts what changed and why on the page.
 
 ## Flows
 
