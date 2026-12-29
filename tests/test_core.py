@@ -987,6 +987,12 @@ class Parts(unittest.TestCase):
         feed = box / "feed.xml"
         feed.write_text('<rss><channel><item><title>One</title><link>https://e.com/1</link></item><item><title>Bad</title><link>javascript:x</link></item></channel></rss><entry><title><![CDATA[Two & more]]></title><link href="https://e.com/2"/></entry>')
         self.assertEqual([r["title"] for r in ready._rss("News", feed.as_uri(), "note")().values()], ["One", "Two & more"])
+        self.assertIsNone(ready._rss("News", feed.as_uri(), "note")())  # made anew each round, and still read only every 15 minutes
+
+    def test_days_without_the_hours_module(self):
+        with mock.patch.object(routine.loader, "setting", side_effect=LookupError("no such setting")):
+            self.assertEqual(routine.off(), set())
+            self.assertEqual([routine.workday(datetime.date(2030, 1, d), set()) for d in (4, 5)], [True, False])
 
     def test_routines(self):
         day = datetime.date

@@ -14,6 +14,7 @@ import config
 import loader
 
 RSS_EVERY = 15 * 60  # be kind to other people's servers
+LAST = {}  # {address: when it was read}. The sources are made anew each round, so it cannot be kept in them
 UNFINISHED = (".part", ".crdownload", ".download", ".tmp")
 
 
@@ -30,14 +31,12 @@ def _folder(name, path, kind):
 
 
 def _rss(name, url, kind):
-    last = {"at": 0.0}
-
     def read():
-        if time.time() - last["at"] < RSS_EVERY:
+        if time.time() - LAST.get(url, 0) < RSS_EVERY:
             return None
-        last["at"] = time.time()
         with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "flncli"}), timeout=20) as r:
             text = r.read(3_000_000).decode(errors="replace")
+        LAST[url] = time.time()
         out = {}
         for e in re.findall(r"<(?:item|entry)\b.*?</(?:item|entry)>", text, re.S)[:50]:  # no XML parser: some Python installs lack a working one
             clean = lambda m: html.unescape(re.sub(r"<!\[CDATA\[(.*?)\]\]>", r"\1", m[1], flags=re.S)).strip() if m else ""

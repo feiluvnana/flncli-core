@@ -26,9 +26,17 @@ NAMES = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
 ONE = datetime.timedelta(days=1)
 
 
+def _hours(key, without):
+    """A setting of the module `hours`. Your own `hours` may not have it, and then the page must still work."""
+    try:
+        return loader.setting(f"hours.{key}")
+    except LookupError:
+        return without
+
+
 def off():
     out = set()
-    for x in loader.setting("hours.days_off"):
+    for x in _hours("days_off", []):
         a, _, b = x.partition("..")
         day, end = datetime.date.fromisoformat(a), datetime.date.fromisoformat(b or a)
         while day <= end and len(out) < 1000:
@@ -38,7 +46,7 @@ def off():
 
 
 def workday(day, free):
-    return NAMES[day.weekday()] in loader.setting("hours.days") and day not in free
+    return NAMES[day.weekday()] in _hours("days", NAMES[:5]) and day not in free
 
 
 def parse(at):
